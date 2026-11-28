@@ -6554,7 +6554,7 @@ across a re-render, sale + sync + Undo, two cards offline, lot → Snap & Sell, 
 - Questions for Tito from the import README (direction of the $20, Captain Pikachu $100, $25 on
   NOV7-09, which Glaceon, Slab 50, the 12 ungrouped trades, missing costs/asks).
 
-## Seller Dashboard v2 (Phases 1–3 built, sessions 2026-11-25/27)
+## Seller Dashboard v2 (Phases 1–4 built, sessions 2026-11-25/28)
 
 Build spec: "CardShow — Seller Dashboard Redesign — Build Spec v1" (Stephen, given in chat), amended by
 `docs/seller-dashboard-v2-decisions.md` (that file wins where they disagree). Replaces the seller tab bar, toolbar and
@@ -6574,10 +6574,10 @@ part and `ss2Teardown()` at the start of `signOut()`, `loginAsAdmin()`, `enterAs
   `#sellerSearchInput` → Inventory; **Open Show Mode** = `smOpenFromNav()`, green dot when a joined show runs today),
   panels `#ss2Home` / `#ss2Shows` / `#ss2Market` / `#ss2Qr` / `#ss2SalesHead` (before `#adminInventoryPanel`), the phone
   tab bar `#sellerTabBarV2` and the More sheet `#ss2MoreSheet` (appended to body).
-- **Moved, not copied** (IDs keep working, moved back by `ss2Teardown()`): `#sellerShowsPanel` → Shows,
-  `#sellerQrPanel` → Table QR, `#sellerStatsRow` → Home. Hidden under v2: `#mainSidebar`, `#sellerTabBar`, `#fabAddCard`,
-  `#sidebarToggle`, `#navHelpWrap`, `#navShowModeBtn`, `#navProfileBtn` (and the toolbar + checklist on Sales).
-- **Routes** `#/s/home|inventory|shows|market[/buyers]|sales[/shows]|qr`. Inventory = `switchSellerTab('inventory')`,
+- **Moved, not copied** (IDs keep working, moved back by `ss2Teardown()`): `#sellerQrPanel` → Table QR, `#sellerStatsRow` → Home. Hidden under v2: `#mainSidebar`, `#sellerTabBar`, `#fabAddCard`,
+  `#sidebarToggle`, `#navHelpWrap`, `#navShowModeBtn`, `#navProfileBtn` (and the toolbar + checklist on Sales). The My Shows
+  panel (`#sellerShowsPanel`) stays in the hidden sidebar since Phase 4 (the Shows page replaces it).
+- **Routes** `#/s/home|inventory|shows|market[/buyers]|sales[/shows|/show/<id>]|qr`, plus `#/s/inventory?addTo=<show>` (Phase 4). Inventory = `switchSellerTab('inventory')`,
   Sales = `switchSellerTab('report')`, Sales → Show results = `switchSellerTab('shows')`. Last section per seller in
   localStorage `ss2Last:<handle>` (refresh returns to it). Unknown `#/s/…` and Market with the switch off → Home. `#/sm/…`
   is left to Show Mode; a bare `#` (from `href="#"` links) is ignored.
@@ -6652,7 +6652,7 @@ part and `ss2Teardown()` at the start of `signOut()`, `loginAsAdmin()`, `enterAs
   marketplace (any listed card; switch on only) · Record a sale & read your report (gs sale + report). Same saved state as the old
   list (`gsChecklist:<handle>`, synced): Hide = `gsDismiss()`, collapse = `gsToggleCollapse()`, experienced sellers start hidden,
   all done → hidden. Help → Getting started list (`gsShowAgain`, wrapped) reopens it on Home. The old `#gsChecklist` sits hidden.
-- Shows page **Get ready** (`ss2RenderGetReady()`): Fill in your profile, Get your table QR code (gs profile / qr); hidden when both done.
+- (The Shows page's Phase 3 "Get ready" rows were replaced by Phase 4's tiles; `ss2RenderGetReady()` is no longer called.)
 - KPI row: Available (the classic `#statTotal` / `#statValue` moved in, so `updateStats()` still writes them; moved back on sign-out),
   Listed online (count + % of available; switch on only), Sales this month (cash sales with `SoldDate` this month + Snap & Sell
   remainders, `ss2MonthSales()`) → Sales, Net profit this month (sum of `dealer_show_list()` net P/L for shows starting this month,
@@ -6662,7 +6662,39 @@ part and `ss2Teardown()` at the start of `signOut()`, `loginAsAdmin()`, `enterAs
 - Tests: Phase 3 checks in `seller-v2.e2e.mjs` (greeting, next show card, show-day button, KPIs, net profit filter, flow
   steps/collapse/hide/bring back, Get ready, marketplace-on KPI + step, brand-new seller).
 
-**Not built yet:** 4 (Shows page), 5 (Marketplace page), 6 (Sales merge), 7 (phone polish, Sell / Add sheet restyle),
+**Phase 4 (Shows page, built 2026-11-28):** `ss2RenderShows()` from `ss2Refresh()`.
+- Header: **Log a show outside CardShow** (`ss2LogOutsideShow()`: opens Sales → Show results and the Show Home "+ Add a show you did
+  outside CardShow" form) · **+ Join a show** (`openJoinShow()`).
+- Show card (`#ss2ShowCard`): the nearest joined show not over, or the one picked under Also coming up (`_ss2ShowFocus`). Date, when,
+  venue, CSF credit (`csfLineHTML`), "No longer listed" warning; **Share show page** (`showUrlPrompt(buildShowPageUrl())`; not
+  `copyShowPageLink()`, which loads every seller's cards into memory) and **Open Show Mode**. "Get ready · N of 4 done" tiles:
+  1. You're in · Table N ("No table yet. Your organizer assigns it."; sellers can't set it since show_sellers RLS). **Leave show** for
+     self-joined shows only (`leaveShowAsSeller()`).
+  2. Choose the cards you're bringing: "N of M available" (M = unsold). **All available** = `sellerPublishToShow(id)` with no ticked
+     rows; **Pick from inventory** → `#/s/inventory?addTo=<id>`; **Take my cards off this show** = `sellerRemoveFromShow(id)` (the old
+     "Remove cards").
+  3. Table QR code: `openSellerQRModal()` (marks gs qr); makes that show the active one first, since the table QR carries it.
+  4. Starting inventory: read-only. "Taken 9:02 AM" from the show_start row in `inventory_snapshots` (owner-only read, once per show per
+     sign-in), "Taken" from `shStart:<handle>:<show>`, else "Taken when you open Show Mode or make your first sale".
+  5. Only when the profile is incomplete: Add how buyers reach you → `openProfile()` (the count becomes "of 5").
+- **Also coming up:** other joined upcoming shows, each with Get ready (switches the card). **Open to join near you:** the first 3 of
+  `_joinableShows()` with Join (`joinShowAsSeller()`; the card appears without a reload through the `renderSellerShowsList` wrapper),
+  plus "See every show open to join". "Near you" is the existing order (today's first, then by date), not distance.
+- **Past shows:** `dealer_show_list()` rows that are over (end/start date before today) plus every show logged outside CardShow, newest
+  first, with cards out, net P/L and the all-shows total. A row opens `#/s/sales/show/<show id>` (or `d-<dealer show id>`): `_ss2Show`
+  sets `_shKey` and Sales → Show results opens that Show Home report; its "← Shows" puts the URL back to `#/s/sales/shows`. Sales →
+  Show results always opens on the list now (`_shKey` cleared).
+- **Pick from inventory** (`ss2InvStartPick()`): URL rewritten to `#/s/inventory`, Available view, select mode on (phone), a banner
+  "Choose the cards you're bringing to X", and the bulk bar's Add to show menu replaced by **Add N to X** (`ss2BulkAddToShow(_ss2AddTo)`,
+  same `sellerPublishToShow()` path), which returns to Shows. Done (banner) or leaving Inventory ends it.
+- Phone: Upcoming / Past segmented control (`ss2ShowsSeg()`); desktop shows both.
+- v2 jumps to the old sidebar panel go to the Shows page (`_helpShowSidebar` wrapper for `sellerShows*`), and the join toast says
+  "Choose the cards you're bringing on the Shows page" in v2 (the one app.html text change; the classic text is unchanged).
+- Tests: Phase 4 checks in `seller-v2.e2e.mjs` (card + tiles, Also coming up switch, All available rows = c1/c2/c4/c5, take off, join
+  without reload, pick one card → its show_inventory row, leave, share link, past rows + total, Show Home round trip, log outside,
+  phone segments, no sideways scroll).
+
+**Not built yet:** 5 (Marketplace page), 6 (Sales merge), 7 (phone polish, Sell / Add sheet restyle),
 8 (help targets, tour copy).
 
 ## CardShow Marketplace (Phase 0 done, Phase 1 back end built, session 2026-11-20)

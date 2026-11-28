@@ -5680,6 +5680,53 @@
   }
   .ss2-baseline { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
   .ss2-baseline-text { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+  /* Seller Dashboard v2, Phase 4: Shows page */
+  .ss2-shows-head .ss2-shows-actions { margin-left: auto; display: flex; gap: 0.5rem; flex-wrap: wrap; }
+  .ss2-shows-seg { display: none; margin: 0 0 1rem; }
+  #ss2Shows .ss2-cta { width: auto; }
+  #ss2Shows .ss2-show-row .ss2-cta { flex: 0 0 auto; }
+  .ss2-shows-head .ss2-shows-actions { flex-direction: row; }
+  button.ss2-seg-btn { border: 0; background: none; cursor: pointer; font-family: 'DM Sans', sans-serif; }
+  button.ss2-seg-btn.active { background: var(--card); }
+  .ss2-showcard-top { display: flex; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
+  .ss2-showcard-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-left: auto; }
+  .ss2-warn { color: #fca5a5; font-size: 0.85rem; font-weight: 600; }
+  .ss2-ready-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-top: 1rem; color: var(--text); }
+  .ss2-tiles { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.6rem; }
+  .ss2-tile { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.6rem; padding: 0.75rem; border-radius: 10px; background: var(--card); border: 1px solid var(--border); }
+  .ss2-tile.done .ss2-flow-check { background: var(--accent); border-color: var(--accent); color: var(--black, #07080c); }
+  .ss2-tile-text { flex: 1 1 150px; min-width: 0; display: flex; flex-direction: column; gap: 0.15rem; }
+  .ss2-tile-text b { color: var(--text); font-size: 0.92rem; }
+  .ss2-tile-text small { color: var(--muted-text); font-size: 0.82rem; }
+  .ss2-tile-text small b { font-size: inherit; }
+  .ss2-tile-actions { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .ss2-link { min-height: 44px; border: 0; background: none; padding: 0 0.3rem; color: var(--muted-text); text-decoration: underline; cursor: pointer; font: 500 0.85rem 'DM Sans', sans-serif; }
+  .ss2-link:hover { color: var(--text); }
+  .ss2-show-row { cursor: default; min-height: 60px; padding-top: 0.4rem; padding-bottom: 0.4rem; }
+  .ss2-show-row:hover { background: none; }
+  .ss2-show-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.15rem; }
+  .ss2-show-row-main b { overflow-wrap: anywhere; }
+  .ss2-show-row-main .ss2-row-meta, .ss2-past-row .ss2-row-meta { text-align: left; }
+  .ss2-show-row .csf-line, .ss2-showcard .csf-line { font-size: 0.78rem; }
+  .ss2-row-link { color: var(--accent); }
+  .ss2-past-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
+  .ss2-past-total { text-transform: none; letter-spacing: 0; font-family: 'DM Sans', sans-serif; font-size: 0.85rem; }
+  .ss2-past-row { text-decoration: none; }
+  .ss2-past-pl { font: 600 0.95rem 'DM Mono', monospace; }
+  .ss2-pad { padding: 0.6rem 0.8rem; }
+  .ss2-chip { display: inline-block; padding: 0.1rem 0.45rem; border-radius: 999px; background: var(--card); border: 1px solid var(--border); color: var(--muted-text); font: 600 0.65rem 'DM Mono', monospace; vertical-align: middle; }
+  .ss2-pick { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; padding: 0.6rem 0.8rem; margin-bottom: 0.75rem;
+    border-radius: 10px; border: 1px solid var(--accent); background: rgba(245,200,66,0.08); color: var(--text); font-size: 0.9rem; }
+  @media (max-width: 767px) {
+    .ss2-shows-seg { display: flex; }
+    #ss2Shows:not(.ss2-seg-past) .ss2-shows-past { display: none; }
+    #ss2Shows.ss2-seg-past .ss2-shows-up { display: none; }
+    .ss2-shows-head .ss2-shows-actions { width: 100%; margin-left: 0; }
+    .ss2-shows-head .ss2-shows-actions .ss2-cta { flex: 1 1 auto; }
+    .ss2-showcard-actions { width: 100%; margin-left: 0; }
+    .ss2-showcard-actions .ss2-cta { flex: 1 1 auto; }
+    .ss2-tile-actions .ss2-cta { flex: 1 1 auto; }
+  }
   body.seller-v2 #ss2BaselineHolder .sh-baseline { margin: 0; padding: 0; border: 0; background: none; }
   body.seller-v2 #ss2HomeChecklist .gs-card { margin-bottom: 1rem; }
   @media (max-width: 767px) {
@@ -8520,7 +8567,7 @@
 <script src="/js/offer-rules.js?v=20261211a"></script>
 <script src="/js/marketplace-orders.js?v=20261212c"></script>
 <script src="/js/pricing-admin.js?v=20261123a"></script>
-<script src="/js/seller-shell.js?v=20261127b"></script>
+<script src="/js/seller-shell.js?v=20261128a"></script>
 <script>
 // ── STATE ──
 let inventory = [];
@@ -16462,7 +16509,9 @@ async function joinShowAsSeller(showId, btn) {
     showToast(`You're in ${show.name}`);
     openShowMode(showId);
   } else {
-    showToast(`You're in ${show.name}. Tap ⚡ Add My Cards to put your cards on it.`);
+    showToast(typeof _ss2On !== 'undefined' && _ss2On
+      ? `You're in ${show.name}. Choose the cards you're bringing on the Shows page.`
+      : `You're in ${show.name}. Tap ⚡ Add My Cards to put your cards on it.`);
     if (typeof _helpShowSidebar === 'function' && window.innerWidth <= 599) _helpShowSidebar('sellerShowsPanel');
   }
   loadShowsFromDB().then(ok => { if (ok) { renderSellerShowsList(); if (typeof smUpdateEntryPoints === 'function') smUpdateEntryPoints(); } });

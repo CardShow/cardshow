@@ -63,6 +63,11 @@ await page.evaluate(() => {
   const S = window.__srv;
   S.inventory.push({ id: 'c4', seller_id: 'u1', card_title: '2022 Topps Bobby Witt Jr.', player: 'Bobby Witt Jr.', year: 2022, card_set: 'Topps', price: 25, status: 'Available', catalog_card_id: '11111111-2222-4333-8444-555555555555' });
   S.inventory.push({ id: 'c5', seller_id: 'u1', card_title: '2021 Donruss Wander Franco', player: 'Wander Franco', year: 2021, card_set: 'Donruss', price: 0, status: 'Available' });
+  // Phase 4: a joined show later (self-joined) and one open to join.
+  const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA'); };
+  S.shows.push({ id: 'show_b', name: 'Fall Card Expo', date: 'Soon', location: 'Expo Hall, Reno, NV', status: 'upcoming', access_code: 'FAL', start_date: day(5), end_date: day(6) });
+  S.shows.push({ id: 'show_c', name: 'Winter Classic', date: 'Later', location: 'Civic Center, Fresno, CA', status: 'upcoming', access_code: 'WIN', start_date: day(12), end_date: day(12) });
+  S.show_sellers.push({ show_id: 'show_b', seller_id: 'u1', table_number: null, self_joined: true });
   localStorage.setItem('__srv', JSON.stringify(S));
 });
 
@@ -97,7 +102,7 @@ check('Home: no sideways scroll', await noSideScroll());
 
 const routes = [
   ['inventory', async () => (await vis('.table-wrap')) && !(await vis('#ss2Home'))],
-  ['shows', async () => (await vis('#ss2Shows')) && await page.evaluate(() => document.getElementById('ss2Shows').contains(document.getElementById('sellerShowsPanel'))) && await vis('#joinShowBtn')],
+  ['shows', async () => (await vis('#ss2Shows')) && (await vis('#ss2ShowCard')) && await vis('#ss2Shows button:has-text("+ Join a show")')],
   ['sales', async () => (await vis('#adminReportPanel')) && (await vis('#ss2SalesHead')) && !(await vis('.table-wrap'))],
   ['qr', async () => (await vis('#ss2Qr')) && await vis('#sellerQrPanel')],
 ];
@@ -291,9 +296,74 @@ await wait(400);
 check('KPIs: net profit this month from this month\'s shows only', (await page.textContent('#ss2KpiProfitVal')).trim() === '+$95' && /1 without one/.test(await page.textContent('#ss2KpiProfitSub')), await page.textContent('#ss2KpiProfitVal'));
 await page.click('#ss2KpiSales'); await wait(350);
 check('Sales KPI opens Sales & reports', (await hash()) === '#/s/sales');
-// Shows page Get ready: profile + QR
+// ── Phase 4: Shows page ──
 await go('shows');
-check('Shows: Get ready lists profile and table QR', /Fill in your profile/.test(await page.textContent('#ss2GetReady')) && /table QR/.test(await page.textContent('#ss2GetReady')));
+const card = () => page.textContent('#ss2ShowCard');
+let ct = await card();
+check('Shows: next show card is the nearest joined show, with table', /Monster Show/.test(ct) && /You're in · Table 12/.test(ct), ct.replace(/\s+/g, ' ').slice(0, 160));
+check('Shows: Get ready N of M done + cards at the show', /Get ready\s*\d of [45] done/.test(ct) && /2 of 4 available/.test(ct), ct.replace(/\s+/g, ' ').slice(0, 300));
+check('Shows: organizer-added show has no Leave link', !(await vis('#ss2ShowCard button:has-text("Leave show")')));
+check('Shows: snapshot tile explains when it is taken', /Starting inventory/.test(ct) && /Taken/.test(ct));
+check('Shows: Also coming up lists the other joined show', /Fall Card Expo/.test(await page.textContent('#ss2AlsoShows')));
+check('Shows: Open to join lists a joinable show with Join', /Winter Classic/.test(await page.textContent('#ss2OpenShows')) && await vis('#ss2OpenShows button:has-text("Join")'));
+check('Shows page: no sideways scroll', await noSideScroll());
+await page.click('#ss2AlsoShows button:has-text("Get ready")'); await wait(250);
+ct = await card();
+check('Get ready switches the card to that show', /Fall Card Expo/.test(ct) && /No table yet/.test(ct) && /0 of 4 available/.test(ct), ct.replace(/\s+/g, ' ').slice(0, 200));
+check('self-joined show has Leave show', await vis('#ss2ShowCard button:has-text("Leave show")'));
+await page.click('#ss2ShowCard button:has-text("All available")'); await wait(500);
+check('All available: same show_inventory rows as Add My Cards (every unsold card)', await page.evaluate(() =>
+  JSON.stringify(window.__srv.show_inventory.filter(r => r.show_id === 'show_b').map(r => r.card_id).sort()) === JSON.stringify(['c1', 'c2', 'c4', 'c5'])),
+  await page.evaluate(() => JSON.stringify(window.__srv.show_inventory.filter(r => r.show_id === 'show_b'))));
+check('card updates to 4 of 4', /4 of 4 available/.test(await card()));
+await page.click('#ss2ShowCard button:has-text("Take my cards off this show")'); await wait(500);
+check('Take my cards off removes them', await page.evaluate(() => !window.__srv.show_inventory.some(r => r.show_id === 'show_b')) && /0 of 4 available/.test(await card()));
+// Join from the page: the show appears without a reload
+await page.click('#ss2OpenShows .ss2-show-row:has-text("Winter Classic") button:has-text("Join")'); await wait(900);
+check('Join: show appears in Also coming up without a reload', /Winter Classic/.test(await page.textContent('#ss2AlsoShows')) && !/Winter Classic/.test(await page.textContent('#ss2OpenShows') || ''));
+// Pick from inventory → one card → back to Shows
+await page.click('#ss2AlsoShows .ss2-show-row:has-text("Winter Classic") button:has-text("Get ready")'); await wait(250);
+await page.click('#ss2ShowCard a:has-text("Pick from inventory")'); await wait(600);
+check('Pick from inventory: Inventory, Available view, pick banner', (await hash()) === '#/s/inventory' && await vis('#ss2PickBar') && /Winter Classic/.test(await page.textContent('#ss2PickBar'))
+  && await page.evaluate(() => _ss2Inv.view === 'available'), await hash());
+await page.click('#inventoryBody .card-check[data-idx]:visible >> nth=0'); await wait(200);
+check('Pick: bulk button aims at the show', /Add 1 to Winter Classic/.test(await page.textContent('#ss2BulkPickBtn')) && !(await vis('#ss2BulkShowBtn')));
+const picked = await page.evaluate(() => ss2InvSelected()[0]._dbId);
+await page.click('#ss2BulkPickBtn'); await wait(600);
+check('Pick: that card is in the show, back on Shows', (await hash()) === '#/s/shows' && await page.evaluate(id =>
+  JSON.stringify(window.__srv.show_inventory.filter(r => r.show_id === 'show_c').map(r => r.card_id)) === JSON.stringify([id]), picked)
+  && /1 of 4 available/.test(await card()));
+check('Pick: banner gone after adding', !(await page.evaluate(() => _ss2AddTo)));
+await page.click('#ss2ShowCard button:has-text("Leave show")'); await wait(700);
+check('Leave show: gone from the page, row removed', !(await page.evaluate(() => window.__srv.show_sellers.some(r => r.show_id === 'show_c' && r.seller_id === 'u1')))
+  && !/Winter Classic/.test((await page.textContent('#ss2AlsoShows')) + (await card())));
+// Share + log outside
+await page.click('#ss2ShowCard button:has-text("Share show page")'); await wait(250);
+check('Share show page: short link', await page.evaluate(() => [...document.querySelectorAll('input, textarea, div')].some(e => /show\.html\?id=show_a/.test(e.value || (e.children.length ? '' : e.textContent)))));
+await page.evaluate(() => [...document.querySelectorAll('button')].filter(b => b.textContent.trim() === '✕' && b.closest('[style*=fixed]')).forEach(b => b.closest('[style*=fixed]').remove()));
+// Past shows
+await page.evaluate(() => { window.__srv.__showList = [
+  { show_id: 'show_a', name: 'Monster Show', start_date: new Date().toLocaleDateString('en-CA'), kind: 'cardshow', cards_out: 3, net_pl: 95 },
+  { show_id: 'old', name: 'Old Show', start_date: '2020-01-04', end_date: '2020-01-05', kind: 'cardshow', cards_out: 5, net_pl: 400 },
+  { show_id: null, dealer_show_id: 'ds1', name: 'Mall Show', start_date: '2020-02-01', kind: 'private', cards_out: 2, net_pl: -20 }];
+  _ss2PastAt = 0; _ss2LoadPast(); });
+await wait(400);
+if (phone) {
+  check('phone: Past hidden until the Past segment', !(await vis('#ss2PastShows')) && await vis('.ss2-shows-seg'));
+  await page.click('.ss2-shows-seg button:has-text("Past")'); await wait(200);
+  check('phone: Past segment hides Upcoming', !(await vis('#ss2ShowCard')));
+}
+const past = await page.textContent('#ss2PastShows');
+check('Past shows: only finished shows, with P/L and all-time total', /Old Show/.test(past) && /Mall Show/.test(past) && !/Monster Show/.test(past) && /\+\$380/.test(past) && /7 cards out/.test(past), past.replace(/\s+/g, ' '));
+await page.click('#ss2PastShows a:has-text("Old Show")'); await wait(600);
+check('past row opens Show Home under Sales', (await hash()) === '#/s/sales/show/old' && await vis('#showHomePanel') && await page.evaluate(() => _shKey && _shKey.showId === 'old'), await hash());
+await page.click('#showHomePanel .sh-back'); await wait(600);
+check('Show Home back → Sales / Show results list', (await hash()) === '#/s/sales/shows');
+await go('shows');
+if (phone) await page.click('.ss2-shows-seg button:has-text("Upcoming")');
+await page.click('#ss2Shows button:has-text("Log a show outside CardShow")'); await wait(900);
+check('Log a show outside CardShow → the Add-a-show form', (await hash()) === '#/s/sales/shows' && await page.evaluate(() => document.getElementById('shAddShow') && document.getElementById('shAddShow').open));
+check('v2: the My Shows sidebar panel is never shown', !(await vis('#sellerShowsPanel')));
 await go('sales');
 check('Sales: Inventory baseline card with Set baseline', await vis('#ss2BaselineCard') && await vis('#ss2BaselineCard button:has-text("Set baseline")'));
 await go('inventory');

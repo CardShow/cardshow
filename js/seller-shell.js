@@ -39,7 +39,7 @@ let _ss2Built = false;
 let _ss2Wrapped = false;
 let _ss2Routing = false;       // set while the router itself calls switchSellerTab()
 let _ss2Moved = [];            // [{ el, parent, next }] for teardown
-const SS2_HASH_RE = /^#\/s\/([a-z]+)(?:\/([a-z]+))?\/?$/;
+const SS2_HASH_RE = /^#\/s\/([a-z]+)(?:\/([a-z]+))?(?:\/([A-Za-z0-9_-]+))?\/?(?:\?(.*))?$/;
 const SS2_ROUTES = ['home', 'inventory', 'shows', 'market', 'sales', 'qr'];
 
 function _ss2Mk() { return typeof mkEnabled === 'function' && mkEnabled(); }
@@ -179,9 +179,27 @@ function _ss2Build() {
     </div>
     <div id="ss2HomeChecklist" class="ss2-hidden-holder"></div>
     <div id="ss2HomeStats" class="ss2-hidden-holder"></div>`);
-  panel('ss2Shows', `<div class="ss2-head"><h1 class="ss2-title">Shows</h1></div>
-    <div class="ss2-card ss2-rows" id="ss2GetReady" style="display:none"></div>
-    <div class="ss2-card" id="ss2ShowsBody"></div>`);
+  panel('ss2Shows', `
+    <div class="ss2-head ss2-head-row ss2-shows-head">
+      <h1 class="ss2-title">Shows</h1>
+      <div class="ss2-shows-actions">
+        <button type="button" class="btn btn-ghost ss2-cta" onclick="ss2LogOutsideShow()">Log a show outside CardShow</button>
+        <button type="button" class="btn btn-primary ss2-cta" onclick="openJoinShow()">+ Join a show</button>
+      </div>
+    </div>
+    <div class="ss2-seg ss2-shows-seg" role="tablist" aria-label="Upcoming or past shows">
+      <button type="button" role="tab" class="ss2-seg-btn active" data-seg="up" aria-selected="true" onclick="ss2ShowsSeg('up')">Upcoming</button>
+      <button type="button" role="tab" class="ss2-seg-btn" data-seg="past" aria-selected="false" onclick="ss2ShowsSeg('past')">Past</button>
+    </div>
+    <div class="ss2-shows-up">
+      <div class="ss2-card ss2-showcard" id="ss2ShowCard"></div>
+      <div class="ss2-card ss2-rows" id="ss2AlsoShows" style="display:none"></div>
+      <div class="ss2-card ss2-rows" id="ss2OpenShows" style="display:none"></div>
+    </div>
+    <div class="ss2-shows-past">
+      <div class="ss2-card ss2-rows" id="ss2PastShows"><div class="ss2-card-title">Past shows</div><div class="ss2-row-meta">Loading…</div></div>
+    </div>
+    <div id="ss2GetReady" style="display:none"></div>`);
   panel('ss2Market', `
     <div class="ss2-head"><h1 class="ss2-title">Marketplace</h1></div>
     <div class="ss2-card ss2-rows">
@@ -267,6 +285,13 @@ function _ss2Wrap() {
       else showToast("✓ You've done every step");
     };
   }
+  if (typeof _helpShowSidebar === 'function') {
+    const orig = _helpShowSidebar;
+    window._helpShowSidebar = function (elId) {
+      if (_ss2On && /^sellerShows/.test(String(elId))) { ss2Go('shows'); return; }
+      return orig.apply(this, arguments);
+    };
+  }
   _ss2Wrapped = true;
   const after = (name, fn) => {
     const orig = window[name];
@@ -282,6 +307,8 @@ function _ss2Wrap() {
       return ss2InvRender(origRender);
     };
   }
+  // Show Home's "← Shows" goes back to the list: keep the URL in step.
+  after('shRenderListView', () => { if (_ss2Route === 'sales' && _ss2Sub === 'show') { _ss2Routing = true; try { history.replaceState(null, '', location.pathname + location.search + '#/s/sales/shows'); _ss2Sub = 'shows'; } finally { _ss2Routing = false; } } });
   // Show Mode closing clears its hash; put the seller back where they were.
   after('closeShowMode', () => { if (!location.hash || location.hash === '#') _ss2Replace(_ss2Route + (_ss2Sub ? '/' + _ss2Sub : '')); });
   // Old callers (Feature guide, tips, tests) still switch tabs; keep the URL in step.
@@ -300,7 +327,6 @@ function ss2Init() {
   if (!document.getElementById('sellerNav')) return;
   _ss2On = true;
   document.body.classList.add('seller-v2');
-  _ss2MoveInto('sellerShowsPanel', 'ss2ShowsBody');
   _ss2MoveInto('sellerQrPanel', 'ss2QrBody');
   _ss2MoveInto('sellerStatsRow', 'ss2HomeStats');
   _ss2MoveInto('statTotal', 'ss2KpiAvailVal');
@@ -308,7 +334,6 @@ function ss2Init() {
   _ss2MoveInto('gsChecklist', 'ss2HomeChecklist');
   _ss2MoveInto('baselineStrip', 'ss2BaselineHolder');
   _ss2InvMount();
-  const s = document.getElementById('sellerShowsPanel'); if (s) s.style.display = 'block';
   const name = document.getElementById('ss2AccountName'); if (name) name.textContent = '@' + currentSeller;
   const more = document.getElementById('ss2MoreName'); if (more) more.textContent = '@' + currentSeller;
   const m = location.hash.match(SS2_HASH_RE);
@@ -326,6 +351,7 @@ function ss2Teardown() {
   if (!_ss2Built) return;
   _ss2ThumbIndexLoaded = false;
   _ss2Pl = null; _ss2PlAt = 0;
+  _ss2ShowFocus = null; _ss2AddTo = null; _ss2PastAt = 0; _ss2PastList = null; _ss2SnapTimes = {};
   _ss2InvUnmount();
   _ss2On = false;
   document.body.classList.remove('seller-v2');
@@ -369,20 +395,26 @@ function ss2Route() {
   if (!_ss2On) return;
   const m = location.hash.match(SS2_HASH_RE);
   if (!m) return;
-  const route = m[1], sub = m[2] || '';
+  const route = m[1], sub = m[2] || '', third = m[3] || '', query = m[4] || '';
   if (!_ss2Valid(route)) { _ss2Replace('home'); return; }
-  _ss2Show(route + (sub ? '/' + sub : ''));
+  if (route === 'inventory' && query) {
+    const addTo = new URLSearchParams(query).get('addTo');
+    _ss2Replace('inventory');                 // keep the URL plain; the pick lives in memory
+    if (addTo && shows[addTo]) ss2InvStartPick(addTo);
+    return;
+  }
+  _ss2Show(route + (sub ? '/' + sub : '') + (third ? '/' + third : ''));
 }
 
 function _ss2Show(path) {
-  const [route, sub = ''] = path.split('/');
+  const [route, sub = '', third = ''] = path.split('/');
   _ss2Route = _ss2Valid(route) ? route : 'home';
   _ss2Sub = sub;
-  try { localStorage.setItem(_ss2LastKey(), _ss2Route + (sub ? '/' + sub : '')); } catch (_) {}
+  try { localStorage.setItem(_ss2LastKey(), _ss2Route + (sub ? '/' + sub : '') + (third ? '/' + third : '')); } catch (_) {}
   document.body.className = document.body.className.replace(/\bss2-route-\S+/g, '').trim();
   document.body.classList.add('ss2-route-' + _ss2Route);
 
-  if (_ss2Route !== 'inventory') ss2InvClearSelection();   // other pages act on all cards, never a stale selection
+  if (_ss2Route !== 'inventory') { ss2InvClearSelection(); _ss2AddTo = null; }   // other pages act on all cards, never a stale selection
   const show = (id, on) => { const el = document.getElementById(id); if (el) el.style.display = on ? '' : 'none'; };
   show('ss2Home', _ss2Route === 'home');
   show('ss2Shows', _ss2Route === 'shows');
@@ -394,7 +426,20 @@ function _ss2Show(path) {
   if (invPanel) invPanel.style.display = usesInv ? 'block' : 'none';
   if (usesInv) {
     _ss2Routing = true;
-    try { switchSellerTab(_ss2Route === 'inventory' ? 'inventory' : (sub === 'shows' ? 'shows' : 'report')); }
+    // sales/shows = the list; sales/show/<id> (or d-<dealer show id>) = that show's Show Home report.
+    if (_ss2Route === 'sales' && sub === 'shows') { try { _shKey = null; } catch (_) {} }
+    if (_ss2Route === 'sales' && sub === 'show' && third && typeof shOpenShow === 'function') {
+      const dealer = third.startsWith('d-') ? third.slice(2) : null, showId = dealer ? null : third;
+      try { _shKey = null; } catch (_) {}
+      const s = showId && shows[showId];
+      const row = (_ss2PastList || []).find(x => dealer ? x.dealer_show_id === dealer : x.show_id === showId);
+      try {
+        _shKey = { showId, dealerShowId: dealer, name: (row && row.name) || (s && s.name) || 'Show', kind: dealer ? 'private' : 'cardshow',
+          date: s ? (s.date || '') : (row && row.start_date ? new Date(row.start_date + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : ''),
+          endDate: s ? (s.endDate || s.startDate) : (row && (row.end_date || row.start_date)) };
+      } catch (_) {}
+    }
+    try { switchSellerTab(_ss2Route === 'inventory' ? 'inventory' : (sub === 'shows' || sub === 'show' ? 'shows' : 'report')); }
     finally { _ss2Routing = false; }
     if (_ss2Route === 'inventory' && typeof applyInventoryFilters === 'function') applyInventoryFilters();   // current view + filters
   }
@@ -410,13 +455,14 @@ function _ss2Show(path) {
     if (on && !a.classList.contains('ss2-nav-subitem')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   document.querySelectorAll('#ss2SalesHead .ss2-seg-btn').forEach(a => {
-    const on = a.dataset.sub === sub;
+    const on = a.dataset.sub === (sub === 'show' ? 'shows' : sub);
     a.classList.toggle('active', on);
     a.setAttribute('aria-selected', on ? 'true' : 'false');
   });
   ss2CloseMore();
   window.scrollTo(0, 0);
   ss2Refresh();
+  if (_ss2Route === 'shows') _ss2LoadPast();
 }
 
 window.addEventListener('hashchange', () => {
@@ -457,7 +503,7 @@ function ss2Refresh() {
   const needCount = _ss2RenderNeeds(c, mk);
   if (_ss2Route === 'inventory') ss2InvRefreshChrome();
   ss2RenderHome(needCount);
-  ss2RenderGetReady();
+  ss2RenderShows();
 }
 
 // ── Search (top bar) → the existing inventory filter ──
@@ -779,6 +825,16 @@ function ss2InvRefreshChrome() {
   if (filters) filters.style.display = sel.length ? 'none' : '';
   const count = document.getElementById('ss2BulkCount');
   if (count) count.textContent = `${sel.length} selected`;
+  const pick = _ss2AddTo && shows[_ss2AddTo];
+  const pickBar = document.getElementById('ss2PickBar');
+  if (pickBar) {
+    pickBar.style.display = pick ? '' : 'none';
+    pickBar.innerHTML = pick ? `<span>Choose the cards you're bringing to <b>${_ss2Esc(pick.name || 'the show')}</b>, then tap Add.</span>
+      <button type="button" class="btn btn-ghost ss2-cta" onclick="ss2InvEndPick(true)">Done</button>` : '';
+  }
+  const showBtn = document.getElementById('ss2BulkShowBtn'), pickBtn = document.getElementById('ss2BulkPickBtn');
+  if (showBtn) showBtn.style.display = pick ? 'none' : '';
+  if (pickBtn) { pickBtn.style.display = pick ? '' : 'none'; if (pick) pickBtn.textContent = `Add ${sel.length} to ${pick.name || 'the show'}`; }
   const sell = document.getElementById('ss2BulkSell');
   if (sell) {
     const ok = sel.length === 1 && sel[0].Status !== 'Sold';
@@ -851,6 +907,7 @@ function ss2BulkAddToShow(showId) {
     + (flagged ? ` · ${flagged} held back (stolen/lost report)` : '')
     + (details ? ` · ${details} need details first` : ''));
   ss2InvClearSelection();
+  if (_ss2AddTo === showId) { ss2InvEndPick(false); ss2Go('shows'); return; }
   applyInventoryFilters();
 }
 function ss2BulkRemoveFromShow(showId) {
@@ -957,6 +1014,7 @@ function _ss2InvBuild() {
     </div>
     <div class="ss2-views" id="ss2Views" role="tablist" aria-label="Saved views"></div>
     <div class="ss2-reason" id="ss2Reason" style="display:none"></div>
+    <div class="ss2-pick" id="ss2PickBar" style="display:none" role="status"></div>
     <div class="ss2-filterbar" id="ss2FilterBar">
       <div class="ss2-filter-search" id="ss2SearchSlot"></div>
       <select id="ss2FSport" class="filter-select" aria-label="Sport" onchange="ss2InvFilter('sport',this.value)"></select>
@@ -966,7 +1024,8 @@ function _ss2InvBuild() {
     </div>
     <div class="ss2-bulk" id="ss2BulkBar" role="toolbar" aria-label="Actions for the selected cards" style="display:none">
       <span class="ss2-bulk-count" id="ss2BulkCount" aria-live="polite"></span>
-      <button type="button" class="btn btn-primary ss2-cta" aria-haspopup="menu" aria-expanded="false" onclick="ss2Menu(event,'show')">Add to show ▾</button>
+      <button type="button" class="btn btn-primary ss2-cta" id="ss2BulkShowBtn" aria-haspopup="menu" aria-expanded="false" onclick="ss2Menu(event,'show')">Add to show ▾</button>
+      <button type="button" class="btn btn-primary ss2-cta" id="ss2BulkPickBtn" style="display:none" onclick="ss2BulkAddToShow(_ss2AddTo)"></button>
       <button type="button" class="btn btn-ghost ss2-cta ss2-mk-only" onclick="openMarketplacePanel()">List online</button>
       <button type="button" class="btn btn-ghost ss2-cta" onclick="runCompCheck(getCompCheckCards())">Check comps</button>
       <button type="button" class="btn btn-ghost ss2-cta" id="ss2BulkSell" onclick="ss2BulkSell()">Mark sold</button>
@@ -1257,4 +1316,253 @@ function ss2OpenSnapNeeds() {
   const rec = typeof ssNeedsDetails === 'function' ? ssNeedsDetails()[0] : null;
   const showId = (rec && rec.showId) || (typeof _smDefaultShowId === 'function' && _smDefaultShowId()) || (_ss2MyShows()[0] || {}).id;
   if (showId && typeof openShowMode === 'function') openShowMode(showId, '/needs');
+}
+
+// ══════ Phase 4: Shows ══════
+let _ss2ShowFocus = null;    // show id the "Get ready" card is on (null = the next one)
+let _ss2AddTo = null;        // Inventory "Pick from inventory" target show
+let _ss2PastList = null;     // dealer_show_list() rows
+let _ss2PastAt = 0;
+let _ss2SnapTimes = {};      // showId → taken_at of its show_start snapshot ('' = none, undefined = not asked)
+let _ss2Seg = 'up';
+
+function _ss2Today() { return typeof _todayISO === 'function' ? _todayISO() : new Date().toLocaleDateString('en-CA'); }
+function _ss2Upcoming() {
+  const today = _ss2Today();
+  return _ss2MyShows().map(s => ({ s, r: _ss2ShowRange(s) }))
+    .filter(x => x.r ? x.r.end >= today : x.s.status !== 'past')
+    .sort((a, b) => String((a.r || {}).start || '9').localeCompare(String((b.r || {}).start || '9')))
+    .map(x => x.s);
+}
+function _ss2ShowWhen(s) {
+  const r = _ss2ShowRange(s), today = _ss2Today();
+  if (!r) return s.date || '';
+  if (r.start <= today) return 'Today';
+  const days = Math.round((new Date(r.start + 'T12:00:00') - new Date(today + 'T12:00:00')) / 86400000);
+  return days === 1 ? 'Tomorrow' : `In ${days} days`;
+}
+function _ss2ShowWhere(s) {
+  return s.venue || (typeof parseShowLocation === 'function' && s.location ? parseShowLocation(s.location).venue : '') || s.location || '';
+}
+function _ss2Csf(s) { try { return typeof csfLineHTML === 'function' ? csfLineHTML(s) : ''; } catch (_) { return ''; } }
+
+function ss2ShowsSeg(seg) {
+  _ss2Seg = seg === 'past' ? 'past' : 'up';
+  const panel = document.getElementById('ss2Shows');
+  if (panel) panel.classList.toggle('ss2-seg-past', _ss2Seg === 'past');
+  document.querySelectorAll('.ss2-shows-seg .ss2-seg-btn').forEach(b => {
+    const on = b.dataset.seg === _ss2Seg;
+    b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  if (_ss2Seg === 'past') _ss2LoadPast();
+}
+function ss2ShowsFocus(id) {
+  _ss2ShowFocus = id;
+  ss2RenderShows();
+  document.getElementById('ss2ShowCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function ss2RenderShows() {
+  const card = document.getElementById('ss2ShowCard');
+  if (!card) return;
+  const up = _ss2Upcoming();
+  const focus = (_ss2ShowFocus && up.find(s => s.id === _ss2ShowFocus)) || up[0] || null;
+  if (!focus) _ss2ShowFocus = null;
+  card.innerHTML = focus ? _ss2ShowCardHTML(focus) : `<div class="ss2-next-empty"><b>No show coming up</b>
+    <span>Join the show you're selling at, then choose which cards to bring.</span></div>
+    <button type="button" class="btn btn-primary ss2-cta" onclick="openJoinShow()">Find a show to sell at</button>`;
+  if (focus) _ss2LoadSnapTime(focus.id);
+
+  const also = document.getElementById('ss2AlsoShows');
+  const others = up.filter(s => s !== focus);
+  if (also) {
+    also.style.display = others.length ? '' : 'none';
+    also.innerHTML = others.length ? '<div class="ss2-card-title">Also coming up</div>' + others.map(s => `
+      <div class="ss2-row ss2-show-row">
+        <span class="ss2-show-row-main"><b>${_ss2Esc(s.name || 'Show')}</b>
+          <span class="ss2-row-meta">${_ss2Esc([s.date, _ss2ShowWhere(s)].filter(Boolean).join(' · '))} · ${_ss2Esc(_ss2ShowWhen(s))}</span>${_ss2Csf(s)}</span>
+        <button type="button" class="btn btn-ghost ss2-cta" onclick="ss2ShowsFocus('${_ss2Esc(s.id)}')">Get ready</button>
+      </div>`).join('') : '';
+  }
+
+  const open = document.getElementById('ss2OpenShows');
+  const joinable = typeof _joinableShows === 'function' ? _joinableShows().slice(0, 3) : [];
+  if (open) {
+    open.style.display = joinable.length ? '' : 'none';
+    open.innerHTML = joinable.length ? '<div class="ss2-card-title">Open to join near you</div>' + joinable.map(s => `
+      <div class="ss2-row ss2-show-row">
+        <span class="ss2-show-row-main"><b>${_ss2Esc(s.name || 'Show')}</b>
+          <span class="ss2-row-meta">${_ss2Esc([s.date, s.location].filter(Boolean).join(' · '))}</span>${_ss2Csf(s)}</span>
+        <button type="button" class="btn btn-primary ss2-cta" onclick="joinShowAsSeller('${_ss2Esc(s.id)}', this)">Join</button>
+      </div>`).join('') + `<button type="button" class="ss2-row ss2-row-link" onclick="openJoinShow()"><span>See every show open to join</span><span class="ss2-row-meta">Search by name or city</span></button>` : '';
+  }
+  _ss2RenderPast();
+}
+
+function _ss2ShowCardHTML(s) {
+  const me = currentSeller;
+  const inv = getSellerInventory();
+  const avail = inv.filter(c => c.Status !== 'Sold');
+  const atShow = avail.filter(c => c._shows instanceof Set && c._shows.has(s.id)).length;
+  const table = s.tables && s.tables[me];
+  const selfJoined = s.selfJoined instanceof Set && s.selfJoined.has(me);
+  const g = {}; if (typeof _gsSteps === 'function') _gsSteps().forEach(x => { g[x.id] = x; });
+  const snapKey = `shStart:${me}:${s.id}`;
+  let snapLocal = false; try { snapLocal = !!localStorage.getItem(snapKey); } catch (_) {}
+  const snapAt = _ss2SnapTimes[s.id];
+  const snapDone = snapLocal || !!snapAt;
+  const id = _ss2Esc(s.id);
+  const tiles = [
+    { done: true, title: `You're in${table ? ` · Table ${_ss2Esc(table)}` : ''}`,
+      text: table ? 'Your organizer set your table.' : 'No table yet. Your organizer assigns it.',
+      actions: selfJoined ? `<button type="button" class="ss2-link" onclick="leaveShowAsSeller('${id}')">Leave show</button>` : '' },
+    { done: atShow > 0, title: 'Choose the cards you\'re bringing', text: `<b>${atShow}</b> of ${avail.length} available`,
+      actions: `<button type="button" class="btn btn-primary ss2-cta" onclick="ss2ShowAddAll('${id}')"${avail.length ? '' : ' disabled'}>All available</button>
+        <a class="btn btn-ghost ss2-cta" href="#/s/inventory?addTo=${encodeURIComponent(s.id)}">Pick from inventory</a>
+        ${atShow ? `<button type="button" class="ss2-link" onclick="ss2ShowRemoveAll('${id}')">Take my cards off this show</button>` : ''}` },
+    { done: !!(g.qr && g.qr.done), title: 'Table QR code', text: 'Buyers scan it to browse your cards.',
+      actions: `<button type="button" class="btn btn-ghost ss2-cta" onclick="ss2ShowQr('${id}')">Open QR code</button>` },
+    { done: snapDone, title: 'Starting inventory',
+      text: snapAt ? `Taken ${new Date(snapAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : snapLocal ? 'Taken'
+        : 'Taken when you open Show Mode or make your first sale', actions: '' },
+  ];
+  if (g.profile && !g.profile.done) tiles.push({ done: false, title: 'Add how buyers reach you', text: 'Your name plus WhatsApp or Instagram.',
+    actions: '<button type="button" class="btn btn-ghost ss2-cta" onclick="openProfile()">Open profile</button>' });
+  const done = tiles.filter(t => t.done).length;
+  const r = _ss2ShowRange(s);
+  const d = r ? new Date(r.start + 'T12:00:00') : null;
+  const smOk = typeof smIsEnabled === 'function' && smIsEnabled() && typeof openShowMode === 'function';
+  return `
+    <div class="ss2-showcard-top">
+      ${d ? `<div class="ss2-next-date" aria-hidden="true"><span>${d.toLocaleDateString(undefined, { month: 'short' })}</span><b>${d.getDate()}</b></div>` : ''}
+      <div class="ss2-next-main">
+        <span class="ss2-next-when">${_ss2Esc(_ss2ShowWhen(s))}${s.date && s.date !== _ss2ShowWhen(s) ? ' · ' + _ss2Esc(s.date) : ''}</span>
+        <b class="ss2-next-name">${_ss2Esc(s.name || 'Show')}</b>
+        ${_ss2ShowWhere(s) ? `<span class="ss2-next-where">${_ss2Esc(_ss2ShowWhere(s))}</span>` : ''}
+        ${_ss2Csf(s)}
+        ${s.feedRemovedAt ? '<span class="ss2-warn">No longer listed: it may be cancelled</span>' : ''}
+      </div>
+      <div class="ss2-showcard-actions">
+        <button type="button" class="btn btn-ghost ss2-cta" onclick="ss2ShareShow('${id}')">Share show page</button>
+        ${smOk ? `<button type="button" class="btn btn-primary ss2-cta" onclick="openShowMode('${id}')">Open Show Mode</button>` : ''}
+      </div>
+    </div>
+    <div class="ss2-ready-head"><b>Get ready</b><span class="ss2-row-meta">${done} of ${tiles.length} done</span></div>
+    <span class="ss2-bar" aria-hidden="true"><span style="width:${Math.round(done / tiles.length * 100)}%"></span></span>
+    <ol class="ss2-tiles">${tiles.map(t => `
+      <li class="ss2-tile${t.done ? ' done' : ''}">
+        <span class="ss2-flow-check" aria-hidden="true">${t.done ? '✓' : ''}</span>
+        <span class="ss2-tile-text"><b>${t.title}${t.done ? '<span class="sr-only"> (done)</span>' : ''}</b><small>${t.text}</small></span>
+        ${t.actions ? `<span class="ss2-tile-actions">${t.actions}</span>` : ''}
+      </li>`).join('')}</ol>`;
+}
+
+// Starting snapshot time, once per show per sign-in (owner-only table).
+async function _ss2LoadSnapTime(showId) {
+  if (_ss2SnapTimes[showId] !== undefined || typeof db === 'undefined') return;
+  _ss2SnapTimes[showId] = '';
+  try {
+    const res = await db.from('inventory_snapshots').select('taken_at').eq('kind', 'show_start').eq('show_id', showId).limit(1);
+    const at = !res.error && res.data && res.data[0] && res.data[0].taken_at;
+    if (at) { _ss2SnapTimes[showId] = at; if (_ss2On) ss2RenderShows(); }
+  } catch (_) {}
+}
+
+function ss2ShowAddAll(showId) {
+  ss2InvClearSelection();                    // no ticked rows → sellerPublishToShow takes every unsold card
+  sellerPublishToShow(showId);
+  ss2RenderShows();
+}
+function ss2ShowRemoveAll(showId) {
+  const s = shows[showId];
+  if (!s || !confirm(`Take all your cards off ${s.name || 'this show'}? You stay in the show.`)) return;
+  sellerRemoveFromShow(showId);
+  ss2RenderShows();
+}
+function ss2ShowQr(showId) {
+  // The table QR points at the active show, like ⚡ Add My Cards sets it.
+  if (activeShowId !== showId && shows[showId]) {
+    activeShowId = showId;
+    if (typeof _persistActiveShowId === 'function') _persistActiveShowId(currentSeller, showId);
+    if (typeof buildSellerQrPanel === 'function') buildSellerQrPanel();
+  }
+  openSellerQRModal();
+  setTimeout(() => { if (_ss2On) ss2RenderShows(); }, 50);
+}
+function ss2ShareShow(showId) {
+  const url = typeof buildShowPageUrl === 'function' ? buildShowPageUrl(showId) : null;
+  if (!url) { showToast('Could not build the show link', 'var(--danger)'); return; }
+  showUrlPrompt(url);
+}
+
+// "Log a show outside CardShow" = Show Home's "+ Add a show you did outside CardShow".
+function ss2LogOutsideShow() {
+  ss2Go('sales/shows');
+  let tries = 0;
+  const t = setInterval(() => {
+    const box = document.getElementById('shAddShow');
+    if (box || ++tries > 30) {
+      clearInterval(t);
+      if (box) { box.open = true; box.scrollIntoView({ behavior: 'smooth', block: 'center' }); document.getElementById('shNewName')?.focus(); }
+    }
+  }, 100);
+}
+
+// Past shows: dealer_show_list() rows that are over (and every show logged outside CardShow).
+async function _ss2LoadPast() {
+  if (typeof db === 'undefined' || Date.now() - _ss2PastAt < 60000) return _ss2RenderPast();
+  _ss2PastAt = Date.now();
+  try {
+    const res = await db.rpc('dealer_show_list');
+    _ss2PastList = res.error ? (_ss2PastList || []) : (res.data || []);
+    if (res.error) console.warn('[seller-shell] dealer_show_list', res.error.message);
+  } catch (e) { _ss2PastList = _ss2PastList || []; }
+  if (_ss2On) _ss2RenderPast();
+}
+function _ss2RenderPast() {
+  const el = document.getElementById('ss2PastShows');
+  if (!el) return;
+  if (!_ss2PastList) { el.innerHTML = '<div class="ss2-card-title">Past shows</div><div class="ss2-row-meta ss2-pad">Loading…</div>'; return; }
+  const today = _ss2Today();
+  const past = _ss2PastList.filter(x => {
+    if (x.kind === 'private') return true;
+    const live = x.show_id && shows[x.show_id];
+    const end = x.end_date || x.start_date || (live && _ss2ShowRange(live) && _ss2ShowRange(live).end);
+    return end ? end < today : false;
+  }).sort((a, b) => String(b.start_date || '').localeCompare(String(a.start_date || '')));
+  const total = past.reduce((n, x) => n + (Number(x.net_pl) || 0), 0);
+  const cards = past.reduce((n, x) => n + (Number(x.cards_out) || 0), 0);
+  const money = v => (typeof shSigned === 'function' ? shSigned(v) : (v >= 0 ? '+' : '−') + '$' + Math.abs(Math.round(v)).toLocaleString());
+  const cls = v => v > 0 ? 'ss2-pos' : v < 0 ? 'ss2-neg' : '';
+  el.innerHTML = `<div class="ss2-card-title ss2-past-head"><span>Past shows</span>
+      ${past.length ? `<span class="ss2-past-total">All shows <b class="${cls(total)}">${money(total)}</b> · ${cards} card${cards === 1 ? '' : 's'} out</span>` : ''}</div>`
+    + (past.length ? past.map(x => {
+      const key = x.kind === 'private' ? 'd-' + x.dealer_show_id : x.show_id;
+      const when = x.start_date ? new Date(x.start_date + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : (x.date_text || '');
+      const pl = Number(x.net_pl) || 0;
+      return `<a class="ss2-row ss2-past-row" href="#/s/sales/show/${encodeURIComponent(key)}">
+        <span class="ss2-show-row-main"><b>${_ss2Esc(x.name || 'Show')}${x.kind === 'private' ? ' <span class="ss2-chip">Outside CardShow</span>' : ''}</b>
+          <span class="ss2-row-meta">${_ss2Esc(when)} · ${Number(x.cards_out) || 0} card${Number(x.cards_out) === 1 ? '' : 's'} out</span></span>
+        <span class="ss2-past-pl ${cls(pl)}">${Number(x.cards_out) ? money(pl) : '—'}</span></a>`;
+    }).join('') : '<div class="ss2-row-meta ss2-pad">No past shows yet. Your results show here after each show.</div>');
+}
+
+// Inventory "Pick from inventory": Available view, select mode on, the Add button aimed at one show.
+function ss2InvStartPick(showId) {
+  _ss2AddTo = showId;
+  _ss2Inv.view = 'available'; _ss2Inv.custom = null; _ss2Inv.reason = '';
+  _ss2Sel.clear();
+  document.body.classList.add('ss2-selecting');
+  const b = document.getElementById('ss2SelectBtn');
+  if (b) { b.textContent = 'Done'; b.setAttribute('aria-pressed', 'true'); }
+  if (typeof applyInventoryFilters === 'function') applyInventoryFilters();
+  ss2InvRefreshChrome();
+}
+function ss2InvEndPick(back) {
+  _ss2AddTo = null;
+  document.body.classList.remove('ss2-selecting');
+  const b = document.getElementById('ss2SelectBtn');
+  if (b) { b.textContent = 'Select'; b.setAttribute('aria-pressed', 'false'); }
+  ss2InvClearSelection();
+  if (back) ss2Go('shows');
 }
