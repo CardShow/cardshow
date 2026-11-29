@@ -355,6 +355,7 @@ function _ss2Wrap() {
     };
   }
   _ss2Wrapped = true;
+  _ss2HelpWrap();
   const after = (name, fn) => {
     const orig = window[name];
     if (typeof orig !== 'function') return;
@@ -403,6 +404,7 @@ function ss2Init() {
   _ss2MoveInto('baselineStrip', 'ss2BaselineHolder');
   _ss2InvMount();
   _ss2SalesMount();
+  _ss2Copy(true);
   const name = document.getElementById('ss2AccountName'); if (name) name.textContent = '@' + currentSeller;
   const more = document.getElementById('ss2MoreName'); if (more) more.textContent = '@' + currentSeller;
   const m = location.hash.match(SS2_HASH_RE);
@@ -424,6 +426,7 @@ function ss2Teardown() {
   _ss2SalesUnmount(); _ss2Period = 'all'; _ss2PlReports = {}; _ss2PlReportsAt = 0; _ss2PlLoading = new Set();
   _ss2ShowFocus = null; _ss2AddTo = null; _ss2PastAt = 0; _ss2PastList = null; _ss2SnapTimes = {};
   _ss2InvUnmount();
+  _ss2Copy(false); _ss2HelpBulkId = null;
   _ss2On = false;
   document.body.classList.remove('seller-v2');
   document.body.className = document.body.className.replace(/\bss2-route-\S+/g, '').trim();
@@ -916,6 +919,7 @@ function ss2InvRefreshChrome() {
   if (filters) filters.style.display = sel.length ? 'none' : '';
   const count = document.getElementById('ss2BulkCount');
   if (count) count.textContent = `${sel.length} selected`;
+  if (sel.length && _ss2HelpBulkId) { const id = _ss2HelpBulkId; _ss2HelpBulkId = null; setTimeout(() => _ss2Pulse(document.getElementById(id)), 50); }
   const pick = _ss2AddTo && shows[_ss2AddTo];
   const pickBar = document.getElementById('ss2PickBar');
   if (pickBar) {
@@ -1105,7 +1109,7 @@ function _ss2InvBuild() {
       <h1 class="ss2-title">Inventory</h1>
       <div class="ss2-inv-actions">
         <button type="button" class="btn btn-ghost ss2-cta ss2-select-btn" id="ss2SelectBtn" aria-pressed="false" onclick="ss2InvToggleSelectMode()">Select</button>
-        <button type="button" class="btn btn-ghost ss2-cta" aria-haspopup="menu" aria-expanded="false" onclick="ss2Menu(event,'io')">Import / Export ▾</button>
+        <button type="button" class="btn btn-ghost ss2-cta" id="ss2IoBtn" aria-haspopup="menu" aria-expanded="false" onclick="ss2Menu(event,'io')">Import / Export ▾</button>
         <button type="button" class="btn btn-primary ss2-cta" onclick="openQuickActions('add')">+ Add cards</button>
       </div>
     </div>
@@ -1124,9 +1128,9 @@ function _ss2InvBuild() {
       <button type="button" class="btn btn-primary ss2-cta" id="ss2BulkShowBtn" aria-haspopup="menu" aria-expanded="false" onclick="ss2Menu(event,'show')">Add to show ▾</button>
       <button type="button" class="btn btn-primary ss2-cta" id="ss2BulkPickBtn" style="display:none" onclick="ss2BulkAddToShow(_ss2AddTo)"></button>
       <button type="button" class="btn btn-ghost ss2-cta ss2-mk-only" onclick="openMarketplacePanel()">List online</button>
-      <button type="button" class="btn btn-ghost ss2-cta" onclick="runCompCheck(getCompCheckCards())">Check comps</button>
+      <button type="button" class="btn btn-ghost ss2-cta" id="ss2BulkComps" onclick="runCompCheck(getCompCheckCards())">Check comps</button>
       <button type="button" class="btn btn-ghost ss2-cta" id="ss2BulkSell" onclick="ss2BulkSell()">Mark sold</button>
-      <button type="button" class="btn btn-ghost ss2-cta" aria-haspopup="menu" aria-expanded="false" onclick="ss2Menu(event,'more')">More ▾</button>
+      <button type="button" class="btn btn-ghost ss2-cta" id="ss2BulkMore" aria-haspopup="menu" aria-expanded="false" onclick="ss2Menu(event,'more')">More ▾</button>
       <button type="button" class="btn btn-ghost ss2-cta" onclick="ss2InvClearSelection()">Clear</button>
     </div>`;
   panel.insertBefore(box, toolbar);
@@ -1906,14 +1910,15 @@ let _ss2PlLoading = new Set();
 async function _ss2LoadPlReports(rows) {
   if (typeof db === 'undefined') return;
   if (Date.now() - _ss2PlReportsAt > 120000) { _ss2PlReports = {}; _ss2PlReportsAt = Date.now(); }
-  const todo = rows.filter(x => !_ss2PlReports[_ss2PlKey(x)] && !_ss2PlLoading.has(_ss2PlKey(x)));
+  // A report that fails to load is remembered as null (until the 2-minute refresh), or every render would ask again.
+  const todo = rows.filter(x => !(_ss2PlKey(x) in _ss2PlReports) && !_ss2PlLoading.has(_ss2PlKey(x)));
   if (!todo.length) return;
   todo.forEach(x => _ss2PlLoading.add(_ss2PlKey(x)));
   await Promise.all(todo.map(async x => {
     try {
       const res = await db.rpc('dealer_show_report', { p_show_id: x.kind === 'private' ? null : x.show_id, p_dealer_show_id: x.kind === 'private' ? x.dealer_show_id : null });
-      if (!res.error && res.data && !res.data.error) _ss2PlReports[_ss2PlKey(x)] = res.data;
-    } catch (_) {}
+      _ss2PlReports[_ss2PlKey(x)] = !res.error && res.data && !res.data.error ? res.data : null;
+    } catch (_) { _ss2PlReports[_ss2PlKey(x)] = null; }
     _ss2PlLoading.delete(_ss2PlKey(x));
   }));
   if (_ss2On && _ss2Route === 'sales') ss2RenderSales(true);
@@ -1989,5 +1994,106 @@ function ss2RenderSales(fromLoad) {
         ${parts.map(x => `<span style="width:${x[1] / tot * 100}%;background:${x[2]}"></span>`).join('')}</div>
       <ul class="ss2-legend">${parts.map(x => `<li><i style="background:${x[2]}"></i><span>${_ss2Esc(x[0])}</span><b>${_ss2Money(x[1])}</b><small>${Math.round(x[1] / tot * 100)}%</small></li>`).join('')}</ul>`
       : '<p class="ss2-row-meta ss2-pad">No sales in this period.</p>');
+  }
+}
+
+// ══════ Phase 8: help, tour and tips ══════
+// The Feature guide's "Show me", the onboarding tour and three tips point at the v2 layout while it's on.
+// Everything is swapped in place on ss2Init() and put back on ss2Teardown(), so the flag-off UI is untouched.
+let _ss2HelpBulkId = null;   // bulk-bar button to outline once the seller ticks a card
+
+function _ss2Pulse(el) {
+  if (!el || !el.offsetParent) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.classList.add('help-pulse');
+  setTimeout(() => el.classList.remove('help-pulse'), 2500);
+}
+// Inventory with checkboxes on; the bulk-bar button is outlined once a card is ticked.
+function _ss2HelpBulk(btnId, msg) {
+  ss2Go('inventory');
+  document.body.classList.add('ss2-selecting');
+  const b = document.getElementById('ss2SelectBtn');
+  if (b) { b.textContent = 'Done'; b.setAttribute('aria-pressed', 'true'); }
+  const btn = document.getElementById(btnId);
+  if (btn && btn.offsetParent) _ss2Pulse(btn); else _ss2HelpBulkId = btnId;
+  showToast(msg);
+}
+const SS2_HELP_POINT = {
+  compCheckBtn: () => _ss2HelpBulk('ss2BulkComps', 'Tick the cards you want, then tap Check comps'),
+  sportValidateBtn: () => _ss2HelpBulk('ss2BulkMore', 'Tick the cards, then tap More ▾ → Validate sport'),
+  assignCodesBtn: () => _ss2HelpBulk('ss2BulkMore', 'Tick the cards, then tap More ▾ → Assign stock codes'),
+  exportInventoryBtn: () => { ss2Go('inventory'); setTimeout(() => _ss2Pulse(document.getElementById('ss2IoBtn')), 50); },
+};
+function _ss2HelpWrap() {
+  const orig = window._helpPoint;
+  if (typeof orig !== 'function') return;
+  window._helpPoint = function (elId) {
+    if (!_ss2On) return orig.apply(this, arguments);
+    if (SS2_HELP_POINT[elId]) return SS2_HELP_POINT[elId]();
+    ss2Go('inventory');
+    return orig.apply(this, arguments);
+  };
+}
+
+function _ss2HelpShowsChoose() {
+  ss2Go('shows');
+  setTimeout(() => _ss2Pulse(document.querySelector('#ss2ShowCard .ss2-tile:nth-child(2)') || document.getElementById('ss2ShowCard')), 80);
+}
+// Feature guide entries by name: v2 text and/or "Show me".
+const SS2_GUIDE = {
+  'Upload a spreadsheet': { desc: 'CSV or Excel. Columns are matched automatically, including Shopify, Ludex and Flipwise exports. Inventory → Import / Export.' },
+  'Join a show': { desc: "Add yourself to a show you're vending at. It then appears on the Shows page, and you can open Show Mode for it." },
+  'Go live at a show': { desc: "On the Shows page, under Choose the cards you're bringing, tap All available or Pick from inventory. Your cards go live for buyers at that show.", action: _ss2HelpShowsChoose },
+  'Sell a card from your inventory': { desc: "Find the card and enter the price and how they paid. On a phone: tap + → Sell a card. You can also tap a card's Available status." },
+  'Show results': { desc: 'Profit on every card that left a show, sales and trades, plus what came in and your inventory at the start and end. Sales & reports → Show results.', action: () => ss2Go('sales/shows') },
+  'Import a show log': { action: () => ss2Go('sales/shows') },
+  'Share a sale': { desc: 'Turn any sale into an image and caption for Instagram or X. Use the 📤 button next to it in Sales & reports.', action: () => ss2Go('sales') },
+  'Check comps': { desc: 'Select cards in Inventory, then tap Check comps to look up recent market prices and update your prices.' },
+  'Validate sport': { desc: 'Fills in the sport for cards that show no sport badge. Select cards in Inventory, then More ▾ → Validate sport.' },
+  'Stock codes': { desc: 'Short codes like S-12 (slabs), R-40 (raw), B-3 (sealed), L-1 (lots). New cards get one automatically; select cards, then More ▾ → Assign stock codes to number the rest. Search "slab 12" to find a card fast.' },
+  'Export inventory': { desc: 'Download your unsold cards as CSV or Excel to list them on other platforms. Inventory → Import / Export.' },
+  'Marketplace listings': { action: () => ss2Go('market') },
+  'Report': { name: 'Sales & reports', desc: 'Sales, profit and every transaction, for one show, this month, this year or all time. Export it as CSV.', action: () => ss2Go('sales') },
+};
+const SS2_TIPS = {
+  report: { title: 'Sales & reports', body: 'Pick a period or a show at the top. Use + Log a manual sale for a sale you made outside CardShow. Tap 📤 on a sale to make a picture to share.' },
+  firstSale: { body: 'The card is marked Sold and your totals are updated. Every sale is listed in Sales & reports.' },
+  live: { body: 'Buyers at the show can now see your cards. Set out your table QR code (on the Shows page) so they can scan it and browse.' },
+};
+const SS2_TOUR = [
+  ['#obStep3 .ob-steps', `
+        <li><strong>Join the show.</strong> On the <em>Shows</em> page, tap <em>+ Join a show</em> and pick the show you're vending at. If the organizer already added you, it's there already.</li>
+        <li><strong>Choose the cards you're bringing.</strong> On that show, tap <em>All available</em> or <em>Pick from inventory</em>. Your cards go live for buyers there, and your sales count toward the show.</li>
+        <li><strong>Put your QR code on your table.</strong> Tap <em>Table QR code</em> on the show, then download or print it. Buyers scan it to see your cards.</li>`],
+  ['#obStep3 .ob-hint-mobile', 'On a phone, <strong>Shows</strong> is in the tab bar at the bottom of the screen.'],
+  ['#obStep5 .ob-subtitle', 'On a phone, tap <strong>+</strong> at the bottom of the screen and choose <strong>Sell a card</strong>. Every sale lands in <strong>Sales &amp; reports</strong>.'],
+  ['#obStep5 .ob-tip:nth-child(3) span', 'Forgot to record one? Add it later from Sales &amp; reports, with the date it happened.'],
+];
+let _ss2CopySaved = null;
+function _ss2Copy(on) {
+  if (on) {
+    if (_ss2CopySaved) return;
+    const saved = _ss2CopySaved = { tour: [], guide: [], tips: [] };
+    SS2_TOUR.forEach(([sel, html]) => {
+      const el = document.querySelector(sel);
+      if (el) { saved.tour.push([el, el.innerHTML]); el.innerHTML = html; }
+    });
+    if (typeof FEATURE_GUIDE !== 'undefined') FEATURE_GUIDE.forEach(g => g.items.forEach(it => {
+      const v2 = SS2_GUIDE[it.name];
+      if (!v2) return;
+      saved.guide.push([it, { name: it.name, desc: it.desc, action: it.action }]);
+      Object.assign(it, v2);
+    }));
+    if (typeof TIPS !== 'undefined') Object.entries(SS2_TIPS).forEach(([k, v2]) => {
+      if (!TIPS[k]) return;
+      saved.tips.push([TIPS[k], { title: TIPS[k].title, body: TIPS[k].body }]);
+      Object.assign(TIPS[k], v2);
+    });
+  } else {
+    if (!_ss2CopySaved) return;
+    _ss2CopySaved.tour.forEach(([el, html]) => { el.innerHTML = html; });
+    _ss2CopySaved.guide.forEach(([it, orig]) => Object.assign(it, orig));
+    _ss2CopySaved.tips.forEach(([t, orig]) => Object.assign(t, orig));
+    _ss2CopySaved = null;
   }
 }

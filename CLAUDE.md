@@ -6554,7 +6554,7 @@ across a re-render, sale + sync + Undo, two cards offline, lot → Snap & Sell, 
 - Questions for Tito from the import README (direction of the $20, Captain Pikachu $100, $25 on
   NOV7-09, which Glaceon, Slab 50, the 12 ungrouped trades, missing costs/asks).
 
-## Seller Dashboard v2 (Phases 1–7 built, sessions 2026-11-25/29)
+## Seller Dashboard v2 (Phases 1–8 built, sessions 2026-11-25/29)
 
 Build spec: "CardShow — Seller Dashboard Redesign — Build Spec v1" (Stephen, given in chat), amended by
 `docs/seller-dashboard-v2-decisions.md` (that file wins where they disagree). Replaces the seller tab bar, toolbar and
@@ -6757,7 +6757,25 @@ part and `ss2Teardown()` at the start of `signOut()`, `loginAsAdmin()`, `enterAs
   sheet from every tab; Snap & Sell only on a show day; Show Mode still opens the sheet above it; Market has no back button,
   Sales does.
 
-**Not built yet:** 8 (help targets, tour copy).
+**Phase 8 (help, tour, tips, built 2026-11-29):** all in `js/seller-shell.js` ("Phase 8" block); app.html's copy and
+`FEATURE_GUIDE` / `TIPS` / tour markup are unchanged and still used with the flag off.
+- `_ss2Copy(true)` (ss2Init) swaps in v2 text and `_ss2Copy(false)` (ss2Teardown) puts the originals back: Feature guide entries
+  by name (`SS2_GUIDE`: desc and/or "Show me"; "Report" becomes "Sales & reports"), tips `report` / `firstSale` / `live`
+  (`SS2_TIPS`), tour step 3 (Shows page → Choose the cards you're bringing → Table QR code; phone hint says Shows is in the tab bar)
+  and step 5 (+ at the bottom, Sales & reports) (`SS2_TOUR`).
+- `_helpPoint()` wrapped (`SS2_HELP_POINT`): Check comps → Inventory with checkboxes on, and the bulk bar's Check comps
+  (`#ss2BulkComps`) is outlined once a card is ticked (`_ss2HelpBulkId`); Validate sport / Stock codes → same with More ▾
+  (`#ss2BulkMore`); Export inventory → Import / Export (`#ss2IoBtn`); any other id → Inventory, then the classic outline.
+  `_helpShowSidebar('sellerShows…')` already goes to the Shows page (Phase 4).
+- The report tip fires on the first `#/s/sales` (the route calls `switchSellerTab('report')`).
+- Old toolbar / sidebar / tab-bar markup is kept (flag-off UI); remove it once v2 has been on for everyone for 2 weeks.
+- Fixed alongside: a show whose `dealer_show_report()` fails (e.g. a private show) was asked for again on every Sales render,
+  an endless loop that ran the browser out of memory. Failed loads are now cached as null until the 2-minute refresh.
+- Tests: `tests/show-mode/seller-v2-help.e2e.mjs` (iPhone 13, Pixel 7, Desktop Chrome): classic copy and outline with the flag off,
+  v2 guide and tour text, every "Show me" target above, the report tip in v2 words, everything back after sign-out.
+
+**All 8 phases built.** Remaining from the spec's test plan: an accessibility pass with the keyboard, and a check on a real phone
+saved to the home screen (the iOS standalone case).
 
 ## CardShow Marketplace (Phase 0 done, Phase 1 back end built, session 2026-11-20)
 
