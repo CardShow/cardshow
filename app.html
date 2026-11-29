@@ -5763,6 +5763,53 @@
     #ss2Market .ss2-embed .mh-actions .btn:first-child:nth-last-child(3) { grid-column: 1 / -1; }
     .ss2-mk-acts .ss2-cta { flex: 1 1 auto; }
   }
+  /* Seller Dashboard v2, Phase 6: Sales & reports */
+  #ss2SalesHead.ss2-sub-shows #ss2SalesMain { display: none; }
+  body.seller-v2 #reportShowSelector, body.seller-v2 #rptTxLog { display: none !important; }
+  .ss2-sales-ctl { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
+  .ss2-sales-ctl .ss2-period { margin-left: 0; }
+  .ss2-sales-ctl .ss2-period .ss2-seg-btn { min-height: 44px; }
+  button.ss2-seg-btn:disabled { opacity: 0.45; cursor: default; }
+  .ss2-sales-filter .filter-select { min-height: 44px; max-width: 260px; margin: 0; }
+  #ss2SalesMain .ss2-cta { width: auto; }
+  .ss2-sales-totals { margin-bottom: 1rem; }
+  .ss2-sales-totals .ss2-kpi { cursor: default; }
+  .ss2-sales-totals .ss2-kpi:hover { border-color: var(--border); }
+  .ss2-sales-quality { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;
+    border-color: rgba(245,158,11,0.45); color: var(--text); font-size: 0.9rem; padding: 0.4rem 0.9rem; }
+  .ss2-sales-grid { display: grid; grid-template-columns: 3fr 2fr; gap: 1rem; }
+  .ss2-sales-grid .ss2-card { margin-bottom: 1rem; }
+  .ss2-pbs-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 2fr) auto; align-items: center; gap: 0.75rem;
+    min-height: 48px; padding: 0.3rem 0.4rem; border-radius: 8px; color: var(--text); text-decoration: none; }
+  .ss2-pbs-row:hover { background: var(--card); }
+  .ss2-pbs-name { display: flex; flex-direction: column; min-width: 0; }
+  .ss2-pbs-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; }
+  .ss2-pbs-name small { color: var(--muted-text); font-size: 0.78rem; }
+  .ss2-pbs-bar { height: 10px; border-radius: 5px; background: var(--card); overflow: hidden; }
+  .ss2-pbs-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 5px; }
+  .ss2-pbs-bar > span.neg { background: var(--danger, #ef4444); }
+  .ss2-pbs-val { font: 600 0.9rem 'DM Mono', monospace; text-align: right; }
+  .ss2-stack { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--card); margin: 0.5rem 0 0.8rem; }
+  .ss2-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+  .ss2-legend li { display: grid; grid-template-columns: 12px 1fr auto auto; align-items: center; gap: 0.6rem; font-size: 0.88rem; color: var(--text); }
+  .ss2-legend i { width: 12px; height: 12px; border-radius: 3px; display: block; }
+  .ss2-legend small { color: var(--muted-text); min-width: 3ch; text-align: right; }
+  body.seller-v2 .ss2-tx-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 1rem; margin-bottom: 1rem; }
+  .ss2-highlights { padding: 0; }
+  .ss2-highlights > summary { cursor: pointer; min-height: 48px; padding: 0.6rem 1rem; display: flex; align-items: center; gap: 0.75rem;
+    flex-wrap: wrap; color: var(--text); font-weight: 600; list-style: revert; }
+  .ss2-hl-body { padding: 0 1rem 1rem; }
+  .ss2-highlights > summary .ss2-row-meta, .ss2-baseline .ss2-row-meta { text-align: left; }
+  @media (max-width: 767px) {
+    .ss2-sales-grid { grid-template-columns: 1fr; }
+    .ss2-sales-ctl .ss2-period { width: 100%; }
+    .ss2-sales-ctl .ss2-period .ss2-seg-btn { flex: 1 1 0; padding: 0 0.3rem; font-size: 0.8rem; text-align: center; }
+    .ss2-sales-filter { flex: 1 1 100%; }
+    .ss2-sales-filter .filter-select { max-width: none !important; width: 100%; }
+    .ss2-sales-ctl .ss2-cta { flex: 1 1 auto; }
+    .ss2-pbs-row { grid-template-columns: minmax(0, 1fr) auto; }
+    .ss2-pbs-bar { grid-column: 1 / -1; grid-row: 2; }
+  }
   body.seller-v2 #ss2BaselineHolder .sh-baseline { margin: 0; padding: 0; border: 0; background: none; }
   body.seller-v2 #ss2HomeChecklist .gs-card { margin-bottom: 1rem; }
   @media (max-width: 767px) {
@@ -8603,7 +8650,7 @@
 <script src="/js/offer-rules.js?v=20261211a"></script>
 <script src="/js/marketplace-orders.js?v=20261212c"></script>
 <script src="/js/pricing-admin.js?v=20261123a"></script>
-<script src="/js/seller-shell.js?v=20261129a"></script>
+<script src="/js/seller-shell.js?v=20261129b"></script>
 <script>
 // ── STATE ──
 let inventory = [];

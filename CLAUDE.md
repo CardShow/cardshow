@@ -6554,7 +6554,7 @@ across a re-render, sale + sync + Undo, two cards offline, lot → Snap & Sell, 
 - Questions for Tito from the import README (direction of the $20, Captain Pikachu $100, $25 on
   NOV7-09, which Glaceon, Slab 50, the 12 ungrouped trades, missing costs/asks).
 
-## Seller Dashboard v2 (Phases 1–5 built, sessions 2026-11-25/29)
+## Seller Dashboard v2 (Phases 1–6 built, sessions 2026-11-25/29)
 
 Build spec: "CardShow — Seller Dashboard Redesign — Build Spec v1" (Stephen, given in chat), amended by
 `docs/seller-dashboard-v2-decisions.md` (that file wins where they disagree). Replaces the seller tab bar, toolbar and
@@ -6721,7 +6721,32 @@ part and `ss2Teardown()` at the start of `signOut()`, `loginAsAdmin()`, `enterAs
   embedded panels (same RPC state + notify calls), Escape keeps them, groups and counts, reason row → filtered Inventory, Review & list,
   Pick cards, Selling settings, panels back in `<body>` after leaving, flag off still opens the Orders window.
 
-**Not built yet:** 6 (Sales merge), 7 (phone polish, Sell / Add sheet restyle),
+**Phase 6 (Sales & reports, built 2026-11-29):** `ss2RenderSales()` (after every `updateReport()`, wrapped) on `#/s/sales`.
+- Header (`#ss2SalesMain` in `#ss2SalesHead`, hidden on Show results): period **Last show · This month · This year · All time**
+  (`ss2SetPeriod()`, default All time), the classic `#rptShowFilter` moved in (`_ss2SalesMount()`; the old `#reportShowSelector` row and
+  `#rptTxLog` line are hidden), **Export CSV** (`exportReportCSV()`), + Log a manual sale.
+- Period: Last show = `_ss2LastShow()` (latest joined show that has started) picked in `#rptShowFilter`; changing the filter by hand
+  leaves it (back to All time). This month / This year: `_ss2WithPeriod()` wraps `updateReport()` and `exportReportCSV()` and narrows
+  `getSellerInventory()` / `ssReportRows()` to sales with `SoldDate` in the period for that call (unsold cards stay, so sell-through and
+  ask remaining still describe what's left). All time / Last show change nothing, so the CSV is byte-identical to the classic one.
+- **Totals** (`#ss2SalesTotals`): Gross sales (same scope as the Report: cash sales + Snap & Sell remainders), Net profit (Σ `net_pl` of the
+  shows in scope from `dealer_show_list()`), Margin on cost (Σ net ÷ Σ (`trade_cost` + `cash_cost`) from `dealer_show_report()` per show,
+  cached 2 min, `_ss2LoadPlReports()`), Cards sold (cash-sold cards, + Snap & Sell sales), Trade value gained (Σ `trade_value_gained`).
+  Shows in scope = the picked show, else shows with a start date in the period (not upcoming). P/L covers shows only.
+- **Data-quality line**: Σ `needs_review` and Σ `cards_missing_cost` → "… profit is understated. Fix now" (one show → its report; only
+  needs details → Show Mode Needs details; else Show results).
+- **Profit by show** (`#ss2ProfitByShow`): bars per show in scope, newest first, losses red; a row → `#/s/sales/show/<key>`.
+- **Where sales came from** (`#ss2Channels`): stacked bar + legend: At a show (cash sales of cards in a show), Snap & Sell, Not at a
+  show (everything else, incl. marketplace and off-show manual sales until `sold_channel` / `source` are mapped, open question 5).
+- Below: the classic transaction table (restyled card), then **Highlights** (`<details id="ss2Highlights">`, collapsed: the six stat
+  cards, Top 5, payment methods), then the Inventory baseline card. All moved back on sign-out (`_ss2SalesUnmount()`).
+- Tests: `tests/show-mode/seller-v2-sales.e2e.mjs` (iPhone 13, Pixel 7, Desktop Chrome): Gross = classic revenue and CSV byte-identical
+  (all time and one show, flag off vs on), P/L totals / margin / trade value / quality line, profit-by-show rows → Show Home and back,
+  channels, This year (report, log and CSV drop the 2020 sale), Last show, Highlights below the log, sign-out restore. **Not done:** the
+  spec's check against Tito's Nov 7 fixture (its CSVs aren't in the repo); the numbers come straight from `dealer_show_report()`, whose
+  fixture test (`trades.test.sh`) covers them.
+
+**Not built yet:**, 7 (phone polish, Sell / Add sheet restyle),
 8 (help targets, tour copy).
 
 ## CardShow Marketplace (Phase 0 done, Phase 1 back end built, session 2026-11-20)

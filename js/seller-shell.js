@@ -232,6 +232,25 @@ function _ss2Build() {
         <a role="tab" href="#/s/sales/shows" data-sub="shows" class="ss2-seg-btn">Show results</a>
       </div>
     </div>
+    <div id="ss2SalesMain">
+      <div class="ss2-sales-ctl">
+        <div class="ss2-seg ss2-period" id="ss2Period" role="group" aria-label="Period">
+          <button type="button" class="ss2-seg-btn" data-period="last" onclick="ss2SetPeriod('last')">Last show</button>
+          <button type="button" class="ss2-seg-btn" data-period="month" onclick="ss2SetPeriod('month')">This month</button>
+          <button type="button" class="ss2-seg-btn" data-period="year" onclick="ss2SetPeriod('year')">This year</button>
+          <button type="button" class="ss2-seg-btn" data-period="all" onclick="ss2SetPeriod('all')">All time</button>
+        </div>
+        <span class="ss2-sales-filter" id="ss2ShowFilterSlot"></span>
+        <button type="button" class="btn btn-ghost ss2-cta" onclick="exportReportCSV()">Export CSV</button>
+        <button type="button" class="btn btn-ghost ss2-cta" onclick="openManualSaleModal()">+ Log a manual sale</button>
+      </div>
+      <div class="ss2-kpis ss2-sales-totals" id="ss2SalesTotals"></div>
+      <div class="ss2-card ss2-sales-quality" id="ss2SalesQuality" role="status" style="display:none"></div>
+      <div class="ss2-sales-grid">
+        <div class="ss2-card" id="ss2ProfitByShow"></div>
+        <div class="ss2-card" id="ss2Channels"></div>
+      </div>
+    </div>
     <div class="ss2-card ss2-baseline" id="ss2BaselineCard">
       <div class="ss2-baseline-text"><b>Inventory baseline</b><span id="ss2BaselineHolder"></span><span class="ss2-row-meta" id="ss2BaselineNone">Set a baseline to see how your inventory grows from today.</span></div>
       <button type="button" class="btn btn-ghost ss2-cta" onclick="shSetBaseline()">Set baseline</button>
@@ -318,6 +337,16 @@ function _ss2Wrap() {
       return orig.apply(this, arguments);
     };
   });
+  // Phase 6: This month / This year scope the classic report and its CSV by sale date.
+  ['updateReport', 'exportReportCSV'].forEach(n => {
+    const orig = window[n];
+    if (typeof orig !== 'function') return;
+    window[n] = function () {
+      const r = _ss2WithPeriod(() => orig.apply(this, arguments));
+      if (n === 'updateReport' && _ss2On && _ss2Route === 'sales') { try { ss2RenderSales(); } catch (e) { console.warn('[seller-shell]', e); } }
+      return r;
+    };
+  });
   if (typeof _helpShowSidebar === 'function') {
     const orig = _helpShowSidebar;
     window._helpShowSidebar = function (elId) {
@@ -367,6 +396,7 @@ function ss2Init() {
   _ss2MoveInto('gsChecklist', 'ss2HomeChecklist');
   _ss2MoveInto('baselineStrip', 'ss2BaselineHolder');
   _ss2InvMount();
+  _ss2SalesMount();
   const name = document.getElementById('ss2AccountName'); if (name) name.textContent = '@' + currentSeller;
   const more = document.getElementById('ss2MoreName'); if (more) more.textContent = '@' + currentSeller;
   const m = location.hash.match(SS2_HASH_RE);
@@ -385,6 +415,7 @@ function ss2Teardown() {
   _ss2ThumbIndexLoaded = false;
   _ss2Pl = null; _ss2PlAt = 0;
   _ss2MkUnembed(); _ss2MkTab = 'all';
+  _ss2SalesUnmount(); _ss2Period = 'all'; _ss2PlReports = {}; _ss2PlReportsAt = 0; _ss2PlLoading = new Set();
   _ss2ShowFocus = null; _ss2AddTo = null; _ss2PastAt = 0; _ss2PastList = null; _ss2SnapTimes = {};
   _ss2InvUnmount();
   _ss2On = false;
@@ -502,7 +533,9 @@ function _ss2Show(path) {
     a.classList.toggle('active', on);
     if (on && !a.classList.contains('ss2-nav-subitem')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
-  document.querySelectorAll('#ss2SalesHead .ss2-seg-btn').forEach(a => {
+  const salesHead = document.getElementById('ss2SalesHead');
+  if (salesHead) salesHead.classList.toggle('ss2-sub-shows', sub === 'shows' || sub === 'show');
+  document.querySelectorAll('#ss2SalesHead .ss2-seg-btn[data-sub]').forEach(a => {
     const on = a.dataset.sub === (sub === 'show' ? 'shows' : sub);
     a.classList.toggle('active', on);
     a.setAttribute('aria-selected', on ? 'true' : 'false');
@@ -1748,4 +1781,207 @@ function ss2MkPickCards() {
   const b = document.getElementById('ss2SelectBtn');
   if (b) { b.textContent = 'Done'; b.setAttribute('aria-pressed', 'true'); }
   showToast('Tick the cards to list, then tap List online');
+}
+
+// ══════ Phase 6: Sales & reports ══════
+// One page: the classic Report (#adminReportPanel, updateReport(), #rptShowFilter, exportReportCSV()) plus
+// the P/L from Show Home (dealer_show_list() / dealer_show_report()). No new SQL: a period the old
+// functions can't scope (This month / This year) is applied client-side to rows already loaded.
+let _ss2Period = 'all';               // last | month | year | all
+let _ss2PlReports = {};               // show key → dealer_show_report() result
+let _ss2PlReportsAt = 0;
+let _ss2SalesMoved = [];
+
+function _ss2PeriodRange(p = _ss2Period) {
+  const today = _ss2Today();
+  if (p === 'month') return { from: today.slice(0, 7) + '-01', to: today };
+  if (p === 'year') return { from: today.slice(0, 4) + '-01-01', to: today };
+  return null;
+}
+function _ss2InPeriod(dateStr, p = _ss2Period) {
+  const r = _ss2PeriodRange(p);
+  if (!r) return true;
+  return !!dateStr && dateStr.slice(0, 10) >= r.from && dateStr.slice(0, 10) <= r.to;
+}
+// Runs fn with getSellerInventory / ssReportRows narrowed to sales inside the period (unsold cards stay,
+// so sell-through and ask remaining still describe what's left). Nothing changes for Last show / All time.
+function _ss2WithPeriod(fn) {
+  if (!_ss2On || !_ss2PeriodRange()) return fn();
+  const gi = window.getSellerInventory, sr = window.ssReportRows;
+  window.getSellerInventory = function () { return gi.apply(this, arguments).filter(c => c.Status !== 'Sold' || _ss2InPeriod(c.SoldDate)); };
+  if (typeof sr === 'function') window.ssReportRows = function () { return sr.apply(this, arguments).filter(r => _ss2InPeriod(r.SoldDate)); };
+  try { return fn(); } finally { window.getSellerInventory = gi; if (typeof sr === 'function') window.ssReportRows = sr; }
+}
+
+// The most recent joined CardShow show that has started.
+function _ss2LastShow() {
+  const today = _ss2Today();
+  return _ss2MyShows().map(s => ({ s, r: _ss2ShowRange(s) })).filter(x => x.r && x.r.start <= today)
+    .sort((a, b) => b.r.start.localeCompare(a.r.start)).map(x => x.s)[0] || null;
+}
+function ss2SetPeriod(p) {
+  _ss2Period = p;
+  const sel = document.getElementById('rptShowFilter');
+  if (sel) {
+    if (p === 'last') { const last = _ss2LastShow(); if (typeof populateReportShowSelector === 'function') populateReportShowSelector(); sel.value = last ? last.id : ''; }
+    else if (sel.dataset.ss2Last) sel.value = '';
+    sel.dataset.ss2Last = p === 'last' ? '1' : '';
+  }
+  updateReport();
+}
+
+function _ss2SalesMount() {
+  const slot = document.getElementById('ss2ShowFilterSlot');
+  const sel = document.getElementById('rptShowFilter');
+  const panel = document.getElementById('adminReportPanel');
+  if (!slot || !sel || !panel || slot.contains(sel)) return;
+  const move = (el, target, before) => {
+    if (!el || !target) return;
+    _ss2SalesMoved.push({ el, parent: el.parentNode, next: el.nextSibling });
+    if (before) target.insertBefore(el, before); else target.appendChild(el);
+  };
+  move(sel, slot);
+  sel.setAttribute('aria-label', 'Show');
+  if (!sel.dataset.ss2Bound) {
+    sel.dataset.ss2Bound = '1';
+    sel.addEventListener('change', () => { if (_ss2On && _ss2Period === 'last') { _ss2Period = 'all'; sel.dataset.ss2Last = ''; ss2RenderSales(); } });
+  }
+  // Transactions first, then a collapsible Highlights (stat cards, top 5, payment mix), then the baseline card.
+  let hl = document.getElementById('ss2Highlights');
+  if (!hl) {
+    hl = document.createElement('details');
+    hl.id = 'ss2Highlights';
+    hl.className = 'ss2-card ss2-highlights';
+    hl.innerHTML = '<summary>Highlights <span class="ss2-row-meta">Best sale, most discounted, top 5 cards, payment methods</span></summary><div class="ss2-hl-body"></div>';
+  }
+  _ss2SalesMoved.push({ el: hl, parent: null, next: null });
+  panel.appendChild(hl);
+  const body = hl.querySelector('.ss2-hl-body');
+  move(panel.querySelector(':scope > .report-grid-2col'), body);
+  move(document.getElementById('rptTopCardsSection'), body);
+  const pay = document.getElementById('rptPayBreakdown');
+  move(pay && pay.closest('.report-stat-card'), body);
+  move(document.getElementById('ss2BaselineCard'), panel);
+  const tx = document.getElementById('rptTxTable');
+  const txCard = tx && tx.closest('.report-stat-card');
+  if (txCard) txCard.classList.add('ss2-tx-card');
+}
+function _ss2SalesUnmount() {
+  for (const m of _ss2SalesMoved.reverse()) {
+    if (!m.parent) { m.el.remove(); continue; }
+    if (m.next && m.next.parentNode === m.parent) m.parent.insertBefore(m.el, m.next); else m.parent.appendChild(m.el);
+  }
+  _ss2SalesMoved = [];
+  document.querySelector('.ss2-tx-card')?.classList.remove('ss2-tx-card');
+}
+
+// Rows the totals use: same scoping as updateReport() (show filter + period).
+function _ss2SalesScope() {
+  const showId = (document.getElementById('rptShowFilter') || {}).value || '';
+  return _ss2WithPeriod(() => {
+    const all = getSellerInventory();
+    const scoped = showId ? all.filter(r => r._shows instanceof Set && r._shows.has(showId)) : all;
+    const sold = scoped.filter(isSoldForCash);
+    const snap = typeof ssReportRows === 'function' ? ssReportRows(showId) : [];
+    return { showId, sold, snap };
+  });
+}
+// Shows the P/L covers: the picked show, else every show in the period (by its start date).
+function _ss2PlScope() {
+  const showId = (document.getElementById('rptShowFilter') || {}).value || '';
+  const list = _ss2PastList || [];
+  if (showId) return list.filter(x => x.show_id === showId);
+  const today = _ss2Today();
+  return list.filter(x => (x.start_date || '9') <= today && _ss2InPeriod(x.start_date || ''));
+}
+const _ss2PlKey = x => x.kind === 'private' ? 'd-' + x.dealer_show_id : x.show_id;
+
+let _ss2PlLoading = new Set();
+async function _ss2LoadPlReports(rows) {
+  if (typeof db === 'undefined') return;
+  if (Date.now() - _ss2PlReportsAt > 120000) { _ss2PlReports = {}; _ss2PlReportsAt = Date.now(); }
+  const todo = rows.filter(x => !_ss2PlReports[_ss2PlKey(x)] && !_ss2PlLoading.has(_ss2PlKey(x)));
+  if (!todo.length) return;
+  todo.forEach(x => _ss2PlLoading.add(_ss2PlKey(x)));
+  await Promise.all(todo.map(async x => {
+    try {
+      const res = await db.rpc('dealer_show_report', { p_show_id: x.kind === 'private' ? null : x.show_id, p_dealer_show_id: x.kind === 'private' ? x.dealer_show_id : null });
+      if (!res.error && res.data && !res.data.error) _ss2PlReports[_ss2PlKey(x)] = res.data;
+    } catch (_) {}
+    _ss2PlLoading.delete(_ss2PlKey(x));
+  }));
+  if (_ss2On && _ss2Route === 'sales') ss2RenderSales(true);
+}
+
+function ss2RenderSales(fromLoad) {
+  const totals = document.getElementById('ss2SalesTotals');
+  if (!totals) return;
+  if (!_ss2PastList && !fromLoad) { _ss2PastAt = 0; _ss2LoadPast().then(() => { if (_ss2Route === 'sales') ss2RenderSales(true); }); }
+  document.querySelectorAll('#ss2Period .ss2-seg-btn').forEach(b => {
+    const on = b.dataset.period === _ss2Period;
+    b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  const lastBtn = document.querySelector('#ss2Period [data-period="last"]');
+  if (lastBtn) lastBtn.disabled = !_ss2LastShow();
+
+  const { sold, snap } = _ss2SalesScope();
+  const gross = sold.concat(snap).reduce((n, r) => n + (Number(r.SoldPrice) || 0), 0);
+  const plRows = _ss2PlScope();
+  _ss2LoadPlReports(plRows);
+  const reps = plRows.map(x => _ss2PlReports[_ss2PlKey(x)]).filter(Boolean);
+  const loaded = reps.length === plRows.length;
+  const sum = k => reps.reduce((n, r) => n + (Number(r[k]) || 0), 0);
+  const net = plRows.reduce((n, x) => n + (Number(x.net_pl) || 0), 0);
+  const cost = sum('trade_cost') + sum('cash_cost');
+  const missing = sum('cards_missing_cost'), needs = sum('needs_review');
+  const signed = v => (v > 0 ? '+' : v < 0 ? '−' : '') + _ss2Money(Math.abs(v));
+  const cls = v => v > 0 ? 'ss2-pos' : v < 0 ? 'ss2-neg' : '';
+  const kpi = (label, val, sub, c) => `<div class="ss2-kpi"><span class="ss2-kpi-lbl">${label}</span><span class="ss2-kpi-val ${c || ''}">${val}</span><span class="ss2-kpi-sub">${sub}</span></div>`;
+  totals.innerHTML =
+    kpi('Gross sales', _ss2Money(gross), `${sold.length + snap.length} sale${sold.length + snap.length === 1 ? '' : 's'}`)
+    + kpi('Net profit', plRows.length ? signed(net) : '—', plRows.length ? `${plRows.length} show${plRows.length === 1 ? '' : 's'} · on cards with a cost` : 'No show results in this period', cls(net))
+    + kpi('Margin on cost', loaded && cost > 0 ? (Math.round(net / cost * 1000) / 10).toFixed(1) + '%' : '—', loaded ? 'profit ÷ what the cards cost you' : 'loading…', cls(net))
+    + kpi('Cards sold', String(sold.length), snap.length ? `+ ${snap.length} Snap &amp; Sell sale${snap.length === 1 ? '' : 's'}` : 'sold for cash')
+    + kpi('Trade value gained', loaded && plRows.length ? signed(sum('trade_value_gained')) : '—', 'traded for, minus what you paid', cls(sum('trade_value_gained')));
+
+  const q = document.getElementById('ss2SalesQuality');
+  if (q) {
+    const parts = [];
+    if (needs) parts.push(`${needs} sale${needs === 1 ? ' needs' : 's need'} details`);
+    if (missing) parts.push(`${missing} card${missing === 1 ? '' : 's'} missing cost`);
+    q.style.display = parts.length ? '' : 'none';
+    const one = plRows.length === 1 ? _ss2PlKey(plRows[0]) : null;
+    const fix = needs && !missing ? 'ss2OpenSnapNeeds()' : one ? `ss2Go('sales/show/${_ss2Esc(one)}')` : "ss2Go('sales/shows')";
+    q.innerHTML = parts.length ? `<span>${parts.join(' · ')}: profit is understated.</span> <button type="button" class="ss2-link" onclick="${fix}">Fix now</button>` : '';
+  }
+
+  const pbs = document.getElementById('ss2ProfitByShow');
+  if (pbs) {
+    const rows = plRows.slice().sort((a, b) => String(b.start_date || '').localeCompare(String(a.start_date || '')));
+    const max = Math.max(1, ...rows.map(x => Math.abs(Number(x.net_pl) || 0)));
+    pbs.innerHTML = '<div class="ss2-card-title">Profit by show</div>' + (rows.length ? rows.map(x => {
+      const v = Number(x.net_pl) || 0;
+      const when = x.start_date ? new Date(x.start_date + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+      return `<a class="ss2-pbs-row" href="#/s/sales/show/${encodeURIComponent(_ss2PlKey(x))}">
+        <span class="ss2-pbs-name"><b>${_ss2Esc(x.name || 'Show')}</b><small>${_ss2Esc(when)} · ${Number(x.cards_out) || 0} out</small></span>
+        <span class="ss2-pbs-bar" aria-hidden="true"><span class="${v < 0 ? 'neg' : ''}" style="width:${Math.max(2, Math.round(Math.abs(v) / max * 100))}%"></span></span>
+        <span class="ss2-pbs-val ${cls(v)}">${Number(x.cards_out) ? signed(v) : '—'}</span></a>`;
+    }).join('') : `<p class="ss2-row-meta ss2-pad">${_ss2PastList ? 'No show results in this period.' : 'Loading…'}</p>`);
+  }
+
+  // Where sales came from: only what the app can tell apart today (Phase 0): cash sales of cards in a show,
+  // other cash sales, and Snap & Sell lots. Marketplace and manual off-show sales count as "Not at a show".
+  const ch = document.getElementById('ss2Channels');
+  if (ch) {
+    const at = sold.filter(r => r._shows instanceof Set && r._shows.size).reduce((n, r) => n + (Number(r.SoldPrice) || 0), 0);
+    const off = sold.reduce((n, r) => n + (Number(r.SoldPrice) || 0), 0) - at;
+    const sn = snap.reduce((n, r) => n + (Number(r.SoldPrice) || 0), 0);
+    const parts = [['At a show', at, 'var(--accent)'], ['Snap & Sell', sn, 'var(--success, #22c55e)'], ['Not at a show', off, 'var(--muted-text)']].filter(x => x[1] > 0);
+    const tot = parts.reduce((n, x) => n + x[1], 0);
+    ch.innerHTML = '<div class="ss2-card-title">Where sales came from</div>' + (tot ? `
+      <div class="ss2-stack" role="img" aria-label="${_ss2Esc(parts.map(x => `${x[0]} ${Math.round(x[1] / tot * 100)}%`).join(', '))}">
+        ${parts.map(x => `<span style="width:${x[1] / tot * 100}%;background:${x[2]}"></span>`).join('')}</div>
+      <ul class="ss2-legend">${parts.map(x => `<li><i style="background:${x[2]}"></i><span>${_ss2Esc(x[0])}</span><b>${_ss2Money(x[1])}</b><small>${Math.round(x[1] / tot * 100)}%</small></li>`).join('')}</ul>`
+      : '<p class="ss2-row-meta ss2-pad">No sales in this period.</p>');
+  }
 }
