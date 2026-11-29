@@ -6554,7 +6554,7 @@ across a re-render, sale + sync + Undo, two cards offline, lot → Snap & Sell, 
 - Questions for Tito from the import README (direction of the $20, Captain Pikachu $100, $25 on
   NOV7-09, which Glaceon, Slab 50, the 12 ungrouped trades, missing costs/asks).
 
-## Seller Dashboard v2 (Phases 1–6 built, sessions 2026-11-25/29)
+## Seller Dashboard v2 (Phases 1–7 built, sessions 2026-11-25/29)
 
 Build spec: "CardShow — Seller Dashboard Redesign — Build Spec v1" (Stephen, given in chat), amended by
 `docs/seller-dashboard-v2-decisions.md` (that file wins where they disagree). Replaces the seller tab bar, toolbar and
@@ -6746,8 +6746,18 @@ part and `ss2Teardown()` at the start of `signOut()`, `loginAsAdmin()`, `enterAs
   spec's check against Tito's Nov 7 fixture (its CSVs aren't in the repo); the numbers come straight from `dealer_show_report()`, whose
   fixture test (`trades.test.sh`) covers them.
 
-**Not built yet:**, 7 (phone polish, Sell / Add sheet restyle),
-8 (help targets, tour copy).
+**Phase 7 (phone pass, built 2026-11-29):** mostly CSS under `body.seller-v2` (block "Phase 7: phone pass" in app.html).
+- Tap targets ≥44px: top-bar search, Inventory/Market view tabs, Show Home "add a show" form, Table QR tabs / Copy / Save /
+  Full Screen, Marketplace `.mk-link` buttons, the Sell / Add template link.
+- Sell / Add sheet (`#qaOverlay`, same screens and functions): the first option on each screen is gold. In v2 the Sell screen
+  shows Snap & Sell only while a joined show runs today (`after('qaShow')` → `ss2ShowToday()`); the classic view is unchanged.
+- More sheet stays as built in Phase 1 (no Marketplace rows: with the switch on that's the Market tab, per the decisions doc).
+- Tests: `tests/show-mode/seller-v2-phone.e2e.mjs` (iPhone 13, Pixel 7): every page with the marketplace switch off and on has no
+  sideways scroll, nothing behind the tab bar (content inside a closed `<details>` is ignored), every target ≥44px; + opens the
+  sheet from every tab; Snap & Sell only on a show day; Show Mode still opens the sheet above it; Market has no back button,
+  Sales does.
+
+**Not built yet:** 8 (help targets, tour copy).
 
 ## CardShow Marketplace (Phase 0 done, Phase 1 back end built, session 2026-11-20)
 

@@ -373,6 +373,12 @@ function _ss2Wrap() {
   after('shRenderListView', () => { if (_ss2Route === 'sales' && _ss2Sub === 'show') { _ss2Routing = true; try { history.replaceState(null, '', location.pathname + location.search + '#/s/sales/shows'); _ss2Sub = 'shows'; } finally { _ss2Routing = false; } } });
   // Show Mode closing clears its hash; put the seller back where they were.
   after('closeShowMode', () => { if (!location.hash || location.hash === '#') _ss2Replace(_ss2Route + (_ss2Sub ? '/' + _ss2Sub : '')); });
+  // Phase 7: in v2, the Sell screen offers Snap & Sell only while a joined show runs today.
+  after('qaShow', screen => {
+    if (screen !== 'sell') return;
+    const b = document.querySelector('#qaScreenSell .qa-choice[onclick*="snap"]');
+    if (b) b.style.display = _ss2On && !ss2ShowToday() ? 'none' : '';
+  });
   // Old callers (Feature guide, tips, tests) still switch tabs; keep the URL in step.
   after('switchSellerTab', tab => {
     if (_ss2Routing) return;

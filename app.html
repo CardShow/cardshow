@@ -5810,6 +5810,17 @@
     .ss2-pbs-row { grid-template-columns: minmax(0, 1fr) auto; }
     .ss2-pbs-bar { grid-column: 1 / -1; grid-row: 2; }
   }
+  /* Seller Dashboard v2, Phase 7: phone pass (targets ≥44px, Sell / Add sheet) */
+  body.seller-v2 .ss2-search { min-height: 44px; }
+  body.seller-v2 .ss2-search input { min-height: 44px; }
+  body.seller-v2 .ss2-view { min-height: 44px; }
+  body.seller-v2 .sh-add-form input, body.seller-v2 .sh-add-form select, body.seller-v2 .sh-add-form .btn { min-height: 44px; }
+  body.seller-v2 #sellerQrPanel .seller-qr-tab, body.seller-v2 #sellerQrPanel .btn-copy-link,
+  body.seller-v2 #sellerQrPanel button { min-height: 44px; }
+  body.seller-v2 #ss2Market .mk-link { min-height: 44px; padding: 0 0.25rem; }
+  body.seller-v2 .qa-link { display: inline-flex; align-items: center; min-height: 44px; }
+  body.seller-v2 .qa-screen > .qa-choice:first-of-type { background: var(--accent); border-color: var(--accent); color: #07080c; }
+  body.seller-v2 .qa-screen > .qa-choice:first-of-type .qa-choice-text span { color: rgba(7,8,12,0.72); }
   body.seller-v2 #ss2BaselineHolder .sh-baseline { margin: 0; padding: 0; border: 0; background: none; }
   body.seller-v2 #ss2HomeChecklist .gs-card { margin-bottom: 1rem; }
   @media (max-width: 767px) {
@@ -8650,7 +8661,7 @@
 <script src="/js/offer-rules.js?v=20261211a"></script>
 <script src="/js/marketplace-orders.js?v=20261212c"></script>
 <script src="/js/pricing-admin.js?v=20261123a"></script>
-<script src="/js/seller-shell.js?v=20261129b"></script>
+<script src="/js/seller-shell.js?v=20261129c"></script>
 <script>
 // ── STATE ──
 let inventory = [];
