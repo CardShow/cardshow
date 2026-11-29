@@ -6554,7 +6554,7 @@ across a re-render, sale + sync + Undo, two cards offline, lot → Snap & Sell, 
 - Questions for Tito from the import README (direction of the $20, Captain Pikachu $100, $25 on
   NOV7-09, which Glaceon, Slab 50, the 12 ungrouped trades, missing costs/asks).
 
-## Seller Dashboard v2 (Phases 1–4 built, sessions 2026-11-25/28)
+## Seller Dashboard v2 (Phases 1–5 built, sessions 2026-11-25/29)
 
 Build spec: "CardShow — Seller Dashboard Redesign — Build Spec v1" (Stephen, given in chat), amended by
 `docs/seller-dashboard-v2-decisions.md` (that file wins where they disagree). Replaces the seller tab bar, toolbar and
@@ -6577,7 +6577,7 @@ part and `ss2Teardown()` at the start of `signOut()`, `loginAsAdmin()`, `enterAs
 - **Moved, not copied** (IDs keep working, moved back by `ss2Teardown()`): `#sellerQrPanel` → Table QR, `#sellerStatsRow` → Home. Hidden under v2: `#mainSidebar`, `#sellerTabBar`, `#fabAddCard`,
   `#sidebarToggle`, `#navHelpWrap`, `#navShowModeBtn`, `#navProfileBtn` (and the toolbar + checklist on Sales). The My Shows
   panel (`#sellerShowsPanel`) stays in the hidden sidebar since Phase 4 (the Shows page replaces it).
-- **Routes** `#/s/home|inventory|shows|market[/buyers]|sales[/shows|/show/<id>]|qr`, plus `#/s/inventory?addTo=<show>` (Phase 4). Inventory = `switchSellerTab('inventory')`,
+- **Routes** `#/s/home|inventory|shows|market[/buyers]|sales[/shows|/show/<id>]|qr`, plus `#/s/inventory?addTo=<show>` (Phase 4) and `#/s/market/buyers?tab=orders|offers|holds` (Phase 5). Inventory = `switchSellerTab('inventory')`,
   Sales = `switchSellerTab('report')`, Sales → Show results = `switchSellerTab('shows')`. Last section per seller in
   localStorage `ss2Last:<handle>` (refresh returns to it). Unknown `#/s/…` and Market with the switch off → Home. `#/sm/…`
   is left to Show Mode; a bare `#` (from `href="#"` links) is ignored.
@@ -6646,8 +6646,8 @@ part and `ss2Teardown()` at the start of `signOut()`, `loginAsAdmin()`, `enterAs
 - Needs you (`_ss2RenderNeeds()`, most urgent first): orders to confirm (minutes left from `confirm_by`), offers, holds ending in
   24h, orders to ship (marketplace switch on), Snap & Sell needing details, then **one** row for cards that can't go on sale (top
   reason; a stolen/lost report always wins) → Inventory Needs attention. Counts from the strips' lists (`ss2MarketCounts()`), no
-  new poller. Nothing due → "You're all caught up"; hidden for a seller with no cards. **Deviation:** marketplace rows open the
-  existing Orders / Offers / Holds panels, not `#/s/market/buyers?tab=…`, until the Phase 5 Marketplace page exists.
+  new poller. Nothing due → "You're all caught up"; hidden for a seller with no cards. Marketplace rows open the Marketplace page
+  on the right tab (Phase 5).
 - Your selling flow (`ss2RenderFlow()`, wraps `gsRender`): Add your cards (gs card) · Join a show (gs show) · List cards on the
   marketplace (any listed card; switch on only) · Record a sale & read your report (gs sale + report). Same saved state as the old
   list (`gsChecklist:<handle>`, synced): Hide = `gsDismiss()`, collapse = `gsToggleCollapse()`, experienced sellers start hidden,
@@ -6694,7 +6694,34 @@ part and `ss2Teardown()` at the start of `signOut()`, `loginAsAdmin()`, `enterAs
   without reload, pick one card → its show_inventory row, leave, share link, past rows + total, Show Home round trip, log outside,
   phone segments, no sideways scroll).
 
-**Not built yet:** 5 (Marketplace page), 6 (Sales merge), 7 (phone polish, Sell / Add sheet restyle),
+**Phase 5 (Marketplace page, built 2026-11-29, marketplace switch only):** `ss2RenderMarket()` from `ss2Refresh()` on `#/s/market`.
+- Header: **Selling settings ▾** (`ss2Menu(e,'mksettings')`): Offer rules (`openOfferRules()`), How buyers pay you
+  (`openPaymentMethods()`), Delivery defaults (`openMarketplacePanel()`, where `mkDefaults:<handle>` lives).
+- **Decide what to list** (`_ss2MkGroups()`, same rules as `#mkOverlay` / `publish_listings()`): **Ready to list N** (unsold, not
+  listed or held, `mkCantList()` null; asking total) → **Review & list** = `openMarketplacePanel()` (nothing ticked, so it acts on
+  every unsold card) / **Pick cards** (`ss2MkPickCards()`: Inventory Available, select mode on; the bulk bar's List online lists the
+  ticked cards). **Can't list yet N**: one row per `mkCantList()` reason (sold and on-hold left out) → `ss2InvOpen('available', '', why)`,
+  a new Inventory filter `_ss2Inv.mkWhy` (banner "Can't list yet: No photo", cleared by view/filter changes or leaving Inventory), so the
+  row count and the filtered list always agree. **Listed now N** (active + reserved): asking total, on hold, ordered (`ordForCard`) →
+  Inventory "Listed online".
+- **Buyers waiting on you**: tabs All · Orders · Offers · Holds with counts from `ss2MarketCounts()` (Orders = to confirm + to ship,
+  Offers = waiting, Holds = ending within 24h, All = the total = the nav badge = Home's rows). The existing panels are shown in place:
+  `_ss2MkEmbed()` moves `#ordOverlay` / `#moOverlay` / `#mhOverlay` (created if needed) into `#ss2MkSlot*`, adds `.ss2-embed` +
+  `.open` (CSS turns the modal into page content, hides ✕), and calls their own render + load. Every button is the panel's own
+  (`ordConfirm`, `moAccept`, `mhRelease`, …), so the RPCs and emails are unchanged. Leaving the page (`_ss2MkUnembed()`, also on
+  sign-out) moves them back to `<body>` as dialogs.
+- Wraps (v2 + switch on only): `openOrdersPanel` / `openOffersPanel` / `openHoldsPanel` → `ss2MkOpen(tab)` (Home rows, nav sub-items,
+  any old caller); `closeOrdersPanel` / `closeOffersPanel` / `closeHoldsPanel` do nothing while embedded (Escape, "Sold to them");
+  `ordLoad` / `moLoad` / `mhLoad` re-add `.open` first so the panels' own refresh keeps running. Nav sub-items: Listings →
+  `#/s/market`, Offers & holds → Offers tab, Orders → Orders tab.
+- Phone: segments **Buyers · N** (`#/s/market/buyers`, the Market tab's route) and **Listings** (`#/s/market`); buyer items are cards
+  with a two-button row (Accept full width above Counter / Decline). Desktop shows both, buyers below.
+- Tests: `tests/show-mode/seller-v2-market.e2e.mjs` (iPhone 13, Pixel 7, Desktop Chrome): switch off (no nav, route → Home, no rows),
+  badge = Home rows = tab counts, Home row → tab with no modal, accept offer / confirm order with shipping / release hold through the
+  embedded panels (same RPC state + notify calls), Escape keeps them, groups and counts, reason row → filtered Inventory, Review & list,
+  Pick cards, Selling settings, panels back in `<body>` after leaving, flag off still opens the Orders window.
+
+**Not built yet:** 6 (Sales merge), 7 (phone polish, Sell / Add sheet restyle),
 8 (help targets, tour copy).
 
 ## CardShow Marketplace (Phase 0 done, Phase 1 back end built, session 2026-11-20)

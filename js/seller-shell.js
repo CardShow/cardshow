@@ -128,9 +128,9 @@ function _ss2Build() {
       <div id="ss2NavMarket">
         ${_ss2NavItem('market', 'market', 'Marketplace', '<span class="ss2-badge" id="ss2MarketBadge" style="display:none"></span>')}
         <div class="ss2-nav-sub">
-          <a class="ss2-nav-subitem" href="#" onclick="event.preventDefault();openMarketplacePanel()">Listings</a>
-          <a class="ss2-nav-subitem" href="#/s/market/buyers" data-route="market" data-sub="buyers">Offers &amp; holds</a>
-          <a class="ss2-nav-subitem" href="#" onclick="event.preventDefault();openOrdersPanel()">Orders</a>
+          <a class="ss2-nav-subitem" href="#/s/market" data-route="market" data-sub="">Listings</a>
+          <a class="ss2-nav-subitem" href="#/s/market/buyers" onclick="event.preventDefault();ss2MkOpen('offers')" data-route="market" data-sub="buyers">Offers &amp; holds</a>
+          <a class="ss2-nav-subitem" href="#/s/market/buyers" onclick="event.preventDefault();ss2MkOpen('orders')">Orders</a>
         </div>
       </div>
       ${_ss2NavItem('sales', 'sales', 'Sales &amp; reports')}
@@ -201,13 +201,26 @@ function _ss2Build() {
     </div>
     <div id="ss2GetReady" style="display:none"></div>`);
   panel('ss2Market', `
-    <div class="ss2-head"><h1 class="ss2-title">Marketplace</h1></div>
-    <div class="ss2-card ss2-rows">
-      <button type="button" class="ss2-row" onclick="openOrdersPanel()"><span>Orders</span><span class="ss2-row-meta" id="ss2MkOrders"></span></button>
-      <button type="button" class="ss2-row" onclick="openOffersPanel()"><span>Offers</span><span class="ss2-row-meta" id="ss2MkOffers"></span></button>
-      <button type="button" class="ss2-row" onclick="openHoldsPanel()"><span>Holds</span><span class="ss2-row-meta" id="ss2MkHolds"></span></button>
-      <button type="button" class="ss2-row" onclick="openMarketplacePanel()"><span>Listings</span><span class="ss2-row-meta">Choose what buyers can find</span></button>
-      <button type="button" class="ss2-row" onclick="typeof openOfferRules==='function'&&openOfferRules()"><span>Offer rules</span><span class="ss2-row-meta">Automatic answers to offers</span></button>
+    <div class="ss2-head ss2-head-row ss2-shows-head">
+      <h1 class="ss2-title">Marketplace</h1>
+      <div class="ss2-shows-actions">
+        <button type="button" class="btn btn-ghost ss2-cta" aria-haspopup="menu" aria-expanded="false" onclick="ss2Menu(event,'mksettings')">Selling settings ▾</button>
+      </div>
+    </div>
+    <div class="ss2-seg ss2-mk-seg" role="tablist" aria-label="Buyers or listings">
+      <a role="tab" href="#/s/market/buyers" class="ss2-seg-btn" data-mkseg="buyers">Buyers <span id="ss2MkSegN"></span></a>
+      <a role="tab" href="#/s/market" class="ss2-seg-btn" data-mkseg="">Listings</a>
+    </div>
+    <div class="ss2-mk-listings">
+      <div class="ss2-card-title ss2-mk-h">Decide what to list</div>
+      <div class="ss2-mk-decide" id="ss2MkDecide"></div>
+    </div>
+    <div class="ss2-mk-buyers ss2-card" id="ss2MkBuyers">
+      <div class="ss2-card-title ss2-mk-h">Buyers waiting on you</div>
+      <div class="ss2-mk-tabs" role="tablist" aria-label="Buyer requests" id="ss2MkTabs"></div>
+      <div id="ss2MkSlotOrders" class="ss2-mk-slot" data-tab="orders"></div>
+      <div id="ss2MkSlotOffers" class="ss2-mk-slot" data-tab="offers"></div>
+      <div id="ss2MkSlotHolds" class="ss2-mk-slot" data-tab="holds"></div>
     </div>`);
   panel('ss2Qr', `<div class="ss2-head"><h1 class="ss2-title">Table QR &amp; storefront</h1></div><div class="ss2-card" id="ss2QrBody"></div>`);
   panel('ss2SalesHead', `
@@ -285,6 +298,26 @@ function _ss2Wrap() {
       else showToast("✓ You've done every step");
     };
   }
+  // Phase 5: in v2 with the marketplace switch on, Orders / Offers / Holds live on the Marketplace page.
+  [['openOrdersPanel', 'orders'], ['openOffersPanel', 'offers'], ['openHoldsPanel', 'holds']].forEach(([n, tab]) => {
+    const orig = window[n];
+    if (typeof orig !== 'function') return;
+    window[n] = function () { if (_ss2On && _ss2Mk()) { ss2MkOpen(tab); return; } return orig.apply(this, arguments); };
+  });
+  [['closeOrdersPanel', 'ordOverlay'], ['closeOffersPanel', 'moOverlay'], ['closeHoldsPanel', 'mhOverlay']].forEach(([n, id]) => {
+    const orig = window[n];
+    if (typeof orig !== 'function') return;
+    window[n] = function () { if (document.getElementById(id)?.classList.contains('ss2-embed')) return; return orig.apply(this, arguments); };
+  });
+  [['ordLoad', 'ordOverlay'], ['moLoad', 'moOverlay'], ['mhLoad', 'mhOverlay']].forEach(([n, id]) => {
+    const orig = window[n];
+    if (typeof orig !== 'function') return;
+    window[n] = function () {
+      const ov = document.getElementById(id);
+      if (ov && ov.classList.contains('ss2-embed')) ov.classList.add('open');   // keeps the original re-render on
+      return orig.apply(this, arguments);
+    };
+  });
   if (typeof _helpShowSidebar === 'function') {
     const orig = _helpShowSidebar;
     window._helpShowSidebar = function (elId) {
@@ -351,6 +384,7 @@ function ss2Teardown() {
   if (!_ss2Built) return;
   _ss2ThumbIndexLoaded = false;
   _ss2Pl = null; _ss2PlAt = 0;
+  _ss2MkUnembed(); _ss2MkTab = 'all';
   _ss2ShowFocus = null; _ss2AddTo = null; _ss2PastAt = 0; _ss2PastList = null; _ss2SnapTimes = {};
   _ss2InvUnmount();
   _ss2On = false;
@@ -397,6 +431,12 @@ function ss2Route() {
   if (!m) return;
   const route = m[1], sub = m[2] || '', third = m[3] || '', query = m[4] || '';
   if (!_ss2Valid(route)) { _ss2Replace('home'); return; }
+  if (route === 'market' && query) {
+    const tab = new URLSearchParams(query).get('tab');
+    if (tab && SS2_MK_TABS.some(t => t.id === tab)) _ss2MkTab = tab;
+    _ss2Replace('market' + (sub ? '/' + sub : ''));
+    return;
+  }
   if (route === 'inventory' && query) {
     const addTo = new URLSearchParams(query).get('addTo');
     _ss2Replace('inventory');                 // keep the URL plain; the pick lives in memory
@@ -414,7 +454,15 @@ function _ss2Show(path) {
   document.body.className = document.body.className.replace(/\bss2-route-\S+/g, '').trim();
   document.body.classList.add('ss2-route-' + _ss2Route);
 
-  if (_ss2Route !== 'inventory') { ss2InvClearSelection(); _ss2AddTo = null; }   // other pages act on all cards, never a stale selection
+  if (_ss2Route !== 'inventory') { ss2InvClearSelection(); _ss2AddTo = null; }
+  if (_ss2Route !== 'inventory' && _ss2Inv) _ss2Inv.mkWhy = '';
+  if (_ss2Route === 'market') _ss2MkEmbed(); else _ss2MkUnembed();
+  const mkPanel = document.getElementById('ss2Market');
+  if (mkPanel) mkPanel.classList.toggle('ss2-mk-onbuyers', _ss2Route === 'market' && sub === 'buyers');
+  document.querySelectorAll('.ss2-mk-seg .ss2-seg-btn').forEach(a => {
+    const on = a.dataset.mkseg === (sub === 'buyers' ? 'buyers' : '');
+    a.classList.toggle('active', on); a.setAttribute('aria-selected', on ? 'true' : 'false');
+  });   // other pages act on all cards, never a stale selection
   const show = (id, on) => { const el = document.getElementById(id); if (el) el.style.display = on ? '' : 'none'; };
   show('ss2Home', _ss2Route === 'home');
   show('ss2Shows', _ss2Route === 'shows');
@@ -463,6 +511,9 @@ function _ss2Show(path) {
   window.scrollTo(0, 0);
   ss2Refresh();
   if (_ss2Route === 'shows') _ss2LoadPast();
+  if (_ss2Route === 'market' && sub === 'buyers' && window.innerWidth >= 768) {
+    document.getElementById('ss2MkBuyers')?.scrollIntoView({ block: 'start' });
+  }
 }
 
 window.addEventListener('hashchange', () => {
@@ -495,15 +546,12 @@ function ss2Refresh() {
   setBadge('ss2TabMarketBadge', c.total);
   const tm = document.getElementById('ss2TabMarket');
   if (tm) tm.setAttribute('aria-label', 'Market' + (c.total ? ', ' + c.total + ' need you' : ''));
-  const txt = (id, t) => { const e = document.getElementById(id); if (e) e.textContent = t; };
-  txt('ss2MkOrders', [c.toConfirm && c.toConfirm + ' to confirm', c.toShip && c.toShip + ' to ship'].filter(Boolean).join(' · ') || 'Nothing waiting');
-  txt('ss2MkOffers', c.offers ? c.offers + ' waiting on you' : 'Nothing waiting');
-  txt('ss2MkHolds', c.holds ? c.holds + ' ending within 24 hours' : (typeof mhActive === 'function' && mhActive().length ? mhActive().length + ' on hold' : 'None'));
 
   const needCount = _ss2RenderNeeds(c, mk);
   if (_ss2Route === 'inventory') ss2InvRefreshChrome();
   ss2RenderHome(needCount);
   ss2RenderShows();
+  if (_ss2Route === 'market') ss2RenderMarket(c);
 }
 
 // ── Search (top bar) → the existing inventory filter ──
@@ -607,6 +655,7 @@ function ss2InvRows() {
   const q = _ss2Query();
   let rows = all.filter(c => view.test(c)
     && (!_ss2Inv.reason || ss2AttentionReason(c) === _ss2Inv.reason)
+    && (!_ss2Inv.mkWhy || (typeof mkCantList === 'function' && mkListing(c) !== 'active' && mkCantList(c) === _ss2Inv.mkWhy))
     && (!_ss2Inv.sport || _ss2SportOf(c) === _ss2Inv.sport)
     && (!_ss2Inv.graded || (_ss2Inv.graded === 'graded') === _ss2Graded(c))
     && (!_ss2Inv.show || (_ss2Inv.show === '__none'
@@ -808,8 +857,11 @@ function ss2InvRefreshChrome() {
   setOpts('ss2FSort', Object.entries(SS2_SORTS), _ss2Inv.sort);
   const reason = document.getElementById('ss2Reason');
   if (reason) {
-    reason.style.display = _ss2Inv.reason ? '' : 'none';
-    reason.innerHTML = _ss2Inv.reason ? `Showing: ${_ss2Esc(SS2_REASONS[_ss2Inv.reason] || _ss2Inv.reason)} <button type="button" class="ss2-view-x" aria-label="Show all reasons" onclick="ss2InvSetReason('')">×</button>` : '';
+    const why = _ss2Inv.mkWhy;
+    reason.style.display = _ss2Inv.reason || why ? '' : 'none';
+    reason.innerHTML = why
+      ? `Can't list yet: ${_ss2Esc((typeof MK_REASONS === 'object' && MK_REASONS[why]) || why)} <button type="button" class="ss2-view-x" aria-label="Show all available cards" onclick="ss2InvSetMkWhy('')">×</button>`
+      : _ss2Inv.reason ? `Showing: ${_ss2Esc(SS2_REASONS[_ss2Inv.reason] || _ss2Inv.reason)} <button type="button" class="ss2-view-x" aria-label="Show all reasons" onclick="ss2InvSetReason('')">×</button>` : '';
   }
 
   const sel = ss2InvSelected();
@@ -845,18 +897,19 @@ function ss2InvRefreshChrome() {
 
 // ── View / filter changes (each clears the selection) ──
 function _ss2InvChanged() { _ss2Sel.clear(); if (typeof applyInventoryFilters === 'function') applyInventoryFilters(); }
-function ss2InvSetView(id) { _ss2Inv.view = id; _ss2Inv.custom = null; _ss2Inv.reason = ''; _ss2InvChanged(); }
+function ss2InvSetView(id) { _ss2Inv.view = id; _ss2Inv.custom = null; _ss2Inv.reason = ''; _ss2Inv.mkWhy = ''; _ss2InvChanged(); }
+function ss2InvSetMkWhy(w) { _ss2Inv.mkWhy = w || ''; _ss2InvChanged(); }
 function ss2InvSetReason(r) { _ss2Inv.reason = r; if (r) { _ss2Inv.view = 'attention'; _ss2Inv.custom = null; } _ss2InvChanged(); }
 function ss2InvFilter(key, value) { _ss2Inv[key] = value; if (key !== 'sort') _ss2Inv.custom = null; _ss2InvChanged(); }
 function ss2InvResetFilters() {
-  Object.assign(_ss2Inv, { custom: null, sport: '', graded: '', show: '', reason: '' });
+  Object.assign(_ss2Inv, { custom: null, sport: '', graded: '', show: '', reason: '', mkWhy: '' });
   const q = document.getElementById('sellerSearchInput'); if (q) q.value = '';
   const top = document.getElementById('ss2Search'); if (top) top.value = '';
   _ss2InvChanged();
 }
 // Opens Inventory on a view, from another page (Home, Marketplace, Shows).
-function ss2InvOpen(view, reason) {
-  _ss2Inv.view = view || 'available'; _ss2Inv.custom = null; _ss2Inv.reason = reason || '';
+function ss2InvOpen(view, reason, mkWhy) {
+  _ss2Inv.view = view || 'available'; _ss2Inv.custom = null; _ss2Inv.reason = reason || ''; _ss2Inv.mkWhy = mkWhy || '';
   _ss2Sel.clear();
   if (_ss2Route === 'inventory') applyInventoryFilters(); else ss2Go('inventory');
 }
@@ -963,6 +1016,11 @@ function ss2Menu(e, kind) {
       + item('Export selected (CSV)', "ss2BulkRun('csv')")
       + item('Export selected (Excel)', "ss2BulkRun('xlsx')")
       + item('Delete selected', "ss2BulkRun('delete')", ' style="color:var(--danger)"');
+  } else if (kind === 'mksettings') {
+    html = item('Offer rules', "ss2ClosePopAnd(openOfferRules)")
+      + item('How buyers pay you', "ss2ClosePopAnd(openPaymentMethods)")
+      + item('Delivery defaults', "ss2ClosePopAnd(openMarketplacePanel)")
+      + '<div class="ss2-pop-label">Delivery defaults (shipping, pickup) are set in the listing window.</div>';
   } else if (kind === 'io') {
     html = item('Upload a spreadsheet', "ss2ClosePopAnd(()=>document.querySelector('#uploadZone input[type=file]').click())")
       + `<a role="menuitem" class="tc-dropdown-item ss2-pop-item" href="/downloads/CardShow_Inventory_Template.xlsx" download onclick="_ss2ClosePop()">Download the template</a>`
@@ -1062,7 +1120,7 @@ function _ss2InvMount() {
   const priceTh = [...document.querySelectorAll('#adminInventoryPanel .table-wrap thead th')].find(t => t.textContent.trim() === 'Price');
   if (priceTh) { priceTh.textContent = 'Asking'; priceTh.setAttribute('data-ss2-asking', '1'); }
   _ss2Sel.clear();
-  _ss2Inv = { view: 'available', custom: null, sport: '', graded: '', show: '', sort: 'recent', reason: '' };
+  _ss2Inv = { view: 'available', custom: null, sport: '', graded: '', show: '', sort: 'recent', reason: '', mkWhy: '' };
 }
 function _ss2InvUnmount() {
   _ss2Sel.clear();
@@ -1565,4 +1623,129 @@ function ss2InvEndPick(back) {
   if (b) { b.textContent = 'Select'; b.setAttribute('aria-pressed', 'false'); }
   ss2InvClearSelection();
   if (back) ss2Go('shows');
+}
+
+// ══════ Phase 5: Marketplace page (switch-gated) ══════
+// "Decide what to list" uses the same grouping as the Marketplace panel (#mkOverlay, publish_listings() order).
+// "Buyers waiting on you" shows the existing Orders / Offers / Holds panels in place (their overlays are moved
+// into the page and restyled), so every button calls the same functions, RPCs and emails as before.
+const SS2_MK_TABS = [
+  { id: 'all', label: 'All' }, { id: 'orders', label: 'Orders' }, { id: 'offers', label: 'Offers' }, { id: 'holds', label: 'Holds' },
+];
+const SS2_MK_EMBEDS = [
+  { id: 'ordOverlay', label: 'ordTitle', slot: 'ss2MkSlotOrders', render: () => typeof _ordRenderPanel === 'function' && _ordRenderPanel(), load: () => typeof ordLoad === 'function' && ordLoad({ quiet: true }) },
+  { id: 'moOverlay', label: 'moTitle', slot: 'ss2MkSlotOffers', render: () => typeof _moRenderPanel === 'function' && _moRenderPanel(), load: () => typeof moLoad === 'function' && moLoad({ quiet: true }) },
+  { id: 'mhOverlay', label: 'mhTitle', slot: 'ss2MkSlotHolds', render: () => typeof _mhRenderPanel === 'function' && _mhRenderPanel(), load: () => typeof mhLoad === 'function' && mhLoad({ quiet: true }) },
+];
+let _ss2MkTab = 'all';
+
+// Opens the Marketplace page on the buyers part, at one tab (Home rows, nav sub-items, old panel callers).
+function ss2MkOpen(tab) {
+  _ss2MkTab = SS2_MK_TABS.some(t => t.id === tab) ? tab : 'all';
+  if (_ss2Route === 'market' && _ss2Sub === 'buyers') { ss2RenderMarket(); ss2Route(); } else ss2Go('market/buyers');
+}
+function ss2MkSetTab(tab) { _ss2MkTab = tab; ss2RenderMarket(); }
+
+function _ss2MkEmbed() {
+  if (!_ss2Mk()) return;
+  let loaded = false;
+  SS2_MK_EMBEDS.forEach(e => {
+    const slot = document.getElementById(e.slot);
+    if (!slot) return;
+    let ov = document.getElementById(e.id);
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = e.id;
+      ov.className = 'modal-overlay';
+      document.body.appendChild(ov);
+    }
+    if (!slot.contains(ov)) {
+      slot.appendChild(ov);
+      ov.classList.add('ss2-embed', 'open');
+      ov.setAttribute('role', 'region');
+      ov.removeAttribute('aria-modal');
+      ov.setAttribute('aria-labelledby', e.label);
+      e.render();
+      e.load();
+      loaded = true;
+    } else {
+      ov.classList.add('open');
+    }
+  });
+  return loaded;
+}
+function _ss2MkUnembed() {
+  SS2_MK_EMBEDS.forEach(e => {
+    const ov = document.getElementById(e.id);
+    if (!ov || !ov.classList.contains('ss2-embed')) return;
+    ov.classList.remove('ss2-embed', 'open');
+    ov.setAttribute('role', 'dialog');
+    ov.setAttribute('aria-modal', 'true');
+    document.body.appendChild(ov);
+  });
+}
+
+function _ss2MkGroups() {
+  const all = getSellerInventory();
+  const unsold = all.filter(c => c.Status !== 'Sold' && mkListing(c) !== 'sold');
+  const listed = unsold.filter(c => mkListing(c) === 'active' || mkListing(c) === 'reserved');
+  const ready = unsold.filter(c => mkListing(c) !== 'active' && mkListing(c) !== 'reserved' && !mkCantList(c));
+  const blocked = {};
+  unsold.forEach(c => {
+    if (mkListing(c) === 'active' || mkListing(c) === 'reserved') return;
+    const why = mkCantList(c);
+    if (why && why !== 'sold' && why !== 'reserved') (blocked[why] = blocked[why] || []).push(c);
+  });
+  const ordered = listed.filter(c => typeof ordForCard === 'function' && ordForCard(c));
+  const onHold = listed.filter(c => mkListing(c) === 'reserved' && !ordered.includes(c));
+  return { ready, blocked, listed, ordered, onHold };
+}
+
+function ss2RenderMarket(counts) {
+  const box = document.getElementById('ss2MkDecide');
+  if (!box || !_ss2Mk() || typeof mkCantList !== 'function') return;
+  const c = counts || ss2MarketCounts();
+  const g = _ss2MkGroups();
+  const money = cards => _ss2Money(cards.reduce((n, x) => n + (Number(x.Price) || 0), 0));
+  const blockedRows = Object.entries(g.blocked).sort((a, b) => b[1].length - a[1].length);
+  const nBlocked = blockedRows.reduce((n, [, v]) => n + v.length, 0);
+  box.innerHTML = `
+    <div class="ss2-card ss2-mk-box">
+      <div class="ss2-mk-box-head"><b>Ready to list</b><span class="ss2-mk-n">${g.ready.length}</span></div>
+      <p class="ss2-row-meta ss2-mk-p">${g.ready.length ? `${money(g.ready)} asking. Each has a price and a photo.` : 'No cards are ready. Give a card a price and a photo to list it.'}</p>
+      <div class="ss2-mk-acts">
+        <button type="button" class="btn btn-primary ss2-cta" onclick="openMarketplacePanel()"${g.ready.length ? '' : ' disabled'}>Review &amp; list</button>
+        <button type="button" class="btn btn-ghost ss2-cta" onclick="ss2MkPickCards()">Pick cards</button>
+      </div>
+    </div>
+    <div class="ss2-card ss2-mk-box">
+      <div class="ss2-mk-box-head"><b>Can't list yet</b><span class="ss2-mk-n">${nBlocked}</span></div>
+      ${blockedRows.length ? `<div class="ss2-rows ss2-mk-reasons">${blockedRows.map(([why, cards]) => `
+        <button type="button" class="ss2-row" onclick="ss2InvOpen('available', '', '${_ss2Esc(why)}')">
+          <span>${_ss2Esc((typeof MK_REASONS === 'object' && MK_REASONS[why]) || why)}</span><span class="ss2-row-meta">${cards.length} ›</span></button>`).join('')}</div>`
+        : '<p class="ss2-row-meta ss2-mk-p">Nothing is held back.</p>'}
+    </div>
+    <div class="ss2-card ss2-mk-box">
+      <div class="ss2-mk-box-head"><b>Listed now</b><span class="ss2-mk-n">${g.listed.length}</span></div>
+      <p class="ss2-row-meta ss2-mk-p">${money(g.listed)} asking · ${g.onHold.length} on hold · ${g.ordered.length} ordered</p>
+      <div class="ss2-mk-acts"><button type="button" class="btn btn-ghost ss2-cta" onclick="ss2InvOpen('listed')">See listed cards</button></div>
+    </div>`;
+
+  const tabs = document.getElementById('ss2MkTabs');
+  const n = { all: c.total, orders: c.toConfirm + c.toShip, offers: c.offers, holds: c.holds };
+  if (tabs) tabs.innerHTML = SS2_MK_TABS.map(t => `<button type="button" role="tab" class="ss2-view${_ss2MkTab === t.id ? ' active' : ''}"
+    aria-selected="${_ss2MkTab === t.id}" data-mktab="${t.id}" onclick="ss2MkSetTab('${t.id}')">${t.label}${n[t.id] ? ` <span class="ss2-view-n">${n[t.id]}</span>` : ''}</button>`).join('');
+  document.querySelectorAll('#ss2MkBuyers .ss2-mk-slot').forEach(s => { s.style.display = _ss2MkTab === 'all' || s.dataset.tab === _ss2MkTab ? '' : 'none'; });
+  const segN = document.getElementById('ss2MkSegN');
+  if (segN) segN.textContent = c.total ? '\u00a0· ' + c.total : '';
+  if (_ss2Route === 'market') _ss2MkEmbed();
+}
+
+// "Pick cards": Inventory on Available with checkboxes on; the bulk bar's "List online" lists the ticked cards.
+function ss2MkPickCards() {
+  ss2InvOpen('available');
+  document.body.classList.add('ss2-selecting');
+  const b = document.getElementById('ss2SelectBtn');
+  if (b) { b.textContent = 'Done'; b.setAttribute('aria-pressed', 'true'); }
+  showToast('Tick the cards to list, then tap List online');
 }

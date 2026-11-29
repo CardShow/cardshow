@@ -5727,6 +5727,42 @@
     .ss2-showcard-actions .ss2-cta { flex: 1 1 auto; }
     .ss2-tile-actions .ss2-cta { flex: 1 1 auto; }
   }
+  /* Seller Dashboard v2, Phase 5: Marketplace page */
+  .ss2-mk-seg { display: none; margin: 0 0 1rem; }
+  .ss2-mk-h { padding-left: 0; }
+  .ss2-mk-decide { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.75rem; margin-bottom: 1rem; }
+  .ss2-mk-decide .ss2-card { margin: 0; }
+  .ss2-mk-box { display: flex; flex-direction: column; gap: 0.4rem; }
+  .ss2-mk-box-head { display: flex; justify-content: space-between; align-items: baseline; color: var(--text); }
+  .ss2-mk-n { font: 1.8rem/1 'Bebas Neue', sans-serif; color: var(--text); }
+  .ss2-mk-p { text-align: left; margin: 0; }
+  .ss2-mk-acts { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: auto; }
+  #ss2Market .ss2-cta { width: auto; }
+  .ss2-mk-reasons { padding: 0; }
+  .ss2-mk-reasons .ss2-row { min-height: 44px; padding: 0 0.4rem; }
+  .ss2-mk-tabs { display: flex; gap: 0.4rem; flex-wrap: wrap; margin: 0.4rem 0 0.8rem; }
+  #ss2Market .modal-overlay.ss2-embed { position: static; inset: auto; z-index: auto; display: block; background: none;
+    backdrop-filter: none; padding: 0; }
+  #ss2Market .ss2-embed .modal { max-width: none !important; width: 100%; max-height: none; overflow: visible; background: none;
+    border: 0; border-radius: 0; animation: none; text-align: left; }
+  #ss2Market .ss2-embed .modal-header { padding: 0 0 0.6rem; border: 0; background: none; }
+  #ss2Market .ss2-embed .modal-close { display: none; }
+  #ss2Market .ss2-embed .modal-player { font-size: 1.1rem; }
+  #ss2Market .ss2-embed .modal-body { padding: 0; }
+  #ss2Market .ss2-mk-slot + .ss2-mk-slot { margin-top: 1.2rem; }
+  #ss2Market .ss2-embed .mh-actions .btn { min-height: 44px; width: auto; flex: 0 0 auto; padding: 0 1.1rem; }
+  @media (max-width: 767px) {
+    .ss2-mk-seg { display: flex; }
+    #ss2Market.ss2-mk-onbuyers .ss2-mk-listings { display: none; }
+    #ss2Market:not(.ss2-mk-onbuyers) .ss2-mk-buyers { display: none; }
+    #ss2Market .ss2-mk-buyers { padding: 0.8rem; }
+    #ss2Market .ss2-embed .mh-hold { border-radius: 12px; padding: 0.8rem; }
+    #ss2Market .ss2-embed .mh-actions { display: grid; grid-template-columns: 1fr 1fr; }
+    #ss2Market .ss2-embed .mh-actions .btn { width: 100%; }
+    #ss2Market .ss2-embed .mh-actions .btn:only-child,
+    #ss2Market .ss2-embed .mh-actions .btn:first-child:nth-last-child(3) { grid-column: 1 / -1; }
+    .ss2-mk-acts .ss2-cta { flex: 1 1 auto; }
+  }
   body.seller-v2 #ss2BaselineHolder .sh-baseline { margin: 0; padding: 0; border: 0; background: none; }
   body.seller-v2 #ss2HomeChecklist .gs-card { margin-bottom: 1rem; }
   @media (max-width: 767px) {
@@ -8567,7 +8603,7 @@
 <script src="/js/offer-rules.js?v=20261211a"></script>
 <script src="/js/marketplace-orders.js?v=20261212c"></script>
 <script src="/js/pricing-admin.js?v=20261123a"></script>
-<script src="/js/seller-shell.js?v=20261128a"></script>
+<script src="/js/seller-shell.js?v=20261129a"></script>
 <script>
 // ── STATE ──
 let inventory = [];
