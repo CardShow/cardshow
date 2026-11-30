@@ -71,7 +71,8 @@ Show Mode covers the tab bar, so the Market badge isn't visible during a show. W
 4. ~~Flag rollout?~~ **Closed 2026-11-25:** beta sellers first, each opening the app once with `?seller_nav=1`
    (remembered on that device as localStorage `sellerNavTest`; `?seller_nav=0` turns it off). After the next show,
    set `SELLER_NAV_V2_ENABLED = true` in `js/seller-shell.js` for everyone. The flag-off UI stays until v2 has been
-   on for everyone for 2 weeks.
+   on for everyone for 2 weeks. **Turned on for everyone 2026-11-30** (Stephen). `?seller_nav=0` now keeps the classic
+   view on one browser, `?seller_nav=default` forgets the choice.
 5. May Phase 6 map `inventory.sold_channel` and `inventory.source` in `dbRowToCard()` (client only, no SQL) so
    marketplace sales and off-show manual sales can be told apart in "Where sales came from"?
 6. Show Mode marketplace alerts: leave as is, or (a separate change to Show Mode) add a persistent notice there?

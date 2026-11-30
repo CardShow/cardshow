@@ -5,31 +5,35 @@
 //
 // Phase 1: shell, routing, phone tab bar. It re-homes entry points only: every
 // panel shows existing markup (moved, never copied, so IDs other code reads keep
-// working) or calls an existing function. Off by default.
-// Test switch: ?seller_nav=1 turns it on for this browser, ?seller_nav=0 off
-// (localStorage sellerNavTest), same pattern as Show Mode.
+// working) or calls an existing function. On for every seller since 2026-11-30.
+// Per browser: ?seller_nav=0 keeps the classic view, ?seller_nav=1 forces v2,
+// ?seller_nav=default goes back to the default (localStorage sellerNavTest).
 //
 // Routes: #/s/home · #/s/inventory · #/s/shows · #/s/market[/buyers] ·
 // #/s/sales[/shows] · #/s/qr. Show Mode's #/sm/… hashes are never touched.
 // Loaded before app.html's main script, so wrapping app functions happens in
 // ss2Init() (first login), not at load time.
 
-const SELLER_NAV_V2_ENABLED = false;
+const SELLER_NAV_V2_ENABLED = true;   // on for every seller since 2026-11-30
 const SELLER_NAV_TEST_KEY = 'sellerNavTest';
+// ?seller_nav=1 / =0 picks v2 / classic on this browser (stored as '1' / '0'); ?seller_nav=default forgets it.
+// Returns true / false for a stored choice, null for none.
 function _ss2TestOverride() {
   try {
     const url = new URL(location.href);
     const p = url.searchParams.get('seller_nav');
-    if (p === '1') localStorage.setItem(SELLER_NAV_TEST_KEY, '1');
-    else if (p === '0') localStorage.removeItem(SELLER_NAV_TEST_KEY);
+    if (p === '1' || p === '0') localStorage.setItem(SELLER_NAV_TEST_KEY, p);
+    else if (p !== null) localStorage.removeItem(SELLER_NAV_TEST_KEY);
     if (p !== null) {
       url.searchParams.delete('seller_nav');
       history.replaceState(null, '', url.pathname + url.search + url.hash);
     }
-    return localStorage.getItem(SELLER_NAV_TEST_KEY) === '1';
-  } catch (_) { return false; }
+    const v = localStorage.getItem(SELLER_NAV_TEST_KEY);
+    return v === '1' ? true : v === '0' ? false : null;
+  } catch (_) { return null; }
 }
-const SELLER_NAV_ON = SELLER_NAV_V2_ENABLED || _ss2TestOverride();
+const _ss2Choice = _ss2TestOverride();
+const SELLER_NAV_ON = _ss2Choice === null ? SELLER_NAV_V2_ENABLED : _ss2Choice;
 function ss2IsEnabled() { return SELLER_NAV_ON; }
 
 let _ss2On = false;            // shell mounted for the signed-in seller

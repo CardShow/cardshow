@@ -132,7 +132,7 @@ netlify/lib/geocode.js / us-places.js / us-places.json → Census Geocoder call 
 supabase/migrations/20261201120000_show_geocoding.sql → shows.street_address/postal_code/geo_*; coordinates locked to the service role / platform owner, cleared on address change
 supabase/migrations/20261202120000_pricing_admin.sql → pricing tables readable by the platform owner only (was every organizer), 'ignored' status, pricing_admin_summary/_unmatched/_resolve — see "Pricing admin"
 netlify/functions/pricing-admin.js → Platform owner POST {action: summary|queue|lookup|match|retry|ignore}: the Pricing tab's server (Card Hedge key stays here)
-js/seller-shell.js               → Seller Dashboard v2 shell (flag SELLER_NAV_V2_ENABLED, off; test with ?seller_nav=1): left nav / phone tab bar, #/s/ routes — loaded last; see "Seller Dashboard v2"
+js/seller-shell.js               → Seller Dashboard v2 shell (flag SELLER_NAV_V2_ENABLED, on for everyone since 2026-11-30; ?seller_nav=0 = classic on one browser): left nav / phone tab bar, #/s/ routes — loaded last; see "Seller Dashboard v2"
 docs/seller-dashboard-v2-decisions.md → Seller Dashboard v2 decisions that amend the build spec (phone Market tab, rollout, open questions)
 js/pricing-admin.js               → Admin "💲 Pricing" tab (platform owner): pricing summary + queue of cards Card Hedge couldn't match — loaded after js/marketplace-dealer.js
 buyer/                            → Marketplace buyer site (Astro, server-rendered, its own Netlify site "cardshow-buyer", base dir buyer/); getcardshow.com proxies /search, /shows, /c/*, /d/*, /s/*, /account, /_astro/* to it — see "Buyer site" and buyer/README.md
@@ -6561,9 +6561,10 @@ Build spec: "CardShow — Seller Dashboard Redesign — Build Spec v1" (Stephen,
 sidebar with a left nav (desktop) / bottom tab bar (phone) around four jobs: add cards → get ready for shows →
 marketplace → sales. **Re-home, don't rewrite:** no sale, publish, Show Mode, outbox or SQL code changes.
 
-**Flag:** `SELLER_NAV_V2_ENABLED = false` in `js/seller-shell.js`. Test switch `?seller_nav=1` / `=0` (localStorage
-`sellerNavTest`). Rollout (decided 2026-11-25): beta sellers via the test switch, then the flag on for everyone after the
-next show; the flag-off UI stays until v2 has been on for everyone for 2 weeks. With the flag off nothing changes: all
+**Flag:** `SELLER_NAV_V2_ENABLED = true` in `js/seller-shell.js`, **on for every seller since 2026-11-30**. Per browser
+(localStorage `sellerNavTest`): `?seller_nav=0` keeps the classic view, `?seller_nav=1` forces v2, `?seller_nav=default`
+goes back to the flag. Rollback: set the flag to `false` and bump `seller-shell.js?v=`. The classic UI stays until v2 has been
+on for everyone for 2 weeks (remove it after 2026-12-14). With v2 off nothing changes: all
 CSS is scoped to `body.seller-v2`, and the only app.html JS edits are `ss2Init()` at the end of `loginAsSeller()`'s sync
 part and `ss2Teardown()` at the start of `signOut()`, `loginAsAdmin()`, `enterAsBuyer()`. New token `--muted-text: #9aa3c2`.
 
