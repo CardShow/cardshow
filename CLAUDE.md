@@ -2768,6 +2768,11 @@ migration, no new external library.
   "You paid", a note. Trades and buys never touch the ledger; they're finished on the trade screen from Needs details
   (record_trade with the capture's id). Card identification and note parsing (A4) and the AI-filled resolve (A5) wait
   for Tito's field test. See "Snap & Log". **Requires `20261217120000_snap_log.sql`.**
+- **PR #111 merged to main (2026-11-30, merge commit `cee4073`)** — Snap & Log A1–A3 + A7 live on production after the
+  Netlify deploy. Merged with a git merge commit pushed to main (the repo moved to CardShow/cardshow and the session
+  couldn't reach it through the GitHub API). Run `20261217120000_snap_log.sql` before dealers use it (never re-run
+  snap_sell after it). After the deploy, save one sale and one trade from Snap & Log on a phone and finish the trade
+  from Needs details.
 
 - **CardShow Marketplace, Phase 0 data model (session 2026-11-20)** — listing columns on `inventory`,
   reservations and an event log, and the only functions allowed to change a listing's status
@@ -6306,7 +6311,7 @@ Keep as lot, Report and analytics totals, no vision calls). The mock gained `voi
 ## Snap & Log (session 2026-11-29)
 
 From Tito's feedback (Nov 29): "snap and save later" for buys and trades too. Built from "CardShow — Snap & Log
-Addendum v1". **A1–A3 and A7 are built.** A4 (identification on both sides, note parsing, opt-in cash reading),
+Addendum v1". **A1–A3 and A7 are built and merged to main (PR #111, 2026-11-30).** A4 (identification on both sides, note parsing, opt-in cash reading),
 A5 (AI-prefilled resolve, type change in the inbox) and A6 (Show Home counts by type, the NOV7-10 golden test) wait
 for Tito's field test (phone camera + Notes, four photos per deal and a one-line note).
 
