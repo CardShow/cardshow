@@ -2775,6 +2775,10 @@ migration, no new external library.
 - **Seller MCP Phase 4 (session 2026-11-30)** — assistants log trades and buys (`log_trade`, new scope `trades:write`), work the
   Snap & Log Needs details inbox (`list_captures`, `get_capture`, `resolve_sale_capture`, `set_capture_type`) and read a show's
   results (`get_show_report`). **Requires `20261218120000_mcp_seller_phase4.sql`.** See "Phase 4" under "Seller MCP server".
+- **Seller MCP Phase 4 merged to main (2026-11-30, commit `cf11e8a`, fast-forward, no PR)** — live after the Netlify deploy.
+  To switch on: run `20261218120000_mcp_seller_phase4.sql` (after snap_log; check query returns 7), reconnect Claude and tick
+  "Log trades and buys" (existing connections don't have `trades:write`), then try one trade from chat and finish one Snap & Log
+  capture through Claude. Until the migration runs, the six new tools answer "CardShow is unavailable right now".
 - **PR #111 merged to main (2026-11-30, merge commit `cee4073`)** — Snap & Log A1–A3 + A7 live on production after the
   Netlify deploy. Merged with a git merge commit pushed to main (the repo moved to CardShow/cardshow and the session
   couldn't reach it through the GitHub API). Run `20261217120000_snap_log.sql` before dealers use it (never re-run
@@ -7575,6 +7579,7 @@ give the dealer the photo link. Use `photo_upload_link` when the dealer wants Ca
 reach the buyer site after the usual listing-photo sync.
 
 ### Phase 4 — trades, buys, Snap & Log captures, show reports (session 2026-11-30)
+**Merged to main 2026-11-30 (`cf11e8a`).** Migration not yet confirmed run in production; live walkthrough with Claude still to do.
 Spec: "Seller MCP Phase 4: Trades, Buys and Snap & Log Captures" (Claude Docs, 2026-11-30). Decisions (Stephen, 2026-11-30, "go with
 your recommendations"): no undo tool (trades are undone in the app's Shows tab), a separate `trades:write` scope, built now with
 `get_capture`'s `suggestions` empty until Snap & Log A4 exists, card photos as 10-minute links (never cash or payment screens).
