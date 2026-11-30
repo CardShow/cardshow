@@ -145,7 +145,10 @@ await page.waitForSelector('.sm-title:has-text("Log a buy")');
 check('buy screen: no cards-out section', !(await page.isVisible('#tlSearch')));
 await page.click('text=Add a card coming in');
 await page.fill('[data-tl="title:0"]', 'S-88: Base card PSA 9');
+await page.waitForFunction(() => _tlDraft && _tlDraft.ins[0] && _tlDraft.ins[0].title === 'S-88: Base card PSA 9', null, { timeout: 3000 }).catch(() => {});
+await page.waitForTimeout(300);   // let the screen redraw before typing in another box
 await page.fill('#tlCash', '30');
+await page.waitForFunction(() => document.querySelector('[data-tl="value:0"]')?.placeholder === '30.00', null, { timeout: 3000 }).catch(() => {});   // the screen redraws after typing
 check('one card, blank value: worth what you paid', (await page.getAttribute('[data-tl="value:0"]', 'placeholder')) === '30.00');
 await page.click('#tlSaveBtn');
 await wait(1500);
