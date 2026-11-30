@@ -69,8 +69,9 @@ js/show-mode.js                   → Show Mode v2 (flag show_mode_v2): routing,
 js/show-mode-scan.js              → Show Mode case scan (screens A–D): per-photo queue, review, commit — loaded right after js/show-mode.js
 js/cost-tracking.js               → Stock codes + private cost/profit (owner-only) — loaded after js/show-mode-scan.js; see "Cost Tracking & Stock Codes"
 supabase/migrations/20261114120000_cost_tracking.sql → inventory.stock_code (+ key, unique per seller), stock_code_counters, assign_stock_codes()/set_stock_code(), inventory_costs, transaction_costs (owner-only RLS)
-js/snap-sell.js                   → Snap & Sell: photo + total now, card details later (Show Mode screens #/sm/<show>/snap and /needs) — loaded after js/cost-tracking.js; see "Snap & Sell"
+js/snap-sell.js                   → Snap & Log (was Snap & Sell): photos of cards/money out and in, details later, for a sale, buy or trade (Show Mode screens #/sm/<show>/snap and /needs) — loaded after js/cost-tracking.js; see "Snap & Sell" and "Snap & Log"
 supabase/migrations/20261115120000_snap_sell.sql → snap_sales, transaction_items (+ backfill + ledger trigger), transaction_photos, private sale-photos bucket, void_snap_sale(), show_sale_item_counts(); ledger source 'snap'
+supabase/migrations/20261217120000_snap_log.sql → Snap & Log: photo kinds cards_out/cards_in/cash_out/cash_in/payment_screen + direction, snap_sales type/cash/link columns, set_snap_capture_type(), sales-only item counts
 supabase/migrations/20261118120000_trades_show_home.sql → dealer_shows, dealer_transactions (trades/buys, owner-only), transaction_items.direction, transaction_item_costs, inventory_snapshots, show_trade_count(), dealer_show_report() — see "Trades + Show Home"
 scripts/load_fixture_tito_nov7.js → TitoCollects' Nov 7 import package (CSVs from Drive, not in the repo) → SQL for one dealer; golden fixture for dealer_show_report()
 supabase/migrations/20261119120000_show_home.sql → dealer_show_report() + unbalanced/ungrouped lists, dealer_show_list(), take_inventory_snapshot(), close_ended_show_snapshots() (Show Home, Phase 2)
@@ -394,6 +395,11 @@ Required for GTCR registration (Phase 4, see "Trust Check via GTCR" below):
 `supabase/migrations/20260930120000_gtcr_registration_lifecycle.sql` — adds `owner_email`, GTCR's
 registration ids, `seller_linked`, and a `failed` status to `gtcr_registrations`. Run it after the
 Trust Check migration below.
+
+Required for Snap & Log (see that section below), after the trades migration:
+`supabase/migrations/20261217120000_snap_log.sql`. Until it runs, Snap & Log sales sync as before (photo kinds
+saved as the old 'items' / 'payment'), but trades and buys captured with Snap & Log stay on the phone (they can
+still be logged from Needs details). Don't re-run the Snap & Sell migration after it.
 
 Required for Snap & Sell (see that section below), after the Show Mode sales migration:
 `supabase/migrations/20261115120000_snap_sell.sql`. Until it runs, a Snap & Sell sale still writes its
@@ -2757,6 +2763,11 @@ migration, no new external library.
 - **Quick bar (session 2026-11-21)** — one line on the Show Mode home: `S12 120` sells, `lot 120` saves a Snap & Sell
   lot, `T S12 for wemby psa 10 +20` trades, `B 50 charizard psa 9` buys; live preview, Undo toast, offline.
   No migration. See "Quick bar" under "Trades + Show Home".
+- **Snap & Log, A1–A3 + A7 (session 2026-11-29)** — Snap & Sell's capture screen became one capture for a sale, buy or
+  trade: four photo slots (cards out, money out, cards in, money in), type worked out from the photos, "You got" /
+  "You paid", a note. Trades and buys never touch the ledger; they're finished on the trade screen from Needs details
+  (record_trade with the capture's id). Card identification and note parsing (A4) and the AI-filled resolve (A5) wait
+  for Tito's field test. See "Snap & Log". **Requires `20261217120000_snap_log.sql`.**
 
 - **CardShow Marketplace, Phase 0 data model (session 2026-11-20)** — listing columns on `inventory`,
   reservations and an event log, and the only functions allowed to change a listing's status
@@ -6291,6 +6302,79 @@ Keep as lot, Report and analytics totals, no vision calls). The mock gained `voi
 - A resolved sale can't be reopened from the app yet.
 - Vendor questions still open before Phase 2: typical/biggest lot size, see AI suggestions right away or
   only in the inbox, lots from published inventory or from boxes never entered.
+
+## Snap & Log (session 2026-11-29)
+
+From Tito's feedback (Nov 29): "snap and save later" for buys and trades too. Built from "CardShow — Snap & Log
+Addendum v1". **A1–A3 and A7 are built.** A4 (identification on both sides, note parsing, opt-in cash reading),
+A5 (AI-prefilled resolve, type change in the inbox) and A6 (Show Home counts by type, the NOV7-10 golden test) wait
+for Tito's field test (phone camera + Notes, four photos per deal and a one-line note).
+
+### Decisions (Stephen, 2026-11-29), from the Phase 0 report
+1. **The capture fields live on `snap_sales`, not the ledger.** The ledger can't be updated and every signed-in user
+   can read it. The addendum's `capture_note` is the existing `snap_sales.note` (owner-only).
+   - **Sales** still write one ledger row at capture, so organizer GMV is right straight away.
+   - **Trades and buys** never touch the ledger. Logging one runs `record_trade()` with the capture's id
+     (`dealer_transactions.client_capture_id` = `snap_sales.client_sale_id`), and `snap_sales.dealer_txn_id` links them.
+2. **Type changes after a sale synced:** `set_snap_capture_type()` writes a reversing ledger row (no 10-minute limit,
+   only while the capture is unconfirmed) and moves the total to "You got". Trade → sale is refused once a reversal used
+   the capture's id (`already_reversed`). Built and tested in SQL; the inbox UI for it is A5.
+3. **A4 will run server-side** (a `-background` function, like `mcp-photo-job-background.js`), using
+   `cardsight-identify` (`all: true`) and Claude directly, since `bulk-scan` checks the user's login token.
+4. **Quick bar:** `lot 120` still saves straight away (dealers rely on it); `snap` opens Snap & Log; `>` works as the
+   trade separator (`T S21 > Luka PSA 9 +20`).
+
+### Migration (`20261217120000_snap_log.sql`, re-runnable)
+- `transaction_photos.kind`: `cards_out`, `cards_in`, `cash_out`, `cash_in`, `payment_screen` (old `items` → `cards_out`,
+  `payment` → `payment_screen`), plus `direction` (out / in).
+- `snap_sales`: `inferred_type` (sale/buy/trade, default sale), `type_confirmed`, `note_parse` (A4), `cash_in`,
+  `cash_out`, `dealer_txn_id`, `reversed_transaction_id`. `amount` may be null, but a sale must have one.
+- `show_sale_item_counts()` counts sales only. `void_snap_sale()` also undoes a "Done, no details needed" sale
+  (`unresolved_lot` with no cards) within 10 minutes.
+- `set_snap_capture_type(id, type)` (invoker, owner only), see decision 2.
+- Tests: `tests/show-mode/snap-log.test.sh` (20 checks: photo migration and counts, trade with no money, sale needs a
+  total, old kind refused, item counts, sale → trade reversal nets GMV to 0, already_reversed, amount_required,
+  resolved, another dealer, anon).
+
+### Capture screen (`ssRenderCapture()`, js/snap-sell.js)
+- **Going out:** Cards you gave (up to 4 photos), Money you paid. **Coming in:** Cards you got (up to 4), Money you got.
+  A money slot opens: Photo of cash · Photo of payment screen ("We never read these") · Just type the amount.
+- **Type** (`ssInferType()`): cards out and in → Trade; out only → Sale; in only → Buy; nothing or money only → Save
+  disabled ("Add a card photo or a note"); a note only needs a chip. Tapping a chip sets `type_confirmed`.
+- **Save rules** (`ssDraftProblem()`): a Sale needs "You got"; a buy or trade needs nothing beyond a photo or note.
+  "Done, no details needed" (sales only) saves it as `unresolved_lot`. Payment chips and the card count show for sales.
+- Note field with "Tap the mic on your keyboard" (no audio recorded). One-time tip "Shoot cards flat on the table".
+- Toasts: "Sale saved · $80 · details later", "Trade saved · details later", "Buy saved · details later".
+- Photos carry `kind` and `direction`; money photos (cash and payment screens) leave the phone once uploaded.
+- Before the migration: a sale saves without the new columns (photos as the old kinds); a trade or buy stays on the
+  phone (`localOnly`) with a one-time toast, and can still be logged from Needs details.
+
+### Finishing a trade or buy (`_ssDrawCapture()`, `ssLogCapture()`)
+- Needs details lists them with a Trade/Buy badge and "N out / N in photos · got $20". Opening one shows the photos
+  grouped Going out | Coming in (money photos only after "Show money photos") and the note.
+- **Log this trade** opens the trade screen with the photos and note at the top and the cash filled in (both ways
+  when both were typed: the trade screen gained a "Both" cash option). `tlSave()` uses the capture's id as the
+  trade's client id, marks the capture complete (`ssCaptureLogged()`) and queues `snap_link` (sets `dealer_txn_id`,
+  `capture_status 'complete'`). A refused trade, or undoing it, puts the capture back in Needs details.
+- Not counted anywhere until logged: no ledger row, `ssRemainder()` = 0, not in the Report tab or today's totals.
+
+### Labels (A7)
+Show Mode button, classic Sell / Add menu and the Feature guide say **Snap & Log** — "Sale, buy or trade, details
+later". No element ids changed. The Dashboard Redesign isn't built, so there's nothing else to rename.
+
+### Tests
+`snap-log.e2e.mjs` (49 checks, iPhone 13 + Pixel 7): the inference table, save rules, sale under 5s and trade under 10s
+offline, chip override, Done no details, 10 mixed offline captures sync once each with GMV from sales only, photo
+kinds and directions, Needs details → trade screen → `record_trade` linked to the capture, undo unlinks, cash both
+ways, quick bar `snap` and `>`, no vision calls, width. `snap-sell.e2e.mjs` updated for the new screen.
+
+### Not built yet (A4–A6)
+- Identification of both card photos, note parsing into `note_parse`, the opt-in "read cash photos" setting
+  (needs a `sellers` column, granted for reading), value suggestions (asking price out, Card Hedge comp in).
+- AI-prefilled trade screen (suggested out/in items), type change in the inbox (`set_snap_capture_type` + UI),
+  "Keep as is" for unidentified trades.
+- Show Home "3 trades and 1 buy need details" (today `needs_review` counts all three together) and the NOV7-10 golden
+  test.
 
 ## Trades + Show Home (session 2026-11-18)
 

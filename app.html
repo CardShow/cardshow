@@ -5107,6 +5107,30 @@
     .sh-kpi-value { font-size: 1.6rem; }
     .sh-alltime { align-items: flex-start; }
   }
+  /* ── Snap & Log (js/snap-sell.js) ── */
+  .ss-slots { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
+  .ss-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .ss-slot { border: 2px dashed var(--sm-placeholder-line); border-radius: 16px; background: var(--sm-placeholder); padding: 8px; min-width: 0; }
+  .ss-slot--done { border-style: solid; border-color: var(--sm-ink); background: var(--sm-surface); }
+  .ss-slot-label { font-weight: 800; font-size: 14px; margin-bottom: 6px; }
+  .ss-shots { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .ss-shot { position: relative; width: 64px; height: 64px; border-radius: 12px; overflow: hidden; border: 1px solid var(--sm-line);
+    background: var(--sm-placeholder); display: inline-flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0; }
+  .ss-shot img { width: 100%; height: 100%; object-fit: cover; }
+  .ss-shot--add { border: 2px solid var(--sm-ink); background: var(--sm-surface); font: 800 13px var(--sm-body); color: var(--sm-ink); cursor: pointer; gap: 2px; }
+  .ss-shot--add svg { width: 22px; height: 22px; }
+  .ss-shot--add:focus-within, .ss-shot--add:focus-visible { outline: 2px solid var(--sm-ink); outline-offset: 2px; }
+  .ss-shot-x { position: absolute; top: 2px; right: 2px; width: 28px; height: 28px; min-height: 0; border-radius: 50%; border: 0;
+    background: var(--sm-ink); color: #fff; display: flex; align-items: center; justify-content: center; padding: 0; }
+  .ss-shot-x svg { width: 14px; height: 14px; }
+  .ss-money-menu { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .ss-money-menu .sm-sec-btn { margin: 0; min-height: 44px; font-size: 14px; cursor: pointer; }
+  .ss-cash { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .ss-cash .ss-amount-box { font-size: 26px; }
+  .ss-cash .ss-amount-box input { min-height: 56px; }
+  .ss-cash > .ss-amount { min-width: 0; }
+  .ss-cash .ss-amount-box input { width: 100%; }
+  .ss-strip { margin-bottom: 4px; }
   /* ── Snap & Sell (js/snap-sell.js) ── */
   .sm-sec-btn--snap { min-height: 64px; border: 2px solid var(--sm-ink); background: var(--sm-accent-soft); }
   .sm-sec-btn--snap strong { display: block; }
@@ -7250,7 +7274,7 @@
       </button>
       <button class="qa-choice" onclick="qaGo('snap')">
         <span class="qa-choice-icon" aria-hidden="true">⚡</span>
-        <span class="qa-choice-text"><strong>Snap &amp; Sell</strong><span>Photo and total now, card details later. Good for lots.</span></span>
+        <span class="qa-choice-text"><strong>Snap &amp; Log</strong><span>Sale, buy or trade, details later</span></span>
       </button>
       <button class="qa-choice" onclick="qaGo('trade')">
         <span class="qa-choice-icon" aria-hidden="true">🔁</span>
@@ -8240,14 +8264,14 @@
 </div>
 
 <!-- Show Mode v2 (flag show_mode_v2). Bump ?v= when it changes: the service worker caches by URL. -->
-<script src="/js/show-mode.js?v=20261120p"></script>
+<script src="/js/show-mode.js?v=20261129a"></script>
 <script src="/js/show-mode-scan.js?v=20261031a"></script>
 <script src="/js/cost-tracking.js?v=20261114a"></script>
-<script src="/js/snap-sell.js?v=20261121a"></script>
+<script src="/js/snap-sell.js?v=20261129a"></script>
 <script src="/js/show-home.js?v=20261121a"></script>
 <script src="/js/show-log-import.js?v=20261120a"></script>
-<script src="/js/trade-log.js?v=20261121a"></script>
-<script src="/js/quick-bar.js?v=20261121a"></script>
+<script src="/js/trade-log.js?v=20261129a"></script>
+<script src="/js/quick-bar.js?v=20261129a"></script>
 <script src="/js/card-photo.js?v=20261122a"></script>
 <script src="/js/marketplace-dealer.js?v=20261212a"></script>
 <script src="/js/show-feed-admin.js?v=20261124b"></script>
@@ -22228,7 +22252,7 @@ const FEATURE_GUIDE = [
     { icon: '⬆', name: 'Import a show log', desc: 'Logged a show in a spreadsheet or with Claude? Import it (Date, Time, Type, Cards Out, Cards In, Cash In, Cash Out) from that show\'s results. Cards you got come in marked "Needs details".', action: () => switchSellerTab('shows') },
     { icon: '⌨️', name: 'Quick bar', desc: 'In Show Mode, type a sale in one line: S12 120 sells S-12 for $120. Also lot 120, T S12 for wemby psa 10 +20, B 50 charizard psa 9.', action: () => { const id = _smDefaultShowId() || (_smAuthorizedShows()[0] || {}).id; if (id) openShowMode(id, ''); else smOpenFromNav(); } },
     { icon: '🔁', name: 'Log a trade or buy', desc: 'Pick the cards going out, type what came back and any cash. The balance shows if it\'s even. Cards that came in go in your case with Needs details.', action: () => tlOpenFromClassic() },
-    { icon: '⚡', name: 'Snap & Sell', desc: 'Busy table? Snap the cards and the payment, type the total, save. Add the card details later under Needs details.', action: () => ssOpenFromClassic() },
+    { icon: '⚡', name: 'Snap & Log', desc: 'Busy table? Snap the cards going out and coming in, and the money, or just type the amounts. Sales, buys and trades. Add the details later under Needs details.', action: () => ssOpenFromClassic() },
     { icon: '📝', name: 'Log a manual sale', desc: 'Record a sale after the fact, with the show and the date it happened.', action: () => openManualSaleModal() },
     { icon: '📤', name: 'Share a sale', desc: 'Turn any sale into an image and caption for Instagram or X. Use the 📤 button next to it in the Report tab.', action: () => switchSellerTab('report') },
   ]},

@@ -1,18 +1,22 @@
 // ════════════════════════════════════════════════════════════════════════════
-// Snap & Sell, Phase 1: capture now, resolve later (see CLAUDE.md "Snap & Sell").
+// Snap & Log (was Snap & Sell): capture now, resolve later (see CLAUDE.md "Snap & Sell"
+// and "Snap & Log").
 //
-// At the table the dealer takes an optional photo of the items and of the
-// payment, types the total and taps Save. Nothing waits on the network or on
-// identification: the sale is written to this phone (IndexedDB, Show Mode's
-// store) and replayed through Show Mode's outbox. Card details are added later
-// from "Needs details".
+// At the table the dealer photographs the cards that went out and came in, and the
+// money either way, or types amounts and a note, and taps Save. It's a sale, a buy or
+// a trade (ssInferType). Nothing waits on the network or on identification: the
+// capture is written to this phone (IndexedDB, Show Mode's store) and replayed
+// through Show Mode's outbox. Details are added later from "Needs details"; a trade
+// or buy is finished on the trade screen (record_trade(), same as logging it by hand).
 //
 // Rules:
-//   * The total the dealer typed is the sale's GMV. One ledger row
+//   * A sale's total ("You got $") is its GMV. One ledger row
 //     (show_floor_transactions, source 'snap', api_eligible = false) carries it.
-//   * Payment photos are private (sale-photos bucket, owner-only) and are never
-//     sent to any identification or vision call. NEVER put a sale photo, cost
-//     or payment method in a share card, caption or buyer/organizer view.
+//     Trades and buys NEVER write a ledger row.
+//   * Money photos (cash_in, cash_out, payment_screen) are private (sale-photos bucket,
+//     owner-only) and are never sent to any identification or vision call; payment
+//     screens never will be. NEVER put a capture photo, note, cost or payment method
+//     in a share card, caption or buyer/organizer view.
 //   * Item prices split from a lot total are 'allocated' (estimates), never comps.
 //
 // Loaded after js/show-mode.js and js/cost-tracking.js. Names start with ss.
@@ -22,6 +26,14 @@ const SS_PAYMENTS = ['Cash', 'Card', 'Venmo', 'Other'];
 const SS_UNDO_WINDOW_MS = 10 * 60 * 1000;    // void_snap_sale() enforces the same
 const SS_PHOTO_MAX_EDGE = 1600;
 const SS_SEARCH_LIMIT = 30;
+const SS_TYPES = ['sale', 'buy', 'trade'];
+const SS_CARD_SLOT_MAX = 4;                   // photos per card slot (big trades)
+const SS_MONEY_KINDS = ['cash_in', 'cash_out', 'payment_screen', 'payment'];   // leave the phone once stored
+const SS_LEGACY_KIND = { items: 'cards_out', payment: 'payment_screen' };     // Snap & Sell's kinds
+// Before 20261217120000_snap_log.sql the photo check only allows 'items' / 'payment'.
+const SS_OLD_KIND = { cards_out: 'items', cards_in: 'items', cash_out: 'payment', cash_in: 'payment', payment_screen: 'payment' };
+let _ssLogMissing = false;                    // snap_log migration not run: trades/buys stay on this phone
+let _ssWarnedLog = false;
 
 let _ssSales = new Map();         // clientSaleId → record (this seller's snap sales)
 let _ssLoadedFor = null;
@@ -67,6 +79,21 @@ async function _ssDelete(id) {
   try { await smStore.del('snapSales', id); } catch (_) {}
 }
 function _ssBlob(p) { return p.blob || _ssMemBlobs.get(p.id) || null; }
+// Older records (phone or server) use Snap & Sell's photo kinds and have no type.
+function _ssNormRec(rec) {
+  if (!rec) return rec;
+  rec.type = SS_TYPES.includes(rec.type) ? rec.type : 'sale';
+  (rec.photos || []).forEach(p => {
+    if (SS_LEGACY_KIND[p.kind]) p.kind = SS_LEGACY_KIND[p.kind];
+    if (!p.direction) p.direction = (p.kind === 'cards_out' || p.kind === 'cash_out') ? 'out' : 'in';
+  });
+  return rec;
+}
+function _ssIsSale(rec) { return !rec.type || rec.type === 'sale'; }
+function _ssTypeWord(rec) { return rec.type === 'trade' ? 'Trade' : rec.type === 'buy' ? 'Buy' : 'Sale'; }
+function _ssCashText(rec) {
+  return [rec.cashIn ? 'got ' + _ssMoney(rec.cashIn) : '', rec.cashOut ? 'paid ' + _ssMoney(rec.cashOut) : ''].filter(Boolean).join(' · ') || 'no cash';
+}
 
 function ssMine() {
   return [..._ssSales.values()].filter(r => r.seller === currentSeller && !r.voided)
@@ -77,10 +104,12 @@ function ssSyncingCount() { return ssMine().filter(r => !r.synced).length; }
 // The part of a snap sale not already shown by a linked inventory card (which
 // is marked sold with its own price). Totals stay equal to what was entered.
 function ssRemainder(rec) {
+  if (!_ssIsSale(rec)) return 0;               // trades and buys aren't sales
   const linked = (rec.items || []).filter(i => i.inventoryId).reduce((s, i) => s + (Number(i.price) || 0), 0);
   return Math.max(0, Math.round((Number(rec.amount) - linked) * 100) / 100);
 }
 function _ssLabel(rec) {
+  if (!_ssIsSale(rec)) return rec.status === 'needs_review' ? `${_ssTypeWord(rec)} · details later` : `${_ssTypeWord(rec)} logged`;
   if (rec.status === 'needs_review') return rec.isLot ? `Lot${rec.count ? ' · ' + rec.count + ' cards' : ''}` : 'Snap sale';
   const unlinked = (rec.items || []).filter(i => !i.inventoryId);
   if (unlinked.length) return unlinked.map(i => i.title).join(', ');
@@ -92,7 +121,7 @@ async function ssLoad(handle) {
   _ssLoadedFor = handle;
   try {
     const local = await smStore.all('snapSales');
-    local.filter(r => r.seller === handle).forEach(r => _ssSales.set(r.clientSaleId, r));
+    local.filter(r => r.seller === handle).forEach(r => _ssSales.set(r.clientSaleId, _ssNormRec(r)));
   } catch (_) { _ssStorageOk = false; }
   if (typeof db === 'undefined' || !navigator.onLine) { _ssAfterChange(); return; }
   try {
@@ -116,7 +145,11 @@ async function ssLoad(handle) {
       if (local && !local.synced) return;          // the phone's copy is newer
       const rec = Object.assign(local || {}, {
         clientSaleId: row.client_sale_id, seller: handle, showId: row.show_id,
-        amount: Number(row.amount), payment: row.payment_method || '', count: row.item_count_hint || null,
+        type: SS_TYPES.includes(row.inferred_type) ? row.inferred_type : 'sale', typeConfirmed: !!row.type_confirmed,
+        amount: row.amount != null ? Number(row.amount) : null,
+        cashIn: row.cash_in != null ? Number(row.cash_in) : null, cashOut: row.cash_out != null ? Number(row.cash_out) : null,
+        dealerTxnId: row.dealer_txn_id || null,
+        payment: row.payment_method || '', count: row.item_count_hint || null,
         isLot: !!row.is_lot, note: row.note || '', capturedAt: Date.parse(row.captured_at),
         status: row.capture_status, transactionId: row.transaction_id, synced: true, voided: false,
         createdAt: Date.parse(row.created_at),
@@ -128,9 +161,9 @@ async function ssLoad(handle) {
       const localPhotos = (local && local.photos) || [];
       rec.photos = (photos.data || []).filter(p => p.sale_key === row.client_sale_id).map(p => {
         const lp = localPhotos.find(x => x.id === p.id);
-        return { id: p.id, kind: p.kind, path: p.storage_path, uploaded: true, blob: lp && lp.blob };
+        return { id: p.id, kind: p.kind, direction: p.direction || null, path: p.storage_path, uploaded: true, blob: lp && lp.blob };
       });
-      _ssSales.set(rec.clientSaleId, rec);
+      _ssSales.set(rec.clientSaleId, _ssNormRec(rec));
     });
     // Sales undone from another phone.
     [..._ssSales.values()].forEach(r => {
@@ -163,85 +196,189 @@ function ssStart(from) {
 }
 // Classic Sell / Add menu: Snap & Sell lives in Show Mode (offline queue, undo).
 function ssOpenFromClassic() {
-  if (typeof smIsEnabled === 'function' && !smIsEnabled()) { showToast('Snap & Sell needs Show Mode', 'gold'); return; }
+  if (typeof smIsEnabled === 'function' && !smIsEnabled()) { showToast('Snap & Log needs Show Mode', 'gold'); return; }
   const id = _smDefaultShowId() || (_smAuthorizedShows()[0] || {}).id;
   if (id) { openShowMode(id, '/snap'); return; }
   smOpenFromNav();
 }
 
-// ── Capture screen (#/sm/<show>/snap) ───────────────────────────────────────
+// ── Capture screen (#/sm/<show>/snap): Snap & Log ───────────────────────────
+// One screen for a sale, a buy or a trade. Four slots, from the dealer's side:
+// cards you gave, money you paid, cards you got, money you got. The type is worked
+// out from what's filled in (ssInferType) and can be changed with the chips.
 function _ssLastPayment() {
   try { const v = localStorage.getItem('ssLastPay:' + currentSeller); return SS_PAYMENTS.includes(v) ? v : 'Cash'; }
   catch (_) { return 'Cash'; }
 }
 
+// Addendum A2 table. Money alone never decides the type.
+function ssInferType(f) {
+  const out = (f.cardsOut || 0) > 0, inn = (f.cardsIn || 0) > 0;
+  if (out && inn) return 'trade';
+  if (out) return 'sale';
+  if (inn) return 'buy';
+  return null;
+}
+function _ssNewDraft() {
+  return { type: null, amount: '', paid: '', payment: _ssLastPayment(), count: 1, isLot: false, note: '',
+           photos: { cards_out: [], cards_in: [], cash_out: null, cash_in: null }, moneyMenu: null, openedAt: Date.now() };
+}
+function _ssDraftType(d) {
+  return d.type || ssInferType({ cardsOut: d.photos.cards_out.length, cardsIn: d.photos.cards_in.length });
+}
+// null = can save; else why not.
+function ssDraftProblem(d) {
+  const cards = d.photos.cards_out.length + d.photos.cards_in.length;
+  const note = !!(d.note || '').trim();
+  if (!cards && !note) return 'Add a card photo or a note';
+  const type = _ssDraftType(d);
+  if (!type) return 'Pick Sale, Buy or Trade';
+  if (type === 'sale' && !(_ssParseMoney(d.amount) > 0)) return 'Enter what you got for it';
+  return null;
+}
+
 function ssRenderCapture() {
-  if (!_ssDraft) _ssDraft = { amount: '', payment: _ssLastPayment(), count: 1, isLot: false, note: '', photos: {}, openedAt: Date.now() };
+  if (!_ssDraft) _ssDraft = _ssNewDraft();
   const d = _ssDraft;
-  const tile = kind => {
-    const p = d.photos[kind];
-    const label = kind === 'items' ? 'Items' : 'Payment';
-    const inner = p && p.url
-      ? `<img src="${_ssEsc(p.url)}" alt="${label} photo">`
-      : (p && p.busy ? '<span class="sm-spinner" aria-hidden="true"></span>' : `${_smIcon('image')}<span>${label}</span>`);
-    return `<label class="ss-tile ${p && p.url ? 'ss-tile--done' : ''}">
-      <input type="file" accept="image/*" capture="environment" class="sm-sr-only" onchange="ssPhoto(this, '${kind}')" aria-label="${label} photo">
-      ${inner}${p && p.url ? `<span class="ss-tile-tag">${label} · retake</span>` : ''}
-    </label>`;
+  const type = _ssDraftType(d);
+  const cardSlot = (kind, label) => {
+    const list = d.photos[kind];
+    const thumbs = list.map((p, k) => `<span class="ss-shot">
+        ${p.url ? `<img src="${_ssEsc(p.url)}" alt="${label} photo ${k + 1}">` : '<span class="sm-spinner" aria-hidden="true"></span>'}
+        <button class="ss-shot-x" onclick="ssRemovePhoto('${kind}', ${k})" aria-label="Remove ${label.toLowerCase()} photo ${k + 1}">${_smIcon('close')}</button>
+      </span>`).join('');
+    const add = list.length < SS_CARD_SLOT_MAX ? `<label class="ss-shot ss-shot--add">
+        <input type="file" accept="image/*" capture="environment" class="sm-sr-only" onchange="ssPhoto(this, '${kind}')" aria-label="${label}: take a photo">
+        ${_smIcon('image')}<span>${list.length ? 'Add' : 'Photo'}</span></label>` : '';
+    return `<div class="ss-slot ${list.length ? 'ss-slot--done' : ''}" data-ssslot="${kind}">
+      <div class="ss-slot-label">${label}</div><div class="ss-shots">${thumbs}${add}</div></div>`;
   };
+  const moneySlot = (kind, label, dir) => {
+    const p = d.photos[kind];
+    const open = d.moneyMenu === kind;
+    const typed = _ssParseMoney(dir === 'in' ? d.amount : d.paid);
+    const body = p
+      ? `<span class="ss-shot">${p.url ? `<img src="${_ssEsc(p.url)}" alt="${label} photo">` : '<span class="sm-spinner" aria-hidden="true"></span>'}
+           <button class="ss-shot-x" onclick="ssRemovePhoto('${kind}')" aria-label="Remove ${label.toLowerCase()} photo">${_smIcon('close')}</button></span>
+         <span class="sm-row-meta">${p.kind === 'payment_screen' ? 'Payment screen · never read' : 'Cash photo'}</span>`
+      : `<button class="ss-shot ss-shot--add" onclick="ssMoneyMenu('${kind}')" aria-expanded="${open}">${_smIcon('plus')}<span>${typed ? _ssMoney(typed) : 'Add'}</span></button>`;
+    const menu = open && !p ? `<div class="ss-money-menu" role="group" aria-label="${label}">
+        <label class="sm-sec-btn"><input type="file" accept="image/*" capture="environment" class="sm-sr-only" onchange="ssPhoto(this, '${kind}')">Photo of cash</label>
+        <label class="sm-sec-btn"><input type="file" accept="image/*" capture="environment" class="sm-sr-only" onchange="ssPhoto(this, 'payment_screen', '${dir}')">Photo of payment screen</label>
+        <p class="sm-helper">We never read these. They're just for your records.</p>
+        <button class="sm-sec-btn" onclick="ssMoneyType('${dir}')">Just type the amount</button>
+      </div>` : '';
+    return `<div class="ss-slot ${p || typed ? 'ss-slot--done' : ''}" data-ssslot="${kind}">
+      <div class="ss-slot-label">${label}</div><div class="ss-shots">${body}</div>${menu}</div>`;
+  };
+  let tip = '';
+  try { if (!localStorage.getItem('ssTipFlat')) tip = `<div class="sm-notice" role="note">Shoot cards flat on the table, not in hands.
+      <button class="sm-link sm-link--dark" onclick="ssDismissTip()">Got it</button></div>`; } catch (_) {}
   _smView().innerHTML = `
     <div class="sm-topbar">
       <button class="sm-icon-btn" onclick="ssCancel()" aria-label="Back">${_smIcon('back')}</button>
-      <div class="sm-title">Snap &amp; Sell</div>
+      <div class="sm-title">Snap &amp; Log</div>
       <span style="width:44px"></span>
     </div>
-    <div id="ssStorageBanner"></div>
-    <div class="ss-tiles">${tile('items')}${tile('payment')}</div>
-    <p class="sm-helper" style="margin-top:6px">Photos are optional. The payment photo is private to you.</p>
-    <label class="ss-amount">
-      <span class="sm-section-label">Sold for</span>
-      <span class="ss-amount-box"><span aria-hidden="true">$</span>
-        <input id="ssAmount" inputmode="decimal" autocomplete="off" placeholder="0" value="${_ssEsc(d.amount)}" oninput="ssDraftInput()" aria-label="Sale total in dollars"></span>
-    </label>
-    <div class="sm-section-label" style="margin-top:14px">Paid with</div>
-    <div class="sm-chip-grid" role="group" aria-label="Payment method">
-      ${SS_PAYMENTS.map(p => `<button class="sm-chip sm-chip--big" data-sspay="${p}" aria-pressed="${d.payment === p}" onclick="ssSetPayment('${p}')">${p}</button>`).join('')}
+    <div id="ssStorageBanner"></div>${tip}
+    <div class="ss-slots">
+      <div class="ss-col"><div class="sm-section-label">Going out</div>
+        ${cardSlot('cards_out', 'Cards you gave')}${moneySlot('cash_out', 'Money you paid', 'out')}</div>
+      <div class="ss-col"><div class="sm-section-label">Coming in</div>
+        ${cardSlot('cards_in', 'Cards you got')}${moneySlot('cash_in', 'Money you got', 'in')}</div>
     </div>
-    <div id="ssCountRow" style="display:${d.photos.items ? '' : 'none'}">
-      <div class="sm-section-label" style="margin-top:14px">How many cards?</div>
-      <div class="ss-count">
-        <button class="sm-chip sm-chip--big" onclick="ssStep(-1)" aria-label="One fewer card">−</button>
-        <span class="ss-count-num" id="ssCountNum" aria-live="polite">${d.count}</span>
-        <button class="sm-chip sm-chip--big" onclick="ssStep(1)" aria-label="One more card">+</button>
-        <button class="sm-chip sm-chip--big" id="ssLotChip" aria-pressed="${d.isLot || d.count > 1}" onclick="ssToggleLot()">Lot</button>
+    <div class="sm-section-label" style="margin-top:14px">Type</div>
+    <div class="sm-chip-grid sm-chip-grid--3" role="group" aria-label="Sale, buy or trade">
+      ${SS_TYPES.map(t => `<button class="sm-chip sm-chip--big" data-sstype="${t}" aria-pressed="${type === t}" onclick="ssSetType('${t}')">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}
+    </div>
+    <p class="sm-helper" id="ssTypeHint">${d.type ? 'You picked this.' : (type ? 'Worked out from your photos. Tap to change.' : 'Add photos or pick one.')}</p>
+    <div class="ss-cash">
+      <label class="ss-amount"><span class="sm-section-label">You got</span>
+        <span class="ss-amount-box"><span aria-hidden="true">$</span>
+          <input id="ssAmount" inputmode="decimal" autocomplete="off" placeholder="0" value="${_ssEsc(d.amount)}" oninput="ssDraftInput()" aria-label="Money you got, in dollars"></span></label>
+      <label class="ss-amount"><span class="sm-section-label">You paid</span>
+        <span class="ss-amount-box"><span aria-hidden="true">$</span>
+          <input id="ssPaid" inputmode="decimal" autocomplete="off" placeholder="0" value="${_ssEsc(d.paid)}" oninput="ssDraftInput()" aria-label="Money you paid, in dollars"></span></label>
+    </div>
+    <div id="ssSaleRows" style="display:${type === 'sale' ? '' : 'none'}">
+      <div class="sm-section-label" style="margin-top:14px">Paid with</div>
+      <div class="sm-chip-grid" role="group" aria-label="Payment method">
+        ${SS_PAYMENTS.map(p => `<button class="sm-chip sm-chip--big" data-sspay="${p}" aria-pressed="${d.payment === p}" onclick="ssSetPayment('${p}')">${p}</button>`).join('')}
+      </div>
+      <div id="ssCountRow" style="display:${d.photos.cards_out.length ? '' : 'none'}">
+        <div class="sm-section-label" style="margin-top:14px">How many cards?</div>
+        <div class="ss-count">
+          <button class="sm-chip sm-chip--big" onclick="ssStep(-1)" aria-label="One fewer card">−</button>
+          <span class="ss-count-num" id="ssCountNum" aria-live="polite">${d.count}</span>
+          <button class="sm-chip sm-chip--big" onclick="ssStep(1)" aria-label="One more card">+</button>
+          <button class="sm-chip sm-chip--big" id="ssLotChip" aria-pressed="${d.isLot || d.count > 1}" onclick="ssToggleLot()">Lot</button>
+        </div>
       </div>
     </div>
     <label class="sm-field"><span>Note (optional)</span>
-      <input id="ssNote" autocomplete="off" value="${_ssEsc(d.note)}" oninput="ssDraftInput()"></label>
+      <input id="ssNote" autocomplete="off" placeholder="Say what happened, e.g. 'slab 21 for the Luka plus 20'" value="${_ssEsc(d.note)}" oninput="ssDraftInput()"></label>
+    <p class="sm-helper">Tap the mic on your keyboard to say it instead of typing.</p>
     <button class="sm-confirm-btn" id="ssSaveBtn" onclick="ssSave()"></button>
-    <p class="sm-helper">Card details can wait. Find this sale later under Needs details.</p>`;
+    <button class="sm-sec-btn" id="ssDoneBtn" style="margin-top:10px;display:none" onclick="ssSave('unresolved_lot')">Done, no details needed</button>
+    <p class="sm-helper" id="ssSaveHelp">Details can wait. Find this later under Needs details.</p>`;
   _ssRenderStorageBanner();
   _ssUpdateSave();
-  setTimeout(() => document.getElementById('ssAmount')?.focus(), 30);
 }
 
 function _ssRenderStorageBanner() {
   const el = document.getElementById('ssStorageBanner');
-  if (el) el.innerHTML = _ssStorageOk ? '' : '<div class="sm-notice sm-notice--offline" role="alert">Not saved offline on this phone. Keep the app open until your sales sync.</div>';
+  if (el) el.innerHTML = _ssStorageOk ? '' : '<div class="sm-notice sm-notice--offline" role="alert">Not saved offline on this phone. Keep the app open until it syncs.</div>';
 }
+function ssDismissTip() { try { localStorage.setItem('ssTipFlat', '1'); } catch (_) {} if (_ssDraft) ssRenderCapture(); }
 
 function ssDraftInput() {
   if (!_ssDraft) return;
-  _ssDraft.amount = document.getElementById('ssAmount')?.value || '';
-  _ssDraft.note = document.getElementById('ssNote')?.value || '';
+  const d = _ssDraft;
+  const wasType = _ssDraftType(d);
+  d.amount = document.getElementById('ssAmount')?.value ?? d.amount;
+  d.paid = document.getElementById('ssPaid')?.value ?? d.paid;
+  d.note = document.getElementById('ssNote')?.value ?? d.note;
+  if (_ssDraftType(d) !== wasType) _ssPaintType();
   _ssUpdateSave();
+}
+function _ssPaintType() {
+  const d = _ssDraft, type = _ssDraftType(d);
+  document.querySelectorAll('[data-sstype]').forEach(b => b.setAttribute('aria-pressed', b.dataset.sstype === type));
+  const rows = document.getElementById('ssSaleRows');
+  if (rows) rows.style.display = type === 'sale' ? '' : 'none';
+  const hint = document.getElementById('ssTypeHint');
+  if (hint) hint.textContent = d.type ? 'You picked this.' : (type ? 'Worked out from your photos. Tap to change.' : 'Add photos or pick one.');
 }
 function _ssUpdateSave() {
   const btn = document.getElementById('ssSaveBtn');
   if (!btn || !_ssDraft) return;
-  const amt = _ssParseMoney(_ssDraft.amount);
-  btn.innerHTML = `${_smIcon('check')} Save sale${amt ? ' · ' + _ssMoney(amt) : ''}`;
-  btn.disabled = !(amt > 0);
+  const d = _ssDraft, type = _ssDraftType(d);
+  const amt = _ssParseMoney(d.amount);
+  const problem = ssDraftProblem(d);
+  const word = type === 'trade' ? 'trade' : type === 'buy' ? 'buy' : 'sale';
+  btn.innerHTML = `${_smIcon('check')} Save ${word}${type === 'sale' && amt ? ' · ' + _ssMoney(amt) : ''}`;
+  btn.disabled = !!problem;
+  btn.title = problem || '';
+  const help = document.getElementById('ssSaveHelp');
+  if (help) help.textContent = problem || 'Details can wait. Find this later under Needs details.';
+  const done = document.getElementById('ssDoneBtn');
+  if (done) done.style.display = !problem && type === 'sale' ? '' : 'none';
+}
+function ssSetType(t) {
+  if (!_ssDraft || !SS_TYPES.includes(t)) return;
+  _ssDraft.type = t;
+  _ssPaintType();
+  _ssUpdateSave();
+  if (t === 'sale' && !_ssParseMoney(_ssDraft.amount)) setTimeout(() => document.getElementById('ssAmount')?.focus(), 30);
+}
+function ssMoneyMenu(kind) {
+  _ssDraft.moneyMenu = _ssDraft.moneyMenu === kind ? null : kind;
+  ssRenderCapture();
+}
+function ssMoneyType(dir) {
+  _ssDraft.moneyMenu = null;
+  ssRenderCapture();
+  setTimeout(() => document.getElementById(dir === 'in' ? 'ssAmount' : 'ssPaid')?.focus(), 30);
 }
 function ssSetPayment(p) {
   _ssDraft.payment = p;
@@ -269,59 +406,94 @@ async function _ssCompress(file) {
   return _smCanvasBlob(canvas, 0.82);
 }
 
-function ssPhoto(input, kind) {
+// kind: cards_out | cards_in | cash_out | cash_in | payment_screen (dir picks the money slot).
+function ssPhoto(input, kind, dir) {
   const file = input.files && input.files[0];
   input.value = '';
   if (!file || !_ssDraft) return;
   const d = _ssDraft;
-  const old = d.photos[kind];
-  if (old && old.url) URL.revokeObjectURL(old.url);
-  const p = { id: _smUuid(), kind, busy: true };
-  d.photos[kind] = p;
+  const direction = kind === 'payment_screen' ? (dir === 'out' ? 'out' : 'in') : (kind.endsWith('_out') ? 'out' : 'in');
+  const p = { id: _smUuid(), kind, direction, busy: true };
+  const isCards = kind === 'cards_out' || kind === 'cards_in';
+  const slot = isCards ? kind : (direction === 'out' ? 'cash_out' : 'cash_in');
+  if (isCards) {
+    if (d.photos[slot].length >= SS_CARD_SLOT_MAX) return;
+    d.photos[slot].push(p);
+  } else {
+    const old = d.photos[slot];
+    if (old && old.url) URL.revokeObjectURL(old.url);
+    d.photos[slot] = p;
+    d.moneyMenu = null;
+  }
+  const still = () => isCards ? d.photos[slot].includes(p) : d.photos[slot] === p;
   p.ready = _ssCompress(file).then(blob => {
     p.blob = blob; p.busy = false; p.url = URL.createObjectURL(blob);
-    if (_smScreen === 'snap' && _ssDraft === d) { ssDraftInput(); ssRenderCapture(); }
+    if (_smScreen === 'snap' && _ssDraft === d && still()) ssRenderCapture();
   }).catch(e => {
     console.warn('[snap] photo failed', e);
-    if (d.photos[kind] === p) delete d.photos[kind];
+    if (still()) ssRemovePhoto(slot, isCards ? d.photos[slot].indexOf(p) : undefined, true);
     showToast('Couldn\'t read that photo — try again', 'var(--danger)');
     if (_smScreen === 'snap' && _ssDraft === d) ssRenderCapture();
   });
-  if (_smScreen === 'snap') { ssDraftInput(); ssRenderCapture(); }
+  if (_smScreen === 'snap') ssRenderCapture();
+}
+function ssRemovePhoto(slot, k, quiet) {
+  const d = _ssDraft;
+  if (!d) return;
+  let p;
+  if (Array.isArray(d.photos[slot])) { p = d.photos[slot][k]; d.photos[slot].splice(k, 1); }
+  else { p = d.photos[slot]; d.photos[slot] = null; }
+  if (p && p.url) URL.revokeObjectURL(p.url);
+  if (!quiet && _smScreen === 'snap') ssRenderCapture();
+}
+function _ssDraftPhotos(d) {
+  return d.photos.cards_out.concat(d.photos.cards_in, [d.photos.cash_out, d.photos.cash_in].filter(Boolean));
 }
 
 function ssCancel() {
-  if (_ssDraft) Object.values(_ssDraft.photos).forEach(p => { if (p.url) URL.revokeObjectURL(p.url); });
+  if (_ssDraft) _ssDraftPhotos(_ssDraft).forEach(p => { if (p.url) URL.revokeObjectURL(p.url); });
   _ssDraft = null;
   smGoHome();
 }
 
-async function ssSave() {
+// status: 'needs_review' (default) or 'unresolved_lot' ("Done, no details needed", sales only).
+async function ssSave(status) {
   const d = _ssDraft;
   if (!d) return;
   ssDraftInput();
-  const amount = _ssParseMoney(d.amount);
-  if (!(amount > 0)) { showToast('Enter the sale total', 'var(--danger)'); return; }
+  const problem = ssDraftProblem(d);
+  if (problem) { showToast(problem, 'var(--danger)'); return; }
+  const type = _ssDraftType(d);
+  const got = _ssParseMoney(d.amount), paid = _ssParseMoney(d.paid);
   const btn = document.getElementById('ssSaveBtn');
   if (btn) btn.disabled = true;
-  await Promise.all(Object.values(d.photos).map(p => p.ready).filter(Boolean));
+  const all = _ssDraftPhotos(d);
+  await Promise.all(all.map(p => p.ready).filter(Boolean));
   const now = Date.now();
-  const hasItems = !!(d.photos.items && d.photos.items.blob);
+  const cardsOut = d.photos.cards_out.filter(p => p.blob).length;
+  const isSale = type === 'sale';
   const rec = {
     clientSaleId: _smUuid(), seller: currentSeller, showId: _smShowId,
-    amount, payment: d.payment, count: hasItems ? d.count : null,
-    isLot: !!(d.isLot || (hasItems && d.count > 1)), note: d.note.trim(),
-    capturedAt: now, status: 'needs_review', items: [], synced: false, voided: false,
-    photos: Object.values(d.photos).filter(p => p.blob).map(p => ({ id: p.id, kind: p.kind, blob: p.blob, uploaded: false })),
+    type, typeConfirmed: !!d.type,
+    amount: isSale ? got : null,
+    cashIn: isSale ? null : (got || null), cashOut: paid || null,
+    payment: isSale ? d.payment : ((got || paid) ? 'Cash' : ''),
+    count: isSale && cardsOut ? d.count : null,
+    isLot: isSale && !!(d.isLot || (cardsOut && d.count > 1)), note: d.note.trim(),
+    capturedAt: now, status: isSale && status === 'unresolved_lot' ? 'unresolved_lot' : 'needs_review',
+    items: [], synced: false, voided: false,
+    photos: all.filter(p => p.blob).map(p => ({ id: p.id, kind: p.kind, direction: p.direction, blob: p.blob, uploaded: false })),
   };
-  Object.values(d.photos).forEach(p => { if (p.url && p.blob) _ssUrls.set(p.id, p.url); });
+  all.forEach(p => { if (p.url && p.blob) _ssUrls.set(p.id, p.url); });
   await _ssPut(rec);
-  if (typeof shEnsureShowStart === 'function') shEnsureShowStart(rec.showId);   // before the sale changes inventory
+  if (typeof shEnsureShowStart === 'function') shEnsureShowStart(rec.showId);   // before the capture changes inventory
   await smEnqueue({ type: 'snap_sale', clientSaleId: rec.clientSaleId });
-  try { localStorage.setItem('ssLastPay:' + currentSeller, d.payment); } catch (_) {}
+  if (isSale) { try { localStorage.setItem('ssLastPay:' + currentSeller, d.payment); } catch (_) {} }
+  const kinds = {};
+  rec.photos.forEach(p => { kinds[p.kind] = (kinds[p.kind] || 0) + 1; });
   _smLogEvent('snap_sale_saved', {
-    hasItemsPhoto: hasItems, hasPaymentPhoto: !!(d.photos.payment && d.photos.payment.blob), isLot: rec.isLot,
-    count: rec.count, msFromOpen: now - d.openedAt, queuedOffline: !navigator.onLine,
+    type, typeConfirmed: rec.typeConfirmed, photos: kinds, hasNote: !!rec.note, isLot: rec.isLot,
+    count: rec.count, msFromOpen: now - d.openedAt, queuedOffline: !navigator.onLine, noDetails: rec.status === 'unresolved_lot',
   });
   _ssDraft = null;
   if (navigator.vibrate) navigator.vibrate(30);
@@ -333,8 +505,8 @@ async function ssSave() {
 async function ssQuickLot(amount, payment, count, note) {
   const now = Date.now();
   const rec = {
-    clientSaleId: _smUuid(), seller: currentSeller, showId: _smShowId,
-    amount, payment: SS_PAYMENTS.includes(payment) ? payment : 'Cash', count: count || null,
+    clientSaleId: _smUuid(), seller: currentSeller, showId: _smShowId, type: 'sale', typeConfirmed: true,
+    amount, cashIn: null, cashOut: null, payment: SS_PAYMENTS.includes(payment) ? payment : 'Cash', count: count || null,
     isLot: true, note: (note || '').trim(), capturedAt: now, status: 'needs_review', items: [],
     synced: false, voided: false, photos: [],
   };
@@ -359,14 +531,18 @@ function _ssShowToast(rec) {
   t.id = 'ssToast';
   t.className = 'sm-toast';
   t.setAttribute('role', 'status');
-  t.innerHTML = `<span>Sale saved · ${_ssMoney(rec.amount)} · details later</span>
+  const what = _ssIsSale(rec)
+    ? `Sale saved · ${_ssMoney(rec.amount)} · ${rec.status === 'unresolved_lot' ? 'no details needed' : 'details later'}`
+    : `${_ssTypeWord(rec)} saved · details later`;
+  t.innerHTML = `<span>${what}</span>
     <button class="sm-toast-btn" onclick="ssUndo('${_ssEsc(rec.clientSaleId)}')">Undo</button>`;
   document.getElementById('showModeRoot').appendChild(t);
   _ssToastTimer = setTimeout(_ssHideToast, 6000);
 }
 
 function ssCanUndo(rec) {
-  return !!rec && rec.status === 'needs_review' && !rec.voided && (Date.now() - rec.capturedAt) < SS_UNDO_WINDOW_MS;
+  // "Done, no details needed" sales (unresolved_lot, no cards added) can be undone too.
+  return !!rec && (rec.status === 'needs_review' || (rec.status === 'unresolved_lot' && !(rec.items || []).length)) && !rec.logged && !rec.voided && (Date.now() - rec.capturedAt) < SS_UNDO_WINDOW_MS;
 }
 
 async function ssUndo(id) {
@@ -384,7 +560,7 @@ async function ssUndo(id) {
     await smEnqueue({ type: 'snap_void', clientSaleId: id });
   }
   _smLogEvent('snap_sale_undone', { secondsAfterSale: Math.round((Date.now() - rec.capturedAt) / 1000) });
-  showToast('Sale undone');
+  showToast(_ssTypeWord(rec) + ' undone');
   _ssAfterChange();
   if (_smScreen === 'needs') smGo('/needs', true);
 }
@@ -395,6 +571,7 @@ async function ssRunOp(op) {
     case 'snap_sale':    return _ssOpSale(op);
     case 'snap_void':    return _ssOpVoid(op);
     case 'snap_resolve': return _ssOpResolve(op);
+    case 'snap_link':    return _ssOpLink(op);
     default:             return 'done';
   }
 }
@@ -462,20 +639,49 @@ async function _ssOpSale(op) {
   const uid = await _smGetUid();
   if (!uid) return 'retry';
 
+  _ssNormRec(rec);
+  const isSale = _ssIsSale(rec);
   if (!_ssMissing && !rec.headerSaved) {
-    const res = await db.from('snap_sales').upsert({
-      client_sale_id: rec.clientSaleId, show_id: rec.showId || null, amount: rec.amount,
-      payment_method: rec.payment || null, is_lot: rec.isLot, item_count_hint: rec.count || null,
+    const row = {
+      client_sale_id: rec.clientSaleId, show_id: rec.showId || null, amount: isSale ? rec.amount : null,
+      payment_method: rec.payment || null, is_lot: !!rec.isLot, item_count_hint: rec.count || null,
       note: rec.note || null, captured_at: new Date(rec.capturedAt).toISOString(),
-    }, { onConflict: 'client_sale_id', ignoreDuplicates: true });
+      capture_status: rec.status === 'unresolved_lot' ? 'unresolved_lot' : 'needs_review',
+      inferred_type: rec.type, type_confirmed: !!rec.typeConfirmed,
+      cash_in: rec.cashIn || null, cash_out: rec.cashOut || null,
+    };
+    const up = r => db.from('snap_sales').upsert(r, { onConflict: 'client_sale_id', ignoreDuplicates: true });
+    let res = await up(row);
+    // Before 20261217120000_snap_log.sql: no type/cash columns. A sale still saves without them;
+    // a trade or buy can't (no total), so it stays on this phone.
+    if (res.error && !_smIsNetworkError(res) && /inferred_type|type_confirmed|cash_in|cash_out|PGRST204|42703/.test((res.error.message || '') + (res.error.code || ''))) {
+      _ssLogMissing = true;
+      if (isSale) {
+        ['inferred_type', 'type_confirmed', 'cash_in', 'cash_out'].forEach(k => delete row[k]);
+        res = await up(row);
+      }
+    }
     if (res.error) {
       if (_smIsNetworkError(res)) return 'retry';
       if (_smIsMissingTable(res)) { _ssMissing = true; console.info('[snap] snap tables not installed — ledger row only, photos stay on this phone'); }
+      else if (!isSale && _ssLogMissing) { /* below */ }
       else console.warn('[snap] header failed', res.error.message);
     } else { rec.headerSaved = true; await _ssPut(rec); }
   }
+  if (!isSale && !rec.headerSaved) {
+    // Kept on this phone (and in Needs details): it can still be logged on the trade screen.
+    rec.localOnly = true;
+    rec.synced = true;
+    await _ssPut(rec);
+    if (_ssLogMissing && !_ssWarnedLog) {
+      _ssWarnedLog = true;
+      showToast('Trades and buys from Snap & Log stay on this phone until an update is installed', 'gold');
+    }
+    _ssAfterChange();
+    return 'done';
+  }
 
-  if (rec.showId && !rec.transactionId) {
+  if (isSale && rec.showId && !rec.transactionId) {
     const tx = await _ssInsertLedger(rec, uid);
     if (tx === 'retry') return 'retry';
     if (tx) { rec.transactionId = tx; await _ssPut(rec); }
@@ -499,8 +705,13 @@ async function _ssOpSale(op) {
         console.warn('[snap] photo upload failed — kept on this phone', up.error.message);
         continue;
       }
-      const meta = await db.from('transaction_photos')
-        .upsert({ id: p.id, sale_key: rec.clientSaleId, kind: p.kind, storage_path: path }, { onConflict: 'id', ignoreDuplicates: true });
+      const metaRow = { id: p.id, sale_key: rec.clientSaleId, kind: p.kind, direction: p.direction || null, storage_path: path };
+      const putMeta = r => db.from('transaction_photos').upsert(r, { onConflict: 'id', ignoreDuplicates: true });
+      let meta = await putMeta(metaRow);
+      // Before the snap_log migration: old kinds only, no direction column.
+      if (meta.error && !_smIsNetworkError(meta) && (meta.error.code === '23514' || /direction|PGRST204|42703/.test((meta.error.message || '') + (meta.error.code || '')))) {
+        meta = await putMeta({ id: p.id, sale_key: rec.clientSaleId, kind: SS_OLD_KIND[p.kind] || p.kind, storage_path: path });
+      }
       if (meta.error) {
         if (_smIsNetworkError(meta)) return 'retry';
         console.warn('[snap] photo row failed', meta.error.message);
@@ -508,8 +719,8 @@ async function _ssOpSale(op) {
       }
       p.uploaded = true;
       p.path = path;
-      // Keep the items photo for the inbox; the payment photo leaves the phone once it's stored.
-      if (p.kind === 'payment') { delete p.blob; _ssMemBlobs.delete(p.id); }
+      // Keep card photos for the inbox; money photos leave the phone once they're stored.
+      if (SS_MONEY_KINDS.includes(p.kind)) { delete p.blob; _ssMemBlobs.delete(p.id); }
       await _ssPut(rec);
     }
   }
@@ -620,7 +831,7 @@ async function _ssSignPhotos(recs) {
   return true;
 }
 function _ssThumb(rec) {
-  const p = (rec.photos || []).find(x => x.kind === 'items');
+  const p = (rec.photos || []).find(x => x.kind === 'cards_out') || (rec.photos || []).find(x => x.kind === 'cards_in');
   const url = p && _ssPhotoUrl(p);
   return url ? `<img class="sm-thumb" src="${_ssEsc(url)}" alt="">` : `<div class="sm-thumb ss-thumb-empty" aria-hidden="true">${_smIcon('image')}</div>`;
 }
@@ -628,6 +839,7 @@ function _ssThumb(rec) {
 // Recent-sales rows for Show Mode home: { t, html }.
 function ssHomeRows() {
   return ssMine().filter(r => r.status === 'needs_review' || ssRemainder(r) > 0).map(r => {
+    if (!_ssIsSale(r) && r.status !== 'needs_review') return null;
     const badge = r.status === 'needs_review'
       ? '<span class="sm-badge sm-badge--warn">Needs details</span>' : '';
     const sync = r.synced ? '' : '<span class="sm-sync">Syncing</span>';
@@ -636,10 +848,11 @@ function ssHomeRows() {
       ${_ssThumb(r)}
       <div class="sm-row-body">
         <div class="sm-row-title">${_ssEsc(_ssLabel(r))} ${badge}</div>
-        <div class="sm-row-meta">${[_ssMoney(r.status === 'needs_review' ? r.amount : ssRemainder(r)), r.payment, _smRelTime(new Date(r.capturedAt))].filter(Boolean).map(_ssEsc).join(' · ')} ${sync}</div>
+        <div class="sm-row-meta">${(_ssIsSale(r) ? [_ssMoney(r.status === 'needs_review' ? r.amount : ssRemainder(r)), r.payment] : [_ssCashText(r)])
+          .concat(_smRelTime(new Date(r.capturedAt))).filter(Boolean).map(_ssEsc).join(' · ')} ${sync}</div>
       </div>${undo}
     </div>` };
-  });
+  }).filter(Boolean);
 }
 // Today's totals for the home stats: sales and money not already in inventory.
 function ssTodayTotals() {
@@ -659,7 +872,7 @@ function ssRenderNeedsList() {
       <button class="sm-row sm-row--button" onclick="ssOpenEditor('${_ssEsc(r.clientSaleId)}')">
         ${_ssThumb(r)}
         <span class="sm-row-body">
-          <span class="sm-row-title">${_ssMoney(r.amount)} · ${_ssEsc(r.payment || '')}</span>
+          <span class="sm-row-title">${_ssIsSale(r) ? `${_ssMoney(r.amount)} · ${_ssEsc(r.payment || '')}` : `<span class="sm-badge">${_ssTypeWord(r)}</span> ${_ssEsc(_ssCaptureCounts(r))}`}</span>
           <span class="sm-row-meta">${_ssEsc([_ssWhen(r.capturedAt), r.count ? r.count + ' card' + (r.count > 1 ? 's' : '') : (r.isLot ? 'Lot' : ''), r.note].filter(Boolean).join(' · '))} ${r.synced ? '' : '<span class="sm-sync">Syncing</span>'}</span>
         </span>${_smIcon('chev', 'sm-chev')}
       </button>`).join('')}</div>`).join('');
@@ -669,7 +882,7 @@ function ssRenderNeedsList() {
       <div class="sm-title">Needs details</div>
       <span style="width:44px"></span>
     </div>
-    ${list.length ? groups : (imported.length ? '' : '<div class="sm-empty">All caught up. Snap & Sell sales waiting for card details show up here.</div>')}
+    ${list.length ? groups : (imported.length ? '' : '<div class="sm-empty">All caught up. Snap & Log sales, buys and trades waiting for details show up here.</div>')}
     ${imported.length ? `<div class="sm-section-label">Cards from an imported show log</div>
       <div class="sm-list">${imported.map(c => `
         <button class="sm-row sm-row--button" onclick="openCEM(${inventory.indexOf(c)})">
@@ -686,6 +899,7 @@ function ssOpenEditor(id) { smGo('/needs/' + encodeURIComponent(id)); }
 function ssRenderEditor(id) {
   const rec = _ssSales.get(id);
   if (!rec || rec.voided) { _ssEdit = null; smGo('/needs', true); return; }
+  if (!_ssIsSale(rec)) { _ssEdit = null; _ssDrawCapture(rec); _ssSignPhotos([rec]).then(c => { if (c && _smScreen === 'needs') _ssDrawCapture(rec); }); return; }
   if (!_ssEdit || _ssEdit.id !== id) {
     _ssEdit = {
       id, query: '', showPayment: false, unknownText: '', addingUnknown: false,
@@ -706,8 +920,8 @@ function _ssDrawEditor() {
   const rec = _ssSales.get(_ssEdit.id);
   if (!rec) return;
   const e = _ssEdit;
-  const itemsPhoto = (rec.photos || []).find(p => p.kind === 'items');
-  const payPhoto = (rec.photos || []).find(p => p.kind === 'payment');
+  const itemsPhoto = (rec.photos || []).find(p => p.kind === 'cards_out');
+  const payPhoto = (rec.photos || []).find(p => SS_MONEY_KINDS.includes(p.kind));
   const itemsUrl = itemsPhoto && _ssPhotoUrl(itemsPhoto);
   const prices = _ssEditPrices(rec);
   const sum = Math.round(prices.reduce((s, v) => s + v, 0) * 100) / 100;
@@ -863,13 +1077,117 @@ async function _ssEditFinish(status) {
 function ssEditComplete() { return _ssEditFinish('complete'); }
 function ssEditKeepLot() { return _ssEditFinish('unresolved_lot'); }
 
+// ── Trades and buys captured with Snap & Log ────────────────────────────────
+function _ssCaptureCounts(rec) {
+  const n = k => (rec.photos || []).filter(p => p.kind === k).length;
+  const parts = [];
+  if (n('cards_out')) parts.push(n('cards_out') + ' out');
+  if (n('cards_in')) parts.push(n('cards_in') + ' in');
+  return [parts.length ? parts.join(' / ') + ' photos' : '', _ssCashText(rec)].filter(Boolean).join(' · ');
+}
+// Photos grouped by slot. Money photos stay hidden until asked for (payment screens can show names).
+function ssCaptureStripHTML(id, showMoney) {
+  const rec = _ssSales.get(id);
+  if (!rec) return '';
+  const col = (dir, label) => {
+    const ph = (rec.photos || []).filter(p => p.direction === dir && (showMoney || !SS_MONEY_KINDS.includes(p.kind)));
+    const imgs = ph.map(p => { const u = _ssPhotoUrl(p); return u ? `<a href="${_ssEsc(u)}" target="_blank" rel="noopener" class="ss-shot"><img src="${_ssEsc(u)}" alt="${label} photo"></a>` : '<span class="ss-shot"><span class="sm-spinner" aria-hidden="true"></span></span>'; }).join('');
+    return `<div class="ss-col"><div class="sm-section-label">${label}</div><div class="ss-shots">${imgs || '<span class="sm-row-meta">No photo</span>'}</div></div>`;
+  };
+  const money = (rec.photos || []).some(p => SS_MONEY_KINDS.includes(p.kind));
+  return `<div class="ss-slots ss-strip">${col('out', 'Going out')}${col('in', 'Coming in')}</div>
+    ${money && !showMoney ? `<button class="sm-link sm-link--dark" onclick="ssShowCaptureMoney('${_ssEsc(id)}')">Show money photos</button>` : ''}
+    ${rec.note ? `<p class="sm-row-meta">Your note: ${_ssEsc(rec.note)}</p>` : ''}`;
+}
+let _ssShowMoney = null;
+function ssShowCaptureMoney(id) {
+  _ssShowMoney = id;
+  if (_smScreen === 'needs') _ssDrawCapture(_ssSales.get(id));
+  else if (typeof _tlRedraw === 'function' && _tlDraft) _tlRedraw();
+}
+function _ssDrawCapture(rec) {
+  if (!rec) return;
+  const word = _ssTypeWord(rec);
+  _smView().innerHTML = `
+    <div class="sm-topbar">
+      <button class="sm-icon-btn" onclick="ssCloseEditor()" aria-label="Back">${_smIcon('back')}</button>
+      <div class="sm-title">${word} details</div>
+      <span style="width:44px"></span>
+    </div>
+    ${ssCaptureStripHTML(rec.clientSaleId, _ssShowMoney === rec.clientSaleId)}
+    <div class="ss-meta">
+      <div class="ss-meta-amount">${_ssEsc(_ssCashText(rec))}</div>
+      <div class="sm-row-meta">${_ssEsc([_ssWhen(rec.capturedAt), shows[rec.showId] && shows[rec.showId].name].filter(Boolean).join(' · '))}</div>
+    </div>
+    <button class="sm-confirm-btn" onclick="ssLogCapture('${_ssEsc(rec.clientSaleId)}')">${_smIcon('check')} Log this ${word.toLowerCase()}</button>
+    <p class="sm-helper">Pick the cards that went out and type what came in. Your photos and note stay at the top.</p>
+    ${ssCanUndo(rec) ? `<button class="sm-link sm-link--dark" onclick="ssUndo('${_ssEsc(rec.clientSaleId)}')">Undo this ${word.toLowerCase()}</button>` : ''}`;
+}
+
+// Open the trade screen for a captured trade or buy, filled in from the capture.
+// Saving it there runs record_trade() with the capture's id (see tlSave / ssCaptureLogged).
+function ssLogCapture(id) {
+  const rec = _ssSales.get(id);
+  if (!rec || _ssIsSale(rec) || typeof _tlNewDraft !== 'function') return;
+  const type = rec.type === 'buy' ? 'buy' : 'trade';
+  const d = _tlNewDraft(type);
+  const got = Number(rec.cashIn) || 0, paid = Number(rec.cashOut) || 0;
+  if (got && paid) { d.cashDir = 'both'; d.cash = String(got); d.cash2 = String(paid); }
+  else if (got) { d.cashDir = type === 'buy' ? 'out' : 'in'; d.cash = type === 'buy' ? '' : String(got); }
+  else if (paid) { d.cashDir = 'out'; d.cash = String(paid); }
+  d.note = rec.note || '';
+  d.fromCapture = id;
+  _tlDraft = d;
+  _smLogEvent('snap_capture_log_opened', { type });
+  smGo(type === 'buy' ? '/buy' : '/trade');
+}
+// The trade screen saved it (record_trade is queued with clientId = capture id).
+async function ssCaptureLogged(id, type) {
+  const rec = _ssSales.get(id);
+  if (!rec) return;
+  rec.status = 'complete';
+  rec.logged = true;
+  if (type && type !== rec.type) rec.type = type;
+  await _ssPut(rec);
+  await smEnqueue({ type: 'snap_link', clientSaleId: id, txnType: rec.type });
+  _ssAfterChange();
+}
+// The trade was refused or undone: the capture goes back to Needs details.
+async function ssCaptureUnlinked(id, queue) {
+  const rec = _ssSales.get(id);
+  if (!rec || !rec.logged) return;
+  rec.status = 'needs_review';
+  rec.logged = false;
+  await _ssPut(rec);
+  if (queue) await smEnqueue({ type: 'snap_link', clientSaleId: id, unlink: true });
+  _ssAfterChange();
+}
+async function _ssOpLink(op) {
+  const rec = _ssSales.get(op.clientSaleId);
+  if (_ssMissing || _ssLogMissing || (rec && rec.localOnly)) return 'done';
+  let patch;
+  if (op.unlink) patch = { capture_status: 'needs_review', dealer_txn_id: null };
+  else {
+    const q = await db.from('dealer_transactions').select('id').eq('client_capture_id', op.clientSaleId).maybeSingle();
+    if (q.error) return _smIsNetworkError(q) ? 'retry' : 'done';
+    if (!q.data) return 'done';               // the trade was refused; ssCaptureUnlinked has put it back
+    patch = { capture_status: 'complete', dealer_txn_id: q.data.id, inferred_type: op.txnType || undefined, type_confirmed: true };
+    if (!patch.inferred_type) delete patch.inferred_type;
+    if (rec) { rec.dealerTxnId = q.data.id; await _ssPut(rec); }
+  }
+  patch.updated_at = new Date().toISOString();
+  const res = await db.from('snap_sales').update(patch).eq('client_sale_id', op.clientSaleId);
+  if (res.error) { if (_smIsNetworkError(res)) return 'retry'; console.warn('[snap] link failed', res.error.message); }
+  return 'done';
+}
+
 // ── Seller Report tab (classic) ─────────────────────────────────────────────
 // Snap sales as report rows. Only the part not already shown by a linked
 // inventory card, so the report total equals what the dealer entered.
 function ssReportRows(showId) {
   if (currentRole !== 'seller') return [];
   return ssMine().filter(r => (!showId || r.showId === showId) && ssRemainder(r) > 0).map(r => ({
-    Player: 'Snap & Sell', 'Card Title': _ssLabel(r) + (r.status === 'needs_review' ? ' · needs details' : ''),
+    Player: 'Snap & Log', 'Card Title': _ssLabel(r) + (r.status === 'needs_review' ? ' · needs details' : ''),
     Price: 0, SoldPrice: ssRemainder(r), PaymentMethod: r.payment || 'Other',
     SoldDate: _ssLocalDate(r.capturedAt), SoldTime: _ssClock(r.capturedAt).replace(/\s+/g, ' ').toUpperCase(),
     _snap: true, _snapId: r.clientSaleId, _needsDetails: r.status === 'needs_review',

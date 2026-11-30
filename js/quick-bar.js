@@ -6,7 +6,8 @@
 //   slab 12 120 venmo    the same, by word
 //   S12 120 R4 15        several cards, each with its own price
 //   S12                  sell S-12 at its asking price
-//   lot 120 [3 cards]    one total, card details later (Snap & Sell, no photos)
+//   lot 120 [3 cards]    one total, card details later (Snap & Log sale, no photos)
+//   snap                 opens Snap & Log (photos of a sale, buy or trade)
 //   T S12 for wemby psa 10 +20     trade: S-12 out, one card in, $20 cash received (-20 = paid)
 //   B 50 charizard psa 9           buy one card for $50
 //
@@ -64,6 +65,7 @@ function qbParse(raw) {
   if ((m = low.match(/^(?:t|trade|traded)\s+(.+)$/))) return _qbParseTrade(m[1], text.slice(text.length - m[1].length));
   if ((m = low.match(/^(?:b|buy|bought)\s+(.+)$/))) return _qbParseBuy(text.slice(text.length - m[1].length));
   if ((m = low.match(/^(?:lots?|bundles?)\s+(.+)$/))) return _qbParseLot(m[1]);
+  if (/^snap(?:\s*(?:&|and)?\s*log)?$/.test(low)) return { kind: 'snap', action: 'open', summary: 'Open Snap & Log — Enter' };
   return _qbParseSale(low);
 }
 
@@ -135,7 +137,7 @@ function _qbParseTrade(lowRest, rest) {
     cashDir = cm[2] === '+' ? 'in' : 'out'; cash = cm[3];
     rest = (rest.slice(0, cm.index) + ' ' + rest.slice(cm.index + cm[0].length)).replace(/\s+/g, ' ').trim();
   }
-  const parts = rest.split(/\s+(?:for|->|→|=>)\s+/i);
+  const parts = rest.split(/\s+(?:for|->|→|=>|>)\s+/i);
   const outPart = _qbNormCodes(parts[0].toLowerCase());
   const inPart = parts.slice(1).join(' for ').trim();
   const outs = [];
@@ -206,6 +208,7 @@ function qbHTML() {
       <div><b>lot 120</b> one total for a pile of cards (add <b>3 cards</b>); details later</div>
       <div><b>T S12 for wemby psa 10 +20</b> trade, you got $20 (<b>-20</b> = you paid)</div>
       <div><b>B 50 charizard psa 9</b> bought a card for $50</div>
+      <div><b>snap</b> photos of a sale, buy or trade (Snap &amp; Log); details later</div>
     </div>
   </div>`;
 }
@@ -258,6 +261,11 @@ async function qbSubmit() {
     else if (r.kind === 'lot') {
       _qbText = '';
       await ssQuickLot(r.amount, r.payment, r.count, r.note);
+    } else if (r.kind === 'snap') {
+      _qbText = '';
+      _smLogEvent('quick_bar', { kind: 'snap', action: 'open' });
+      ssStart('quick_bar');
+      return;
     } else if (r.action === 'open') {
       _qbText = '';
       _tlDraft = r.draft;
