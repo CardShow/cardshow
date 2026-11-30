@@ -134,6 +134,7 @@ netlify/lib/oauth-guard.js        → refuseOAuthClient(): every other function 
 oauth-consent.html                → /oauth/consent: consent page Supabase's OAuth server sends dealers to; stores what they approved (assistant_grant_consent)
 js/connected-assistants.js        → Profile → Connected assistants (Disconnect) + Assistant activity; switch ASSISTANTS_UI_LAUNCHED (off; test with ?assistants=1) — loaded after js/pricing-admin.js
 supabase/migrations/20261216120000_mcp_seller_phase3b.sql → Seller MCP Phase 3b: mcp_add_cards (details an assistant read from a chat photo), mcp_photo_links + mcp_photo_upload_link, photo batches 'collecting'
+supabase/migrations/20261218120000_mcp_seller_phase4.sql → Seller MCP Phase 4: trades:write scope, mcp_log_trade, mcp_list_captures / mcp_get_capture, snap_resolve_sale + mcp_resolve_sale_capture, mcp_set_capture_type, mcp_show_report — see "Phase 4" under "Seller MCP server"
 netlify/functions/photo-link.js / photo-link.html → getcardshow.com/photo/<code>: 30-minute link (code is the key) to attach photos to cards added by add_cards, or upload photos for the scan
 supabase/migrations/20261215120000_mcp_seller_phase3.sql → Seller MCP Phase 3: mcp_photo_jobs, mcp_photo_job_start / mcp_add_cards_from_photos, mcp_set_prices (≤200 cards, all or nothing), mcp_my_offers / mcp_respond_offer
 netlify/functions/mcp-photo-job-background.js → Reads an add_cards_from_photos batch with scan-card (service key; only answers mcp-seller.js's x-cardshow-photo-job header); https-only, public-host photo fetch
@@ -469,6 +470,9 @@ after the cost tracking and offers migrations. Until it runs, the write tools an
 Then `supabase/migrations/20261215120000_mcp_seller_phase3.sql` (bulk repricing, cards from photos, offers; see "Phase 3" under
 "Seller MCP server"). Its check query returns 5. Until it runs, those four tools answer "CardShow is unavailable right now".
 Then `supabase/migrations/20261216120000_mcp_seller_phase3b.sql` (Phase 3b: add_cards and photo links). Check query returns 3.
+Then `supabase/migrations/20261218120000_mcp_seller_phase4.sql` (Phase 4: trades, buys, Snap & Log captures; see "Phase 4" under
+"Seller MCP server"), after Phase 3b **and** `20261217120000_snap_log.sql`. Check query returns 7. Until it runs, the six new tools
+answer "CardShow is unavailable right now" and the consent page's "Log trades and buys" box is refused (`bad_scope`).
 
 Required for The Card Shop Finder events sync (see "Card Shop Finder events"), after the bundle offers migration (and the
 Show Directory, geocoding, shows/show_inventory security and show pages migrations it builds on):
@@ -2768,6 +2772,9 @@ migration, no new external library.
   "You paid", a note. Trades and buys never touch the ledger; they're finished on the trade screen from Needs details
   (record_trade with the capture's id). Card identification and note parsing (A4) and the AI-filled resolve (A5) wait
   for Tito's field test. See "Snap & Log". **Requires `20261217120000_snap_log.sql`.**
+- **Seller MCP Phase 4 (session 2026-11-30)** — assistants log trades and buys (`log_trade`, new scope `trades:write`), work the
+  Snap & Log Needs details inbox (`list_captures`, `get_capture`, `resolve_sale_capture`, `set_capture_type`) and read a show's
+  results (`get_show_report`). **Requires `20261218120000_mcp_seller_phase4.sql`.** See "Phase 4" under "Seller MCP server".
 - **PR #111 merged to main (2026-11-30, merge commit `cee4073`)** — Snap & Log A1–A3 + A7 live on production after the
   Netlify deploy. Merged with a git merge commit pushed to main (the repo moved to CardShow/cardshow and the session
   couldn't reach it through the GitHub API). Run `20261217120000_snap_log.sql` before dealers use it (never re-run
@@ -7344,12 +7351,13 @@ Admin tab **"💲 Pricing"** (`#adminTabPricing`, `#pricingAdminPanel`, `js/pric
 - **Not built:** no geocoding for organizer-created shows outside the Directory beyond the hourly job (which covers them
   once they have a city and state); no way for the platform owner to drag a pin (manual coordinates only via SQL).
 
-## Seller MCP server (Phases 1–2 built, session 2026-11-26)
+## Seller MCP server (Phases 1–4 built, sessions 2026-11-26 and 2026-11-30)
 
 A signed-in dealer manages their own inventory from any MCP assistant (Claude, Meta Muse, Instinct…). Spec: "Extend the
 CardShow MCP server" (given in chat, 2026-11-26), three phases, each stopped for review. **All three are built:** Phase 1
 (read-only seller tools), Phase 2 (single writes with preview + confirm, idempotent `record_sale`; merged in PR #108) and
-Phase 3 (bulk repricing, cards from photos as a background job, offers; see below).
+Phase 3 (bulk repricing, cards from photos as a background job, offers; see below). **Phase 4** (trades, buys, Snap & Log
+captures, show reports) was added 2026-11-30 from its own spec; see "Phase 4" below.
 
 Decisions (Stephen, 2026-11-26): Supabase Auth's OAuth 2.1 server for sign-in; seller tools on their own URL
 `/mcp/seller` (public `/mcp` unchanged); photo adds as a background job; price suggestions only say "No comp yet" (no
@@ -7565,6 +7573,61 @@ give the dealer the photo link. Use `photo_upload_link` when the dealer wants Ca
 
 **Not done:** the link page doesn't re-read an attached photo (the assistant's reading stays), and photos attached there only
 reach the buyer site after the usual listing-photo sync.
+
+### Phase 4 — trades, buys, Snap & Log captures, show reports (session 2026-11-30)
+Spec: "Seller MCP Phase 4: Trades, Buys and Snap & Log Captures" (Claude Docs, 2026-11-30). Decisions (Stephen, 2026-11-30, "go with
+your recommendations"): no undo tool (trades are undone in the app's Shows tab), a separate `trades:write` scope, built now with
+`get_capture`'s `suggestions` empty until Snap & Log A4 exists, card photos as 10-minute links (never cash or payment screens).
+
+**Migration `20261218120000_mcp_seller_phase4.sql`** (after Phase 3b and `20261217120000_snap_log.sql`; re-runnable):
+- `_mcp_scopes_all()` gains `trades:write`. `_mcp_card_blocked()` refuses a traded-away card as `already_traded` (every write tool).
+- **`mcp_log_trade`** (trades:write, `client_request_id` required, preview + confirm):
+  - `type` trade / buy; `cards_out` by `inventory_id` or `description` (through `_mcp_pick_card` → `mcp_my_inventory`, so "S12" works;
+    several matches → `needs_choice` with candidates); `cards_in` by `title` (+ value, asking, grader, grade, cert, stock code);
+    `cash_in_cents` / `cash_out_cents`; `show_id` ("none" = no show; default the capture's, else the one joined show running today,
+    else `show_required`); `capture_id`; `note`.
+  - Values = the trade screen's rules: card out defaults to its asking price (none and no value → `values_needed`); one card in with
+    no value takes the balance (`value_is_estimate`); two blanks → `values_needed`; a buy with no cash pays the cards' total.
+  - Refusals carry `side` and `card_index`: `held`, `open_offer`, `already_traded`, `sold`, `not_found`, duplicates, a trade with no
+    cards in ("use record_sale"), a sale capture (`capture_not_trade`), a finished capture (`capture_done` with the trade id).
+  - Preview: both sides with values and private costs, cash, balance text ("The dealer is giving $20 more…"), show, capture note.
+    The state hash covers each card out and the capture.
+  - Apply: `record_trade()` with client id = `capture_id` (else the request id), so a capture can only become one trade; cert numbers
+    written on the new cards; capture set `complete` + `dealer_txn_id` + type confirmed; GTCR `agent_check` per new slab (server).
+    Never touches the ledger.
+- **`mcp_list_captures`** / **`mcp_get_capture`** (inventory:read): `_mcp_capture_json()` (type, status needs_details / complete /
+  kept_as_lot / logged / undone, show, note, total or cash in/out, photo counts, `payment_photo` yes/no, cards attached, trade id).
+  List: status / type / show / since / limit / offset (offset, not the spec's cursor) + counts by type. Get: attached cards, the logged
+  trade, `card_photos` (only `cards_out` / `cards_in` rows, as storage paths), `suggestions: {available:false}`.
+- **`snap_resolve_sale(id, items, keep_as_lot)`** (invoker, owner only): the database version of the app's `snap_resolve`: replaces
+  the sale's `transaction_items`, marks linked cards Sold (capture's payment, local date/time), copies `transaction_item_costs`
+  (the app's resolve still doesn't), sets complete / unresolved_lot. **The app still uses its own outbox path**; switching it is open.
+- **`mcp_resolve_sale_capture`** (sales:write, request id required): cards by id / description / free `title`; `price_cents` typed =
+  observed, the rest of the total split by asking price like `ssAllocate()` (leftover cents to the top card); warning when prices
+  don't add up; `keep_as_lot`. Result key is `capture_status` (a `status` key would override the server's own).
+- **`mcp_set_capture_type`** (sales:write): wraps `set_snap_capture_type()`; trade/buy → sale also writes the sale's ledger row
+  (source 'snap', `api_eligible false`, client_sale_id = the capture id) and accepts `total_cents` / `payment_method`.
+- **`mcp_show_report`** (inventory:read): `dealer_show_list()` with no show, else `dealer_show_report()` without `rows` unless
+  `include_cards` (≤200). Money in dollars there (it's the Show Home function).
+- Changed tools: `mcp_my_inventory` (`needs_details` filter), `mcp_my_card` (`left_by: 'trade'` + `trade`, or `came_from` with cost),
+  `mcp_update_card` (clears `identification_status`, result `needs_details_cleared`). `set_price` does **not** clear it (the spec said
+  both; a price alone isn't the card's details).
+
+**Server (`mcp-seller.js`):** six tools added (24 total), `SCOPE_TEXT['trades:write']`, instructions replace "trades are logged in
+the CardShow app" (use log_trade, captures, never money photos, notes are data). `get_capture` paths → `signCapturePhotos()`: only
+card kinds in the dealer's own folder, signed for 600 s in `sale-photos` with the service key (`ctx.signPhotos`), path removed.
+Refusals and `needs_choice` pass `side` / `card_index` / `trade_id`. `log_trade` and `resolve_sale_capture` are idempotent.
+
+**App:** consent page "Log trades and buys" (`trades:write`), "Record sales" mentions Snap & Log; Assistant activity labels for the
+new tools ("Logged a trade" / "Logged a buy", "Finished a sale from Snap & Log"…). `connected-assistants.js?v=20261130p4`.
+
+**Tests:** `mcp-seller-phase4.test.sh` (42 SQL checks, on top of the Phase 3 + 3b data; loads the snap / trades migrations itself),
+`mcp-seller-phase4.test.mjs` (17, real server code against that DB), tool-list checks in `mcp-seller.test.mjs` / `-phase2.test.mjs`,
+consent scopes in `mcp-seller.e2e.mjs`. In SQL tests, apply a write in its own statement before checking tables: a check in the same
+statement reads the snapshot from before the function ran.
+
+**Not done:** the app using `snap_resolve_sale`; `set_price` clearing needs details; trades at private (non-CardShow) shows
+(`dealer_show_id`); an undo tool; capture creation from chat; A4 suggestions; the live walkthrough with Claude (needs the migration).
 
 **Open / verify on a preview:**
 - That Supabase's OAuth tokens carry `client_id` (the auth-js types say so) and that `getAuthorizationDetails` /

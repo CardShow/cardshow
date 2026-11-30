@@ -77,6 +77,8 @@ node catalog-image-search.test.mjs          # catalog-image-search.js with CardS
 node order-notices.test.mjs                 # Order emails and order-notify-now with Supabase and Loops stubbed (15 checks)
 node marketplace-orders.e2e.mjs "iPhone 13" # Dealer Orders panel, payment methods, confirm / not available / paid / shipped; also "Pixel 7"
 TITO_FIXTURE_DIR=/path/to/csvs ./trades.test.sh # Trades + Show Home: Tito's Nov 7 Show Report via dealer_show_report(), then show-home.test.sql (fresh db, runs the migrations itself)
+./mcp-seller-phase4.test.sh                 # Seller MCP Phase 4: log_trade, captures, resolve / change type, show report, access (builds on the Phase 3 + 3b data, 42 checks)
+KEEP_DB=1 ./mcp-seller-phase4.test.sh && node mcp-seller-phase4.test.mjs  # Phase 4 through the real server code (17 checks)
 ```
 
 ## Buyer site support

@@ -11,6 +11,7 @@ const CA_SCOPE_TEXT = {
   'inventory:write': 'Update cards and prices',
   'sales:write': 'Record sales',
   'offers:write': 'Answer offers',
+  'trades:write': 'Log trades and buys',
 };
 const CA_TOOL_TEXT = {
   whoami: 'Checked which account is connected',
@@ -31,6 +32,12 @@ const CA_TOOL_TEXT = {
   respond_to_offer: 'Answered an offer',
   add_cards: 'Added cards',
   photo_upload_link: 'Made a photo link',
+  list_captures: 'Looked at Needs details',
+  get_capture: 'Looked at a Snap & Log deal',
+  get_show_report: 'Looked at a show\'s results',
+  log_trade: 'Logged a trade',
+  resolve_sale_capture: 'Finished a sale from Snap & Log',
+  set_capture_type: 'Changed a deal\'s type',
 };
 // Phase 2 writes: the preview step is logged too ("Asked to change a price").
 const CA_PREVIEW_TEXT = {
@@ -38,6 +45,7 @@ const CA_PREVIEW_TEXT = {
   unpublish_from_show: 'Asked to take a card off a show', record_sale: 'Asked to record a sale',
   set_prices: 'Asked to change prices', add_cards_from_photos: 'Sent photos to add cards', respond_to_offer: 'Asked to answer an offer',
   add_cards: 'Asked to add cards', photo_upload_link: 'Made a photo link',
+  log_trade: 'Asked to log a trade', resolve_sale_capture: 'Asked to finish a Snap & Log sale', set_capture_type: 'Asked to change a deal\'s type',
 };
 
 function caEnabled() {
@@ -138,7 +146,7 @@ async function caLoadActivity() {
     if (!data?.length) { box.innerHTML = '<div class="ca-empty">Nothing yet.</div>'; return; }
     box.innerHTML = data.map(a => {
       const what = (a.status === 'previewed' && CA_PREVIEW_TEXT[a.tool])
-        || (a.status === 'read' && a.tool === 'add_cards_from_photos' && 'Checked on photos') || CA_TOOL_TEXT[a.tool] || a.tool || 'Action';
+        || (a.status === 'read' && a.tool === 'add_cards_from_photos' && 'Checked on photos') || (a.status === 'applied' && a.tool === 'log_trade' && a.result && a.result.type === 'buy' && 'Logged a buy') || CA_TOOL_TEXT[a.tool] || a.tool || 'Action';
       const st = a.status === 'failed' ? ' <span class="ca-fail">· didn\'t work</span>'
         : a.status === 'rejected' ? ' <span class="ca-fail">· refused</span>'
         : a.status === 'applied' && a.result?.replayed ? ' · already done'
