@@ -47,8 +47,8 @@ async function go(route) {
   await wait(350);
 }
 
-// ── Flag off: today's app, unchanged ──
-await page.goto(BASE + '/app.html'); await wait(400);
+// ── Classic view (?seller_nav=0; v2 is on by default since 2026-11-30) ──
+await page.goto(BASE + '/app.html?seller_nav=0'); await wait(400);
 await login();
 check('flag off: no v2 class', !(await page.evaluate(() => document.body.classList.contains('seller-v2'))));
 check('flag off: classic tab bar shown', await vis('#sellerTabBar'));
@@ -70,6 +70,13 @@ await page.evaluate(() => {
   S.show_sellers.push({ show_id: 'show_b', seller_id: 'u1', table_number: null, self_joined: true });
   localStorage.setItem('__srv', JSON.stringify(S));
 });
+
+// ── Default: v2 for everyone once the stored choice is gone ──
+await page.goto(BASE + '/app.html?seller_nav=default'); await wait(400);
+check('?seller_nav=default forgets the choice', await page.evaluate(() => localStorage.getItem('sellerNavTest') === null));
+if (!(await page.evaluate(() => document.body.classList.contains('seller-v2')))) await login();
+check('default (no choice stored): v2 is on', await page.evaluate(() => document.body.classList.contains('seller-v2')));
+await page.evaluate(() => signOut()); await wait(600);
 
 // ── Flag on ──
 await page.goto(BASE + '/app.html?seller_nav=1'); await wait(400);

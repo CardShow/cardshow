@@ -13,6 +13,7 @@ const check = (label, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ?
 
 async function setup(mockSrc) {
   const ctx = await browser.newContext({ ...devices[deviceName], serviceWorkers: 'block' });
+  await ctx.addInitScript(() => { if (!localStorage.getItem('sellerNavTest')) localStorage.setItem('sellerNavTest', '0'); });   // classic seller UI
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));

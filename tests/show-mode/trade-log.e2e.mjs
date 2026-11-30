@@ -9,6 +9,8 @@ const deviceName = process.argv[2] || 'iPhone 13';
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
 const ctx = await browser.newContext({ ...devices[deviceName], serviceWorkers: 'block' });
 await ctx.addInitScript(() => {
+  // Classic seller UI (v2 is on by default since 2026-11-30; the classic view stays for 2 weeks).
+  if (!localStorage.getItem('sellerNavTest')) localStorage.setItem('sellerNavTest', '0');
   Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get() { return localStorage.getItem('__offline') !== '1'; } });
   window.confirm = () => true;
 });
