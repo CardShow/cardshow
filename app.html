@@ -6677,7 +6677,7 @@
           <button class="btn btn-ghost" id="assignCodesBtn" onclick="assignStockCodesBulk()" style="display:none;font-size:0.8rem" title="Give a stock code (S-1, R-1, B-1, L-1) to every unsold card that doesn't have one">🏷 Assign codes</button>
           <button class="btn btn-ghost" id="mkBtn" onclick="openMarketplacePanel()" style="display:none;font-size:0.8rem" title="Choose which cards buyers can find on the CardShow marketplace">🛒 Marketplace</button>
           <button class="btn btn-ghost" id="ordBtn" onclick="openOrdersPanel()" style="display:none;font-size:0.8rem" title="Buy Now orders from the CardShow marketplace: confirm, mark paid, add tracking">🛍 Orders<span id="ordBtnCount" class="dir-tab-badge" style="display:none"></span></button>
-          <button class="btn btn-ghost" id="sportValidateBtn" onclick="runSportValidation(getSportValidationCards())" style="display:none;font-size:0.8rem" title="Look up sport via PriceCharting for selected cards with no sport badge (or all such cards if none selected)">🏷️ Validate Sport</button>
+          <button class="btn btn-ghost" id="sportValidateBtn" onclick="runSportValidation(getSportValidationCards())" style="display:none;font-size:0.8rem" title="Look up sport in the CardSight card catalog for selected cards with no sport badge (or all such cards if none selected)">🏷️ Validate Sport</button>
           <div style="position:relative;display:none" id="exportInventoryWrap">
             <button class="btn btn-ghost" id="exportInventoryBtn" style="font-size:0.8rem" onclick="toggleExportInventoryMenu(event)" title="Export your inventory for Shopify, TCGplayer, Ludex, Flipwise, and other platforms">⬇ Export Inventory</button>
             <div id="exportInventoryMenu" class="tc-dropdown" style="display:none;width:200px">
@@ -11481,6 +11481,12 @@ async function runSportValidation(cards) {
           card.Sport = data.sport;
           await updateCardInDB(card);
           validated++;
+        } else if (data.error === 'cardsight_unavailable') {
+          // Key missing, rejected or rate limited: every further card would fail the same way.
+          _hideSportValidationProgress();
+          renderSellerTable(getSellerInventory());
+          showToast(`The card catalog isn't available right now — ${validated} of ${processed} validated. Try again later.`, 'var(--muted)');
+          return;
         }
       }
     } catch (err) {
@@ -23330,14 +23336,14 @@ function getCompCheckCards() {
   return getSellerInventory().filter(c => c.Status !== 'Sold');
 }
 
-// Returns cards to run the PriceCharting-based sport validation pass on:
+// Returns cards to run the CardSight-based sport validation pass on:
 // checked cards when any are selected, else all non-sold cards in the
 // seller's inventory (same checkbox-scoping convention as
 // getCompCheckCards()/getExportInventoryCards()) — further filtered to
 // cards where detectSport() currently returns '—' (fully unresolved). This
 // pass never re-checks a card that already has a confident player-name or
 // set/brand-fallback match, per the scoping in CLAUDE.md — staying within
-// PriceCharting's rate limit and never re-litigating an already-correct
+// CardSight's monthly quota and never re-litigating an already-correct
 // badge.
 function getSportValidationCards() {
   const checked = document.querySelectorAll('.card-check:checked');
@@ -23614,7 +23620,7 @@ function cardToDbRow(card) {
     product_type: card.product_type  || null,
     fingerprint:  card.Fingerprint   || null,
     detected_confidence: card.DetectedConfidence || null,
-    // Sport 🏀⚾ — only ever written by the PriceCharting-based "Validate
+    // Sport 🏀⚾ — only ever written by the sport validation (CardSight) "Validate
     // Sport" pass (see runSportValidation()), never guessed by cardToDbRow
     // itself. A blank/manually-imported card.Sport is written as null, not
     // an empty string, so a not-yet-validated card is indistinguishable

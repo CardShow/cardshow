@@ -267,7 +267,7 @@ Until this runs, `updateCardInDB()` strips `sold_date` from the payload and retr
 same `PGRST204` error — sales still record, the Transaction Log's Date column just shows "—"
 for every row (no `card.SoldDate` ever made it to the DB, so nothing to read back on reload).
 
-Required for the PriceCharting-based sport validation pass (see "Sport Classification" below —
+Required for the sport validation pass (see "Sport Classification" below —
 until this runs, the "🏷️ Validate Sport" button still works in-session via the existing
 `_isMissingScanColumnError()` retry-without-the-column fallback, it just can't persist a
 resolved sport across reload or surface it on `show.html`/`seller-browse.html`):
@@ -747,7 +747,19 @@ fell all the way through to `'—'`.
    no Donruss keyword, but that's out of scope here since it wasn't implicated in this bug
    report; revisit separately if a comp-pricing sport misroute is ever reported.
 
-### PriceCharting-based sport validation pass (shipped, session 2026-09-14)
+### Sport validation pass (shipped 2026-09-14; switched to CardSight 2026-12-01)
+**Since 2026-12-01 it uses CardSight, not PriceCharting** (the PriceCharting token was removed).
+`sport-validation.js` calls `GET https://api.cardsight.ai/v1/catalog/search?q=<player> <set>&type=card&year=<year>`
+(then `q=<player>` alone if that finds nothing; max 2 calls, `CARDSIGHT_API_KEY` and its monthly quota). Each card
+result carries `segmentName` ("Baseball", "Football (Soccer)", "Pokemon", …). Candidates must be the same player
+(same name rule as `catalog-image-search.js`), not a close-spelling (`matchKind 'fuzzy'`) result; when some also
+have the card number or every set word, only those count. Answer only when all of them share one segment that maps
+to Baseball / Football / Basketball / Hockey / Soccer / Pokemon (source `cardsight`); same name in two sports with
+nothing to tell them apart, or another segment (Magic, wrestling…) → no answer. 401/403/429 or no key →
+`{success:false, error:'cardsight_unavailable'}`, and `runSportValidation()` stops the run with a toast instead of
+trying every card. Test: `tests/show-mode/sport-validation.test.mjs` (CardSight stubbed). The original PriceCharting
+design is kept below for history.
+
 Built the pass scoped above. Ships as a seller-initiated backfill button (the lower-risk,
 bounded-cost option flagged as "more likely first cut" in the original scoping) — not an
 automatic on-insert check.
@@ -977,7 +989,7 @@ Called from `fillFormFromVision` (vision) and several other card-creation paths 
 | `GTCR_PARTNER_ID` | Attribution string sent on every GTCR call (default `cardshow` — confirm with GTCR) |
 | `GTCR_API_BASE` | Optional; default `https://thegtcr.com/functions` |
 | `GTCR_REGISTRATION_ENABLED` | Must be exactly `true` to allow consent grant + registration. `true` in production since 2026-10-28; anything else is the kill switch (removals keep running). The separate `GTCR_CONSENT_UI_LAUNCHED` flag is a constant in app.html, not a Netlify variable |
-| `PRICECHARTING_ENABLED` | Exactly `true` (plus `PRICECHARTING_TOKEN`) puts PriceCharting back as the last comp fallback in `comp-lookup.js`. Unset since 2026-12-01 (token removed); without the token, sport validation, the bulk-scan name check and the guided search's PriceCharting step also find nothing |
+| `PRICECHARTING_ENABLED` | Exactly `true` (plus `PRICECHARTING_TOKEN`) puts PriceCharting back as the last comp fallback in `comp-lookup.js`. Unset since 2026-12-01 (token removed); without the token the bulk-scan name check and the guided search's PriceCharting step find nothing (Validate Sport uses CardSight since 2026-12-01) |
 | `CARDSIGHT_API_KEY` | CardSight AI key — secondary sports card comp source. Free tier: 750 calls/month. cardsight.ai/for-developers |
 | `SOCIAL_PIPELINE_SECRET` | Required for Social Sale Ingestion: the stages send it to each other as `x-social-pipeline-secret` |
 | `SOCIAL_PSA_DAILY_LIMIT` | PSA cert lookups per UTC day for social ingestion (default 80; free tier is 100/day) |
