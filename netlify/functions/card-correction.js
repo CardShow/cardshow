@@ -4,11 +4,13 @@
 // "Cam Abrams" instead of "CJ Abrams") while still reading the card number
 // correctly. This function cross-checks year+set+cardNumber (fields OCR
 // handles more reliably than a stylized printed name) against CardSight's
-// catalog, falling back to PriceCharting, and returns a corrected player
-// name when a confident match is found.
+// catalog, falling back to the Trading Card API (set checklist by card number,
+// added 2026-12-01) and then PriceCharting (only while PRICECHARTING_TOKEN is set),
+// and returns a corrected player name when a confident match is found.
 //
 // POST { player, year, set, cardNumber, parallel, skipCardSight? }
-// Returns { success: true, tier: 'high'|'medium'|'none', correction: { player } | null, source }
+// Returns { success: true, tier: 'high'|'medium'|'none', correction: { player } | null,
+//           source: 'cardsight'|'tradingcardapi'|'pricecharting'|null }
 //
 // Deliberately narrow compared to comp-lookup.js's full lookupCardSight():
 // only the number-only search attempt is tried (CardSight's exact-number
@@ -284,6 +286,108 @@ async function lookupPriceChartingCorrection(card) {
   return { available: true, tier: 'medium', player: correctedPlayer, source: 'pricecharting' };
 }
 
+// ── Trading Card API fallback (added 2026-12-01) ──
+// Runs after CardSight finds nothing. Finds the set by year + set name, then the card with the seller's
+// card number in that set's checklist, and takes the player from that card. Same set rules as the
+// bulk-scan validator in app.html (_tcapiValidateOneCard): the year must match, the shortest matching
+// set name wins (the base product), and when the set has catalogued parallels the card's stated
+// parallel must be one of them (the Upper Deck vs Upper Deck Black Diamond case).
+// Endpoints (see "Trading Card API Integration" in CLAUDE.md): /v1/sets?name=like:<prefix> (prefix
+// match on the set name), /v1/sets?parent_id=<id> (parallels), /v1/sets/<id>/checklist?format=compact&include=checklist
+// (cards in `included`, v1 only). Values are interpolated raw and encoded once by URLSearchParams.
+const TCAPI_ORIGIN = 'https://api.tradingcardapi.com';
+const TCAPI_MAX_CHECKLIST_PAGES = 4;
+
+class TcapiAuthError extends Error {}
+
+async function tcapiFetch(path, deadline) {
+  const left = deadline - Date.now();
+  if (left < 600) return null;                       // not enough time left for a useful call
+  let res;
+  try {
+    res = await fetch(TCAPI_ORIGIN + path, {
+      headers: { Authorization: `Bearer ${process.env.TRADING_CARD_API_KEY}`, Accept: 'application/vnd.api+json' },
+      signal: AbortSignal.timeout(Math.min(3000, left - 300)),
+    });
+  } catch (err) {
+    console.warn('[card-correction] Trading Card API request failed:', err.message);
+    return null;
+  }
+  if (res.status === 401 || res.status === 403) throw new TcapiAuthError(`tcapi_${res.status}`);
+  if (!res.ok) { console.warn('[card-correction] Trading Card API', res.status, path.split('?')[0]); return null; }
+  try { return await res.json(); } catch { return null; }
+}
+
+const tcWords = v => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+const tcAlnum = v => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+function tcNumberMatches(a, b) {
+  const x = tcAlnum(a), y = tcAlnum(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const tail = v => tcAlnum(String(v).split('-').pop());
+  return tail(a) === y || x === tail(b);
+}
+
+async function lookupTradingCardApiCorrection(card, deadline) {
+  if (!process.env.TRADING_CARD_API_KEY) return { available: false };
+  const year = (String(card.year).match(/\b(19|20)\d{2}\b/) || [])[0];
+  const setWords = tcWords(card.set).filter(w => !/^(19|20)\d{2}$/.test(w) && w !== 'panini');
+  if (!year || !setWords.length) return { available: true, tier: 'none' };
+
+  // Sets whose name starts with the year ("2022 Topps") or the season that ends in it ("2021-22 …").
+  const prev = String(Number(year) - 1);
+  const prefixes = [year, `${prev}-${year.slice(2)}`];
+  const pages = await Promise.all(prefixes.map(p =>
+    tcapiFetch(`/v1/sets?${new URLSearchParams({ name: `like:${p}`, per_page: '100' })}`, deadline)));
+  const sets = [];
+  const seen = new Set();
+  pages.forEach(d => (d?.data || []).forEach(s => { if (s?.id && !seen.has(s.id)) { seen.add(s.id); sets.push(s); } }));
+  const candidates = sets.filter(s => {
+    const have = new Set(tcWords(s.attributes?.name));
+    return setWords.every(w => have.has(w));
+  });
+  if (!candidates.length) return { available: true, tier: 'none' };
+  const set = candidates.reduce((best, s) =>
+    (s.attributes?.name || '').length < (best.attributes?.name || '').length ? s : best);
+
+  const checklistPath = page => `/v1/sets/${encodeURIComponent(set.id)}/checklist?` +
+    new URLSearchParams({ format: 'compact', include: 'checklist', per_page: '100', page: String(page) });
+  const [first, parallelData] = await Promise.all([
+    tcapiFetch(checklistPath(1), deadline),
+    card.parallel ? tcapiFetch(`/v1/sets?${new URLSearchParams({ parent_id: set.id, per_page: '100' })}`, deadline) : null,
+  ]);
+  if (!first) return { available: true, tier: 'none' };
+
+  // A set with catalogued parallels must list the card's stated parallel, else it's probably a sibling product.
+  const parallels = parallelData?.data || [];
+  if (card.parallel && parallels.length) {
+    const want = card.parallel.toLowerCase();
+    const ok = parallels.some(p => {
+      const n = (p.attributes?.name || '').toLowerCase();
+      return n && (n.includes(want) || want.includes(n));
+    });
+    if (!ok) return { available: true, tier: 'none' };
+  }
+
+  let cards = first.included || [];
+  const totalPages = Math.min(first.meta?.pagination?.total_pages || 1, TCAPI_MAX_CHECKLIST_PAGES);
+  for (let p = 2; p <= totalPages; p++) {
+    if (cards.some(c => tcNumberMatches(c.attributes?.number, card.cardNumber))) break;
+    const more = await tcapiFetch(checklistPath(p), deadline);
+    if (!more) break;
+    cards = cards.concat(more.included || []);
+  }
+
+  const matches = cards.filter(c => tcNumberMatches(c.attributes?.number, card.cardNumber));
+  const names = [...new Set(matches.map(c => String(c.attributes?.name || '').trim()).filter(Boolean))];
+  // Exactly one name for that number; multi-player cards ("A / B") are left alone.
+  if (names.length !== 1 || names[0].includes('/')) return { available: true, tier: 'none' };
+  const player = names[0].replace(/\s*\((rc|rookie)\)\s*$/i, '').replace(/\s+(rc)$/i, '').trim();
+  if (player.length < 2 || /^\d/.test(player)) return { available: true, tier: 'none' };
+  return { available: true, tier: 'medium', player, source: 'tradingcardapi', set: set.attributes?.name || null };
+}
+
 // ── Handler ──
 
 exports.handler = async (event) => {
@@ -317,6 +421,9 @@ exports.handler = async (event) => {
     };
   }
 
+  // Whole lookup stays under Netlify's ~10s limit: CardSight (4s max), then the Trading Card API and
+  // PriceCharting only with time left.
+  const deadline = Date.now() + 9000;
   try {
     let result = { tier: 'none' };
     let rateLimited = false;
@@ -328,6 +435,16 @@ exports.handler = async (event) => {
     }
 
     if (result.tier === 'none') {
+      try {
+        const tc = await lookupTradingCardApiCorrection(card, deadline);
+        if (tc.available && tc.tier !== 'none') result = tc;
+      } catch (err) {
+        if (!(err instanceof TcapiAuthError)) throw err;
+        console.warn('[card-correction] Trading Card API key rejected:', err.message);
+      }
+    }
+
+    if (result.tier === 'none' && Date.now() < deadline - 1500) {
       const pc = await lookupPriceChartingCorrection(card);
       if (pc.available && pc.tier !== 'none') result = pc;
     }
@@ -356,3 +473,5 @@ exports.handler = async (event) => {
     };
   }
 };
+
+exports._test = { lookupTradingCardApiCorrection, tcNumberMatches };
