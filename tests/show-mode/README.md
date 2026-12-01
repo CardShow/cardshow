@@ -22,6 +22,7 @@ node auth-signout.e2e.mjs "iPhone 13"        # sign out → the sign-in button w
 node cost-tracking.e2e.mjs "iPhone 13"      # stock codes, private cost, profit on sales, offline replay
 node cost-tracking-legacy.e2e.mjs "iPhone 13" # same, before the cost migration has run
 node snap-sell.e2e.mjs "iPhone 13"          # Snap & Sell: offline capture, sync without duplicates, undo, Needs details, report + analytics totals
+node snap-log.e2e.mjs "iPhone 13"           # Snap & Log: four slots, type inference, sale/buy/trade offline, sync, trade screen link, quick bar
 node show-home.e2e.mjs "iPhone 13"          # Show Home: show list, report sections, donuts, quality strip, CSV, snapshots, baseline
 node show-log-import.e2e.mjs "iPhone 13"    # Show log import: parsing, review, payload, re-import, Needs details
 node trade-log.e2e.mjs "iPhone 13"          # Trade screen: balance, offline save, sync, undo, buy, Show Home edit/undo
@@ -52,6 +53,7 @@ psql -d cs_test -f delete-show.test.sql      # runs 20261031120000_delete_show.s
 psql -d cs_test -f show-directory-social.test.sql # runs 20261105120000_show_directory_social_sales.sql itself (twice)
 psql -d cs_cost -f cost-tracking.test.sql    # fresh db + supabase-stub.sql; runs 20261114120000_cost_tracking.sql itself (twice)
 psql -d cs_snap -f snap-sell.test.sql        # fresh db + supabase-stub.sql; seeds ledger rows, runs 20261115120000_snap_sell.sql itself (twice)
+./snap-log.test.sh                          # Snap & Log: photo kinds, capture types, set_snap_capture_type() (fresh db)
 ./show-log-import.test.sh                   # import_show_log(): synthetic log, hand-checked report, dedup, refusals (fresh db)
 ./inventory-rls.test.sh                     # Inventory security: own-row writes, trust fields, then 5 suites re-run with it (fresh db)
 ./show-inventory-rls.test.sh                # show_inventory security: who can publish/remove cards, then 3 suites re-run with it (fresh db)
@@ -76,6 +78,8 @@ node catalog-image-search.test.mjs          # catalog-image-search.js with CardS
 node order-notices.test.mjs                 # Order emails and order-notify-now with Supabase and Loops stubbed (15 checks)
 node marketplace-orders.e2e.mjs "iPhone 13" # Dealer Orders panel, payment methods, confirm / not available / paid / shipped; also "Pixel 7"
 TITO_FIXTURE_DIR=/path/to/csvs ./trades.test.sh # Trades + Show Home: Tito's Nov 7 Show Report via dealer_show_report(), then show-home.test.sql (fresh db, runs the migrations itself)
+./mcp-seller-phase4.test.sh                 # Seller MCP Phase 4: log_trade, captures, resolve / change type, show report, access (builds on the Phase 3 + 3b data, 42 checks)
+KEEP_DB=1 ./mcp-seller-phase4.test.sh && node mcp-seller-phase4.test.mjs  # Phase 4 through the real server code (17 checks)
 ```
 
 ## Buyer site support

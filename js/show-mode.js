@@ -147,7 +147,7 @@ const smStore = {
 // client_sale_id). Ops: capture_row, capture_update, sale, void, add_item,
 // attach_capture, plus the cost/stock-code writes from js/cost-tracking.js
 // (cost_upsert, sale_cost, sale_cost_delete, stock_codes, stock_code_set) and
-// Snap & Sell's from js/snap-sell.js (snap_sale, snap_void, snap_resolve).
+// Snap & Log's from js/snap-sell.js (snap_sale, snap_void, snap_resolve, snap_link).
 // Photo uploads run separately (_smUploadCaptures) since they're large.
 // ════════════════════════════════════════════════════════════════════════════
 let _smDraining = false;
@@ -232,6 +232,7 @@ async function _smRunOp(op) {
       case 'snap_sale':
       case 'snap_void':
       case 'snap_resolve':   return typeof ssRunOp === 'function' ? await ssRunOp(op) : 'retry';
+      case 'snap_link':      return typeof ssRunOp === 'function' ? await ssRunOp(op) : 'retry';
       case 'inv_snapshot':   return typeof shRunOp === 'function' ? await shRunOp(op) : 'retry';
       case 'trade_save':
       case 'trade_delete':   return typeof tlRunOp === 'function' ? await tlRunOp(op) : 'retry';
@@ -1581,7 +1582,7 @@ function smRenderHome() {
     </button>
     <div class="sm-secondary">
       ${typeof scHomeBannerHTML === 'function' ? scHomeBannerHTML() : ''}
-      ${typeof ssStart === 'function' ? `<button class="sm-sec-btn sm-sec-btn--snap" onclick="ssStart('home')">${_smIcon('image')}<span><strong>Snap &amp; Sell</strong><span class="sm-sec-sub">Photo + total now, card details later</span></span>${_smIcon('chev', 'sm-chev')}</button>` : ''}
+      ${typeof ssStart === 'function' ? `<button class="sm-sec-btn sm-sec-btn--snap" onclick="ssStart('home')">${_smIcon('image')}<span><strong>Snap &amp; Log</strong><span class="sm-sec-sub">Sale, buy or trade, details later</span></span>${_smIcon('chev', 'sm-chev')}</button>` : ''}
       ${needsCount ? `<button class="sm-sec-btn" onclick="smGo('/needs')">${_smIcon('pen')}Needs details<span class="sm-badge sm-badge--warn" style="margin-left:8px">${needsCount}</span>${_smIcon('chev', 'sm-chev')}</button>` : ''}
       <button class="sm-sec-btn" onclick="smOpenAddSheet()" aria-haspopup="dialog">${_smIcon('plus')}Add cards${_smIcon('chev', 'sm-chev')}</button>
       ${typeof tlStart === 'function' ? `<button class="sm-sec-btn" onclick="tlStart('trade')">${_smIcon('refresh')}<span><strong>Log a trade or buy</strong><span class="sm-sec-sub">Cards out, cards in, any cash</span></span>${_smIcon('chev', 'sm-chev')}</button>` : ''}

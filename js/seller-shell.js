@@ -379,7 +379,7 @@ function _ss2Wrap() {
   after('shRenderListView', () => { if (_ss2Route === 'sales' && _ss2Sub === 'show') { _ss2Routing = true; try { history.replaceState(null, '', location.pathname + location.search + '#/s/sales/shows'); _ss2Sub = 'shows'; } finally { _ss2Routing = false; } } });
   // Show Mode closing clears its hash; put the seller back where they were.
   after('closeShowMode', () => { if (!location.hash || location.hash === '#') _ss2Replace(_ss2Route + (_ss2Sub ? '/' + _ss2Sub : '')); });
-  // Phase 7: in v2, the Sell screen offers Snap & Sell only while a joined show runs today.
+  // Phase 7: in v2, the Sell screen offers Snap & Log only while a joined show runs today.
   after('qaShow', screen => {
     if (screen !== 'sell') return;
     const b = document.querySelector('#qaScreenSell .qa-choice[onclick*="snap"]');
@@ -1211,7 +1211,7 @@ function _ss2RenderNeeds(c, mk) {
     if (c.toShip) row(c.toShip, plural(c.toShip, 'order') + ' to ship', 'Add tracking', 'openOrdersPanel()');
   }
   const snap = typeof ssNeedsDetails === 'function' ? ssNeedsDetails().length : 0;
-  if (snap) row(snap, plural(snap, 'Snap &amp; Sell sale') + ' need card details', 'Add what you sold', 'ss2OpenSnapNeeds()');
+  if (snap) row(snap, plural(snap, 'Snap &amp; Log capture') + ' need card details', 'Add the cards', 'ss2OpenSnapNeeds()');
   const counts = {};
   let blocked = 0;
   getSellerInventory().forEach(card => {
@@ -2042,7 +2042,7 @@ function ss2RenderSales(fromLoad) {
     kpi('Gross sales', _ss2Money(gross), `${sold.length + snap.length} sale${sold.length + snap.length === 1 ? '' : 's'}`)
     + kpi('Net profit', plRows.length ? signed(net) : '—', plRows.length ? `${plRows.length} show${plRows.length === 1 ? '' : 's'} · on cards with a cost` : 'No show results in this period', cls(net))
     + kpi('Margin on cost', loaded && cost > 0 ? (Math.round(net / cost * 1000) / 10).toFixed(1) + '%' : '—', loaded ? 'profit ÷ what the cards cost you' : 'loading…', cls(net))
-    + kpi('Cards sold', String(sold.length), snap.length ? `+ ${snap.length} Snap &amp; Sell sale${snap.length === 1 ? '' : 's'}` : 'sold for cash')
+    + kpi('Cards sold', String(sold.length), snap.length ? `+ ${snap.length} Snap &amp; Log sale${snap.length === 1 ? '' : 's'}` : 'sold for cash')
     + kpi('Trade value gained', loaded && plRows.length ? signed(sum('trade_value_gained')) : '—', 'traded for, minus what you paid', cls(sum('trade_value_gained')));
 
   const q = document.getElementById('ss2SalesQuality');
@@ -2071,13 +2071,13 @@ function ss2RenderSales(fromLoad) {
   }
 
   // Where sales came from: only what the app can tell apart today (Phase 0): cash sales of cards in a show,
-  // other cash sales, and Snap & Sell lots. Marketplace and manual off-show sales count as "Not at a show".
+  // other cash sales, and Snap & Log sales. Marketplace and manual off-show sales count as "Not at a show".
   const ch = document.getElementById('ss2Channels');
   if (ch) {
     const at = sold.filter(r => r._shows instanceof Set && r._shows.size).reduce((n, r) => n + (Number(r.SoldPrice) || 0), 0);
     const off = sold.reduce((n, r) => n + (Number(r.SoldPrice) || 0), 0) - at;
     const sn = snap.reduce((n, r) => n + (Number(r.SoldPrice) || 0), 0);
-    const parts = [['At a show', at, 'var(--accent)'], ['Snap & Sell', sn, 'var(--success, #22c55e)'], ['Not at a show', off, 'var(--muted-text)']].filter(x => x[1] > 0);
+    const parts = [['At a show', at, 'var(--accent)'], ['Snap & Log', sn, 'var(--success, #22c55e)'], ['Not at a show', off, 'var(--muted-text)']].filter(x => x[1] > 0);
     const tot = parts.reduce((n, x) => n + x[1], 0);
     ch.innerHTML = '<div class="ss2-card-title">Where sales came from</div>' + (tot ? `
       <div class="ss2-stack" role="img" aria-label="${_ss2Esc(parts.map(x => `${x[0]} ${Math.round(x[1] / tot * 100)}%`).join(', '))}">

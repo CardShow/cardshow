@@ -34,7 +34,7 @@ await page.evaluate(() => submitAuth());
 await wait(2500);
 await page.reload(); await wait(2200);   // an online restore caches the handle for an offline one
 check('Show Mode opened for today\'s show', await page.isVisible('#showModeRoot'));
-check('home has a Snap & Sell button', (await page.textContent('#smView')).includes('Snap & Sell'));
+check('home has a Snap & Log button', (await page.textContent('#smView')).includes('Snap & Log'));
 
 // ── Allocation math ──
 const alloc = await page.evaluate(() => [
@@ -51,10 +51,11 @@ check('split by asking price always sums exactly', sum(alloc[2]) === 10, JSON.st
 await setOffline(true);
 const t0 = Date.now();
 await page.click('.sm-sec-btn--snap');
-await page.setInputFiles('.ss-tile input >> nth=0', { name: 'items.jpg', mimeType: 'image/jpeg', buffer: photo });
-await page.waitForSelector('.ss-tile--done');
-await page.setInputFiles('.ss-tile input >> nth=1', { name: 'pay.jpg', mimeType: 'image/jpeg', buffer: photo });
-await page.waitForFunction(() => document.querySelectorAll('.ss-tile--done').length === 2);
+await page.setInputFiles('[data-ssslot="cards_out"] input', { name: 'items.jpg', mimeType: 'image/jpeg', buffer: photo });
+await page.waitForSelector('[data-ssslot="cards_out"].ss-slot--done img');
+await page.click('[data-ssslot="cash_in"] .ss-shot--add');
+await page.setInputFiles('[data-ssslot="cash_in"] .ss-money-menu input >> nth=1', { name: 'pay.jpg', mimeType: 'image/jpeg', buffer: photo });
+await page.waitForSelector('[data-ssslot="cash_in"].ss-slot--done img');
 await page.fill('#ssAmount', '120');
 await page.click('[data-sspay="Card"]');
 for (let i = 0; i < 3; i++) await page.click('[aria-label="One more card"]');
@@ -73,9 +74,10 @@ check('sale saved on the phone (IndexedDB) with both photos', await page.evaluat
   const all = await smStore.all('snapSales'); return all.length === 1 && all[0].photos.length === 2 && all[0].photos.every(p => p.blob instanceof Blob);
 }));
 
-// Nine more offline (no photos).
+// Nine more offline (no photos: a note and the Sale chip).
 for (let i = 1; i <= 9; i++) {
   await page.evaluate(() => ssStart('test')); await wait(50);
+  await page.fill('#ssNote', 'sale ' + i); await page.click('[data-sstype="sale"]');
   await page.fill('#ssAmount', String(i * 10));
   await page.click('#ssSaveBtn'); await wait(80);
 }
@@ -100,7 +102,7 @@ check('lot row linked to its ledger row', lot && snapTx.some(t => t.id === lot.t
 const photos = (S.transaction_photos || []).filter(p => p.sale_key === lot.client_sale_id);
 check('both photos uploaded to the seller\'s own folder', photos.length === 2 && photos.every(p => p.storage_path.startsWith('u1/' + lot.client_sale_id + '/')) && S.storage.length === 2);
 check('payment photo removed from the phone after upload, items photo kept', await page.evaluate(async id => {
-  const r = await smStore.get('snapSales', id); return !r.photos.find(p => p.kind === 'payment').blob && !!r.photos.find(p => p.kind === 'items').blob;
+  const r = await smStore.get('snapSales', id); return !r.photos.find(p => p.kind === 'payment_screen').blob && !!r.photos.find(p => p.kind === 'cards_out').blob;
 }, lot.client_sale_id));
 check('sync pill gone', !(await page.textContent('#smView')).includes('syncing'));
 
@@ -112,6 +114,7 @@ check('retried op adds no rows', S.snap_sales.length === 10 && S.show_floor_tran
 
 // ── Undo ──
 await page.evaluate(() => ssStart('test')); await wait(50);
+await page.fill('#ssNote', 'undo me'); await page.click('[data-sstype="sale"]');
 await page.fill('#ssAmount', '33'); await page.click('#ssSaveBtn');
 await wait(1200);
 await page.click('#ssToast .sm-toast-btn'); await wait(1200);
@@ -121,6 +124,7 @@ check('undo after sync: sale voided, ledger nets to 0', undone && undone.voided_
   S.show_floor_transactions.filter(t => t.client_sale_id === undone.client_sale_id || t.voids_transaction_id === undone.transaction_id).reduce((s, t) => s + t.sold_price, 0) === 0);
 await setOffline(true);
 await page.evaluate(() => ssStart('test')); await wait(50);
+await page.fill('#ssNote', 'undo me too'); await page.click('[data-sstype="sale"]');
 await page.fill('#ssAmount', '44'); await page.click('#ssSaveBtn'); await wait(200);
 await page.click('#ssToast .sm-toast-btn'); await wait(200);
 await setOffline(false); await wait(1200);

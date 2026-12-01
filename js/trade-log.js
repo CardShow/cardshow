@@ -42,7 +42,8 @@ function tlStart(type) {
 }
 
 function _tlNewDraft(type) {
-  return { type, outs: [], ins: [], cashDir: type === 'buy' ? 'out' : 'none', cash: '', query: '', note: '', openedAt: Date.now() };
+  // cashDir: none | in | out | both (both: cash = you got, cash2 = you paid, e.g. change given back)
+  return { type, outs: [], ins: [], cashDir: type === 'buy' ? 'out' : 'none', cash: '', cash2: '', query: '', note: '', openedAt: Date.now() };
 }
 
 // ── Math ────────────────────────────────────────────────────────────────────
@@ -52,8 +53,9 @@ function _tlNewDraft(type) {
 function tlTotals(d) {
   const outV = d.outs.reduce((s, o) => s + (_tlNum(o.value) || 0), 0);
   const cash = _tlNum(d.cash) || 0;
-  const cashIn = d.cashDir === 'in' ? cash : 0;
-  const cashOut = d.cashDir === 'out' ? cash : 0;
+  const both = d.type === 'trade' && d.cashDir === 'both';
+  const cashIn = d.cashDir === 'in' || both ? cash : 0;
+  const cashOut = both ? (_tlNum(d.cash2) || 0) : d.cashDir === 'out' ? cash : 0;
   const typed = d.ins.reduce((s, i) => s + (_tlNum(i.value) || 0), 0);
   const blanks = d.ins.filter(i => _tlNum(i.value) == null);
   let estimate = null;
@@ -121,6 +123,7 @@ function tlRender(type) {
       <div class="sm-title">${isTrade ? 'Log a trade' : 'Log a buy'}</div>
       <span style="width:44px"></span>
     </div>
+    ${d.fromCapture && typeof ssCaptureStripHTML === 'function' ? ssCaptureStripHTML(d.fromCapture, typeof _ssShowMoney !== 'undefined' && _ssShowMoney === d.fromCapture) : ''}
     <div class="sm-chip-grid sm-chip-grid--2" role="group" aria-label="Trade or buy">
       <button class="sm-chip sm-chip--big" aria-pressed="${isTrade}" onclick="tlSwitch('trade')">Trade</button>
       <button class="sm-chip sm-chip--big" aria-pressed="${!isTrade}" onclick="tlSwitch('buy')">Buy</button>
@@ -135,16 +138,22 @@ function tlRender(type) {
     ${inRows}
     <button class="sm-sec-btn" onclick="tlAddIn()">${_smIcon('plus')}${d.ins.length ? 'Another card coming in' : 'Add a card coming in'}</button>
     <div class="sm-section-label" style="margin-top:14px">Cash</div>
-    ${isTrade ? `<div class="sm-chip-grid sm-chip-grid--3" role="group" aria-label="Cash in this trade">
+    ${isTrade ? `<div class="sm-chip-grid" role="group" aria-label="Cash in this trade">
       <button class="sm-chip sm-chip--big" data-tlcash="none" aria-pressed="${d.cashDir === 'none'}" onclick="tlCashDir('none')">No cash</button>
       <button class="sm-chip sm-chip--big" data-tlcash="in" aria-pressed="${d.cashDir === 'in'}" onclick="tlCashDir('in')">I got cash</button>
       <button class="sm-chip sm-chip--big" data-tlcash="out" aria-pressed="${d.cashDir === 'out'}" onclick="tlCashDir('out')">I paid cash</button>
+      <button class="sm-chip sm-chip--big" data-tlcash="both" aria-pressed="${d.cashDir === 'both'}" onclick="tlCashDir('both')">Both</button>
     </div>` : ''}
     <label class="ss-amount" style="display:${isTrade && d.cashDir === 'none' ? 'none' : ''}" id="tlCashBox">
-      <span class="sm-section-label">${isTrade ? (d.cashDir === 'in' ? 'Cash you got' : 'Cash you paid') : 'Cash you paid'}</span>
+      <span class="sm-section-label">${isTrade ? (d.cashDir === 'out' ? 'Cash you paid' : 'Cash you got') : 'Cash you paid'}</span>
       <span class="ss-amount-box"><span aria-hidden="true">$</span>
         <input id="tlCash" inputmode="decimal" autocomplete="off" placeholder="${!isTrade && t.buyCash != null ? _tlEsc(String(t.buyCash)) : '0'}" value="${_tlEsc(d.cash)}" oninput="tlSetCash(this.value)" aria-label="Cash in dollars"></span>
     </label>
+    ${isTrade && d.cashDir === 'both' ? `<label class="ss-amount" id="tlCash2Box">
+      <span class="sm-section-label">Cash you paid</span>
+      <span class="ss-amount-box"><span aria-hidden="true">$</span>
+        <input id="tlCash2" inputmode="decimal" autocomplete="off" placeholder="0" value="${_tlEsc(d.cash2)}" oninput="tlSetCash2(this.value)" aria-label="Cash you paid, in dollars"></span>
+    </label>` : ''}
     <div id="tlBalance" role="status" aria-live="polite"></div>
     <label class="sm-field" style="margin-top:12px"><span>Note (optional)</span>
       <input id="tlNote" autocomplete="off" value="${_tlEsc(d.note)}" oninput="_tlDraft.note=this.value"></label>
@@ -201,7 +210,8 @@ function _tlProblem(d, t) {
   if (!d.ins.length) return d.type === 'trade' ? 'Add what came back (no card back? use Sell a card)' : 'Add the cards you bought';
   if (d.outs.some(o => !(_tlNum(o.value) > 0))) return 'Enter a value for each card going out';
   if (t.blanks > (t.estimate != null ? 1 : 0)) return 'Enter what each card coming in is worth';
-  if (d.type === 'trade' && d.cashDir !== 'none' && !(_tlNum(d.cash) > 0)) return 'Enter the cash amount';
+  if (d.type === 'trade' && d.cashDir === 'both' && !(t.cashIn > 0 || t.cashOut > 0)) return 'Enter the cash amounts';
+  if (d.type === 'trade' && (d.cashDir === 'in' || d.cashDir === 'out') && !(_tlNum(d.cash) > 0)) return 'Enter the cash amount';
   return null;
 }
 
@@ -240,9 +250,11 @@ function tlAddIn() {
 function tlRemoveIn(k) { _tlDraft.ins.splice(k, 1); _tlRedraw(); }
 function tlSetIn(k, f, v) { _tlDraft.ins[k][f] = v; _tlPaint(); }
 function tlSetCash(v) { _tlDraft.cash = v; _tlPaint(); }
+function tlSetCash2(v) { _tlDraft.cash2 = v; _tlPaint(); }
 function tlCashDir(dir) {
   _tlDraft.cashDir = dir;
-  if (dir === 'none') _tlDraft.cash = '';
+  if (dir === 'none') { _tlDraft.cash = ''; _tlDraft.cash2 = ''; }
+  if (dir !== 'both') _tlDraft.cash2 = '';
   tlRender('trade');
   if (dir !== 'none') setTimeout(() => document.getElementById('tlCash')?.focus(), 30);
 }
@@ -251,16 +263,25 @@ function tlEvenOut() {
   const need = Math.round((t.outV - t.inV) * 100) / 100;
   _tlDraft.cashDir = need > 0 ? 'in' : need < 0 ? 'out' : 'none';
   _tlDraft.cash = need ? String(Math.abs(need)) : '';
+  _tlDraft.cash2 = '';
   tlRender('trade');
 }
 function tlSwitch(type) {
   if (_tlDraft && _tlDraft.type === type) return;
-  const keepIns = _tlDraft ? _tlDraft.ins : [];
+  const old = _tlDraft;
   _tlDraft = _tlNewDraft(type);
-  _tlDraft.ins = keepIns;
+  if (old) {
+    _tlDraft.ins = old.ins;
+    _tlDraft.note = old.note;
+    _tlDraft.fromCapture = old.fromCapture;          // a Snap & Log capture keeps its link
+  }
   smGo(type === 'buy' ? '/buy' : '/trade', true);
 }
-function tlCancel() { _tlDraft = null; smGoHome(); }
+function tlCancel() {
+  const from = _tlDraft && _tlDraft.fromCapture;
+  _tlDraft = null;
+  if (from) smGo('/needs/' + encodeURIComponent(from)); else smGoHome();
+}
 
 // ── Save ────────────────────────────────────────────────────────────────────
 async function tlSave() {
@@ -270,7 +291,8 @@ async function tlSave() {
   const problem = _tlProblem(d, t);
   if (problem) { showToast(problem, 'var(--danger)'); return; }
   const now = new Date();
-  const clientId = _smUuid();
+  // A trade from a Snap & Log capture uses the capture's id, so record_trade() links to it.
+  const clientId = d.fromCapture || _smUuid();
   const showId = _smShowId;
   const ins = d.ins.map(n => {
     const g = typeof imParseInCard === 'function' ? imParseInCard(n.title) : { title: n.title, grader: null, grade: null, code: null };
@@ -288,7 +310,7 @@ async function tlSave() {
     out: d.outs.map(o => ({ inventory_id: o.dbId, value: _tlNum(o.value) })),
     in: ins,
   };
-  const op = { type: 'trade_save', clientId, showId, payload, onShow: d.outs.filter(o => {
+  const op = { type: 'trade_save', clientId, showId, payload, fromCapture: !!d.fromCapture, onShow: d.outs.filter(o => {
     const c = inventory.find(x => x._dbId === o.dbId); return c && c._shows instanceof Set && c._shows.has(showId);
   }).map(o => o.dbId) };
   if (typeof shEnsureShowStart === 'function') shEnsureShowStart(showId);   // before the trade changes inventory
@@ -297,10 +319,11 @@ async function tlSave() {
   const rec = { clientId, at: now.getTime(), type: d.type, showId, outs: payload.out.length, ins: ins.length,
     title: (d.type === 'trade' ? payload.out.map(o => _tlCardName(inventory.find(c => c._dbId === o.inventory_id))).join(', ') + ' → ' : '') + ins.map(i => i.title).join(', '),
     cashIn: t.cashIn, cashOut: t.cashOut, synced: false,
-    outIds: payload.out.map(o => o.inventory_id), inIds: ins.map(i => i.id), onShow: op.onShow };
+    outIds: payload.out.map(o => o.inventory_id), inIds: ins.map(i => i.id), onShow: op.onShow, fromCapture: !!d.fromCapture };
   _tlSaveRecent([rec].concat(tlRecent().filter(r => r.clientId !== clientId)));
+  if (d.fromCapture && typeof ssCaptureLogged === 'function') await ssCaptureLogged(clientId, d.type);
   _smLogEvent('trade_saved', { type: d.type, out: payload.out.length, in: ins.length, cash: (t.cashIn || t.cashOut) > 0,
-    balanced: Math.abs(t.delta) < 0.01, estimated: t.estimate != null, msFromOpen: Date.now() - d.openedAt, queuedOffline: !navigator.onLine });
+    balanced: Math.abs(t.delta) < 0.01, estimated: t.estimate != null, msFromOpen: Date.now() - d.openedAt, queuedOffline: !navigator.onLine, fromCapture: !!d.fromCapture });
   _tlDraft = null;
   if (navigator.vibrate) navigator.vibrate(30);
   smGoHome();
@@ -380,10 +403,15 @@ async function tlUndo(clientId) {
   if (pending && !_smDraining) {
     await smStore.del('outbox', pending.seq);     // never left the phone
     _tlRevert(pending);
+    if (rec.fromCapture) {
+      try { for (const o of await smStore.all('outbox')) if (o.type === 'snap_link' && o.clientSaleId === clientId) await smStore.del('outbox', o.seq); } catch (_) {}
+      if (typeof ssCaptureUnlinked === 'function') await ssCaptureUnlinked(clientId, false);
+    }
   } else {
     const op = pending || { type: 'trade_save', clientId, showId: rec.showId, onShow: rec.onShow || [], payload: _tlOpFromRecord(rec) };
     _tlRevert(op);
     await smEnqueue({ type: 'trade_delete', clientId, showId: rec.showId, txnId: rec.txnId || null, revert: op });
+    if (rec.fromCapture && typeof ssCaptureUnlinked === 'function') await ssCaptureUnlinked(clientId, true);   // back to Needs details
   }
   rec.undone = true;
   _tlSaveRecent(list);
@@ -415,17 +443,20 @@ async function _tlOpSave(op) {
     if (_smIsMissingFunction(res)) {
       _tlMissing = true;
       _tlRevert(op);
+      if (op.fromCapture && typeof ssCaptureUnlinked === 'function') ssCaptureUnlinked(op.clientId, false);
       showToast('Trade logging is still being set up — this trade wasn\'t saved', 'var(--danger)');
       return 'done';
     }
     console.warn('[trade] save failed', res.error.message);
     _tlRevert(op);
+    if (op.fromCapture && typeof ssCaptureUnlinked === 'function') ssCaptureUnlinked(op.clientId, false);
     showToast('Trade not saved — ' + res.error.message, 'var(--danger)');
     return 'done';
   }
   const r = res.data || {};
   if (r.error) {
     _tlRevert(op);
+    if (op.fromCapture && typeof ssCaptureUnlinked === 'function') ssCaptureUnlinked(op.clientId, false);
     const c = inventory.find(x => x._dbId === r.card);
     if (c && typeof _smRefetchCard === 'function') _smRefetchCard(c);   // the server knows how it was sold
     const name = r.title || (c && (c.StockCode || _tlCardName(c))) || 'a card';
@@ -457,6 +488,7 @@ async function _tlOpDelete(op) {
   if (res.error) return _smIsNetworkError(res) ? 'retry' : 'done';
   if (res.data && res.data.error === 'card_moved_on') {
     if (op.revert) tlApply(op.revert);        // put it back: the server kept the trade
+    if (typeof ssCaptureLogged === 'function' && typeof _ssSales !== 'undefined' && _ssSales.has(op.clientId)) ssCaptureLogged(op.clientId);
     showToast(`Couldn't undo: ${res.data.title || 'a card from it'} has been sold or traded since`, 'var(--danger)');
   }
   return 'done';
