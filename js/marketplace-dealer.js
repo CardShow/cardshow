@@ -488,25 +488,33 @@ function mkCompAge(iso) {
   const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
   return days <= 0 ? 'updated today' : days === 1 ? 'updated yesterday' : `updated ${days} days ago`;
 }
+// A card's online comp as the dealer may use it. Same rule as the buyer site (_comp_visible): an automatic comp
+// that isn't confirmed, or is far from the asking price (under 1/5 or over 5 times), is being checked.
+// → { state: 'none' | 'checking' | 'ok', comp (cents), price (cents), pct (price as % of comp, or null) }
+function mkCompInfo(card) {
+  const comp = card && card.CompValueCents;
+  const price = Math.round((parseFloat(card && card.Price) || 0) * 100);
+  if (!comp) return { state: 'none', comp: null, price, pct: null };
+  const ratio = price > 0 ? price / comp : null;
+  const st = card.PricingMatchStatus;
+  if (st && st !== 'manual' && (st !== 'matched' || ratio == null || ratio < 0.2 || ratio > 5))
+    return { state: 'checking', comp, price, pct: null };
+  return { state: 'ok', comp, price, pct: price > 0 ? Math.round(ratio * 100) : null };
+}
 function mkCemComp(card) {
   const el = document.getElementById('cem_mk_comp');
   if (!el) return;
-  const comp = card.CompValueCents;
-  if (!comp) {
+  const info = mkCompInfo(card);
+  if (info.state === 'none') {
     el.innerHTML = card.ListingStatus === 'active' || card.ListingStatus === 'reserved'
       ? '<span class="mk-comp-muted">Online comp: not available yet</span>' : '';
     return;
   }
-  const price = Math.round((parseFloat(card.Price) || 0) * 100);
-  // Same rule as the buyer site (_comp_visible): an automatic comp that isn't confirmed, or is far from the
-  // asking price (under 1/5 or over 5 times), is being checked and isn't offered as a price.
-  const ratio = price > 0 ? price / comp : null;
-  const st = card.PricingMatchStatus;
-  if (st && st !== 'manual' && (st !== 'matched' || ratio == null || ratio < 0.2 || ratio > 5)) {
+  if (info.state === 'checking') {
     el.innerHTML = '<span class="mk-comp-muted">Online comp: being checked by CardShow</span>';
     return;
   }
-  const pct = price > 0 ? Math.round((price / comp) * 100) : null;
+  const { comp, price, pct } = info;
   const rel = pct == null ? '' : pct < 100 ? ` · your price is ${100 - pct}% under` : pct > 100 ? ` · your price is ${pct - 100}% over` : ' · your price matches';
   el.innerHTML = `Online comp: <b>${_mkMoney(comp)}</b>${rel} <span class="mk-comp-muted">(${mkCompAge(card.CompRefreshedAt)})</span>`
     + (Math.abs(price - comp) >= 100 ? ` <button type="button" class="mk-comp-use" onclick="mkUseComp(${comp})">Use ${_mkMoney(comp)}</button>` : '');

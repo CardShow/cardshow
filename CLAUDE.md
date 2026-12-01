@@ -977,6 +977,7 @@ Called from `fillFormFromVision` (vision) and several other card-creation paths 
 | `GTCR_PARTNER_ID` | Attribution string sent on every GTCR call (default `cardshow` — confirm with GTCR) |
 | `GTCR_API_BASE` | Optional; default `https://thegtcr.com/functions` |
 | `GTCR_REGISTRATION_ENABLED` | Must be exactly `true` to allow consent grant + registration. `true` in production since 2026-10-28; anything else is the kill switch (removals keep running). The separate `GTCR_CONSENT_UI_LAUNCHED` flag is a constant in app.html, not a Netlify variable |
+| `PRICECHARTING_ENABLED` | Exactly `true` (plus `PRICECHARTING_TOKEN`) puts PriceCharting back as the last comp fallback in `comp-lookup.js`. Unset since 2026-12-01 (token removed); without the token, sport validation, the bulk-scan name check and the guided search's PriceCharting step also find nothing |
 | `CARDSIGHT_API_KEY` | CardSight AI key — secondary sports card comp source. Free tier: 750 calls/month. cardsight.ai/for-developers |
 | `SOCIAL_PIPELINE_SECRET` | Required for Social Sale Ingestion: the stages send it to each other as `x-social-pipeline-secret` |
 | `SOCIAL_PSA_DAILY_LIMIT` | PSA cert lookups per UTC day for social ingestion (default 80; free tier is 100/day) |
@@ -1218,7 +1219,9 @@ for the full reasoning; summary per source:
 - Sport routing:
   - Pokemon → pokemontcg.io (TCGPlayer market prices), fallback to TCG API
   - Other TCG (MTG, Yu-Gi-Oh, etc.) → TCG API
-  - Sports cards → **Card Hedge** (primary, if enabled) → **CardSight AI** → **PriceCharting** (fallback)
+  - Sports cards → **Card Hedge** (primary, if enabled) → **CardSight AI**. PriceCharting is **off for comps since 2026-12-01**
+    (token removed): it only runs as the last fallback with `PRICECHARTING_ENABLED=true` and `PRICECHARTING_TOKEN`, and a cached
+    `price_cache` row with `source 'pricecharting'` is ignored while it's off.
 - Feature flag: `const CARDHEDGE_ENABLED = process.env.CARDHEDGE_ENABLED !== 'false' && !!process.env.CARDHEDGE_API_KEY`
 
 ### Card Hedge — Primary Sports Card Comp Source
@@ -6715,6 +6718,12 @@ part and `ss2Teardown()` at the start of `signOut()`, `loginAsAdmin()`, `enterAs
   any old caller); `closeOrdersPanel` / `closeOffersPanel` / `closeHoldsPanel` do nothing while embedded (Escape, "Sold to them");
   `ordLoad` / `moLoad` / `mhLoad` re-add `.open` first so the panels' own refresh keeps running. Nav sub-items: Listings →
   `#/s/market`, Offers & holds → Offers tab, Orders → Orders tab.
+- **Price vs market** (`#ss2MkComps`, `ss2RenderMkComps()`, added 2026-12-01): stored comps only (`comp_value_cents`, no lookups),
+  using `mkCompInfo(card)` (marketplace-dealer.js; same rule as Edit Card and the buyer site: a 'review' match, or a price under 1/5
+  or over 5× the comp, counts as "being checked"). Counts listed cards being checked / with no comp yet; deals (≤90% of market,
+  what buyers see as a Deal), near, over (≥110%); rows for listed and ready cards with a comp, furthest from market first (8, then
+  Show all): asking · market · % · age, tap → Edit Card, **Use $X** sets the asking price (`updateCardInDB()`, with Undo on the row;
+  shown when they differ by $1+, never on a held card). Tests in `seller-v2-market.e2e.mjs`.
 - Phone: segments **Buyers · N** (`#/s/market/buyers`, the Market tab's route) and **Listings** (`#/s/market`); buyer items are cards
   with a two-button row (Accept full width above Counter / Decline). Desktop shows both, buyers below.
 - Tests: `tests/show-mode/seller-v2-market.e2e.mjs` (iPhone 13, Pixel 7, Desktop Chrome): switch off (no nav, route → Home, no rows),

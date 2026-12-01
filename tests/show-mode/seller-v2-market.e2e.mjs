@@ -134,6 +134,35 @@ await page.evaluate(() => { location.hash = '#/s/market'; }); await wait(400);
 await page.click('#ss2MkDecide button:has-text("Pick cards")'); await wait(400);
 check('Pick cards → Inventory Available, select mode on', (await hash()) === '#/s/inventory' && await page.evaluate(() => _ss2Inv.view === 'available' && document.body.classList.contains('ss2-selecting')));
 
+// Price vs market: stored comps (no lookups), same visibility rule as Edit Card
+await page.evaluate(() => {
+  const set = (id, v) => Object.assign(inventory.find(c => c._dbId === id), v);
+  set('c4', { CompValueCents: 5000, PricingMatchStatus: 'manual', CompRefreshedAt: new Date().toISOString() }); // $25, not listed → 50% under
+  set('c7', { CompValueCents: 2000, PricingMatchStatus: 'matched' });     // $30, held → 50% over
+  set('c2', { CompValueCents: 4000, PricingMatchStatus: 'matched' });     // $40, on hold since the accepted offer → matches
+  set('c1', { CompValueCents: 9000, PricingMatchStatus: 'review' });      // being checked
+  location.hash = '#/s/market';
+}); await wait(400);
+await page.evaluate(() => ss2RenderMkComps());
+const comps = (await page.textContent('#ss2MkComps')).replace(/\s+/g, ' ');
+check('comps: 3 with a comp, 1 being checked', /Price vs market\s*3/.test(comps) && /1 being checked by CardShow/.test(comps), comps);
+check('comps: 1 deal, 1 near, 1 over market', /1 deal/.test(comps) && /1 near market/.test(comps) && /1 over market/.test(comps), comps);
+const rows = await page.$$eval('#ss2MkComps .ss2-mk-comprow', els => els.map(e => e.textContent.replace(/\s+/g, ' ').trim()));
+check('comps: furthest from market first', rows.length === 3 && /Witt/.test(rows[0]) && /50% under/.test(rows[0]) && /Holliday/.test(rows[1]) && /50% over/.test(rows[1]) && /De La Cruz/.test(rows[2]) && /matches market/.test(rows[2]), rows.join(' | '));
+check('comps: held cards say On hold, unlisted card is labeled and has Use $50',
+  /On hold/.test(rows[1]) && /On hold/.test(rows[2]) && !/Use \$/.test(rows[1] + rows[2]) && /not listed/.test(rows[0]) && /Use \$50/.test(rows[0]) && !/not listed/.test(rows[1]), rows.join(' | '));
+await page.click('#ss2MkComps button:has-text("Use $50")'); await wait(500);
+check('Use $50 sets the asking price', await page.evaluate(() => inventory.find(c => c._dbId === 'c4').Price === 50)
+  && (await srv()).inventory.find(r => r.id === 'c4').price === 50);
+await page.click('#ss2MkComps button:has-text("Undo")'); await wait(500);
+check('Undo puts the price back', await page.evaluate(() => inventory.find(c => c._dbId === 'c4').Price === 25)
+  && (await srv()).inventory.find(r => r.id === 'c4').price === 25);
+check('comps: buttons are at least 44px', await page.$$eval('#ss2MkComps button', bs => bs.every(b => b.getBoundingClientRect().height >= 43.5)));
+await page.click('#ss2MkComps .ss2-mk-compcard:has-text("De La Cruz")'); await wait(400);
+check('tapping a row opens Edit Card', await page.evaluate(() => document.getElementById('cardEditOverlay').classList.contains('open')));
+await page.evaluate(() => closeCEM()); await wait(200);
+check('comps: no sideways scroll', await noSideScroll());
+
 // Selling settings menu
 await page.evaluate(() => { location.hash = '#/s/market'; }); await wait(400);
 await page.click('#ss2Market button:has-text("Selling settings")'); await wait(200);

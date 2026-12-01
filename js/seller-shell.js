@@ -218,6 +218,7 @@ function _ss2Build() {
     <div class="ss2-mk-listings">
       <div class="ss2-card-title ss2-mk-h">Decide what to list</div>
       <div class="ss2-mk-decide" id="ss2MkDecide"></div>
+      <div class="ss2-card ss2-mk-comps" id="ss2MkComps"></div>
     </div>
     <div class="ss2-mk-buyers ss2-card" id="ss2MkBuyers">
       <div class="ss2-card-title ss2-mk-h">Buyers waiting on you</div>
@@ -1777,6 +1778,7 @@ function ss2RenderMarket(counts) {
       <p class="ss2-row-meta ss2-mk-p">${money(g.listed)} asking · ${g.onHold.length} on hold · ${g.ordered.length} ordered</p>
       <div class="ss2-mk-acts"><button type="button" class="btn btn-ghost ss2-cta" onclick="ss2InvOpen('listed')">See listed cards</button></div>
     </div>`;
+  ss2RenderMkComps(g);
 
   const tabs = document.getElementById('ss2MkTabs');
   const n = { all: c.total, orders: c.toConfirm + c.toShip, offers: c.offers, holds: c.holds };
@@ -1786,6 +1788,90 @@ function ss2RenderMarket(counts) {
   const segN = document.getElementById('ss2MkSegN');
   if (segN) segN.textContent = c.total ? '\u00a0· ' + c.total : '';
   if (_ss2Route === 'market') _ss2MkEmbed();
+}
+
+// ── Price vs market (comps on the Marketplace page) ──
+// Reads the comp already stored on each card (Card Hedge, filled in by the pricing job for listed cards);
+// no comp lookups from here. Same visibility rule as Edit Card and the buyer site (mkCompInfo).
+const SS2_MK_DEAL_PCT = 90;            // buyers see a "Deal" badge at 90% of market or less (deal_max_pct)
+const SS2_MK_OVER_PCT = 110;
+let _ss2MkCompsAll = false;
+let _ss2MkCompUndo = new Map();        // card _dbId → previous price, for the row's Undo
+
+function ss2RenderMkComps(g) {
+  const box = document.getElementById('ss2MkComps');
+  if (!box || typeof mkCompInfo !== 'function') return;
+  g = g || _ss2MkGroups();
+  const rows = g.listed.concat(g.ready).map(c => ({ c, info: mkCompInfo(c) }));
+  const listedRows = rows.filter(r => g.listed.includes(r.c));
+  const ok = rows.filter(r => r.info.state === 'ok' && r.info.pct != null);
+  const checking = listedRows.filter(r => r.info.state === 'checking').length;
+  const none = listedRows.filter(r => r.info.state === 'none').length;
+  const deal = ok.filter(r => r.info.pct <= SS2_MK_DEAL_PCT).length;
+  const over = ok.filter(r => r.info.pct >= SS2_MK_OVER_PCT).length;
+  const near = ok.length - deal - over;
+  const head = `<div class="ss2-mk-box-head"><b>Price vs market</b><span class="ss2-mk-n">${ok.length}</span></div>`;
+  if (!g.listed.length && !ok.length) {
+    box.innerHTML = head + '<p class="ss2-row-meta ss2-mk-p">Once you list cards, CardShow looks up each one\'s online market value (Card Hedge) and shows here how your prices compare.</p>';
+    return;
+  }
+  const extra = [checking ? `${checking} being checked by CardShow` : '', none ? `${none} with no comp yet` : ''].filter(Boolean).join(' · ');
+  const sorted = ok.slice().sort((a, b) => Math.abs(b.info.pct - 100) - Math.abs(a.info.pct - 100) || (b.info.comp - a.info.comp));
+  const shown = _ss2MkCompsAll ? sorted : sorted.slice(0, 8);
+  box.innerHTML = head + `
+    <p class="ss2-row-meta ss2-mk-p">${ok.length ? `${ok.length} card${ok.length === 1 ? '' : 's'} with a market comp` : 'No market comps yet'}${extra ? ' · ' + extra : ''}.${none ? ' Comps fill in a few hours after a card is listed.' : ''}</p>
+    ${ok.length ? `<div class="ss2-mk-compbar">
+      <span class="ss2-mk-cb ss2-mk-deal"><b>${deal}</b> deal${deal === 1 ? '' : 's'} <small>(${100 - SS2_MK_DEAL_PCT}%+ under market)</small></span>
+      <span class="ss2-mk-cb"><b>${near}</b> near market</span>
+      <span class="ss2-mk-cb ss2-mk-over"><b>${over}</b> over market <small>(${SS2_MK_OVER_PCT - 100}%+)</small></span>
+    </div>
+    <div class="ss2-mk-complist" role="list">${shown.map(r => _ss2MkCompRow(r.c, r.info)).join('')}</div>
+    ${sorted.length > 8 ? `<div class="ss2-mk-acts"><button type="button" class="btn btn-ghost ss2-cta" onclick="ss2MkCompsToggle()">${_ss2MkCompsAll ? 'Show fewer' : `Show all ${sorted.length}`}</button></div>` : ''}` : ''}`;
+}
+function _ss2MkCompRow(c, info) {
+  const idx = inventory.indexOf(c);
+  const held = mkListing(c) === 'reserved';
+  const listed = held || mkListing(c) === 'active';
+  const diff = info.pct - 100;
+  const rel = diff === 0 ? 'matches market' : diff < 0 ? `${-diff}% under` : `${diff}% over`;
+  const cls = info.pct <= SS2_MK_DEAL_PCT ? ' ss2-mk-deal' : info.pct >= SS2_MK_OVER_PCT ? ' ss2-mk-over' : '';
+  let act = '';
+  if (c._dbId && _ss2MkCompUndo.has(c._dbId)) act = `<span class="ss2-row-meta">Price set</span><button type="button" class="ss2-mk-use" onclick="ss2MkCompUndo(${idx})">Undo</button>`;
+  else if (held) act = '<span class="ss2-row-meta">On hold</span>';
+  else if (Math.abs(info.price - info.comp) >= 100) act = `<button type="button" class="ss2-mk-use" onclick="ss2MkUseComp(${idx})" aria-label="Set the asking price to ${_mkMoney(info.comp)}">Use ${_mkMoney(info.comp)}</button>`;
+  return `<div class="ss2-mk-comprow" role="listitem">
+    <button type="button" class="ss2-mk-compcard" onclick="openCEM(${idx})">
+      <span class="ss2-mk-comptitle">${_ss2Esc(c['Card Title'] || c.Player || 'Card')}${listed ? '' : ' <small class="ss2-row-meta">· not listed</small>'}</span>
+      <span class="ss2-row-meta">Asking ${_mkMoney(info.price)} · market ${_mkMoney(info.comp)} · <span class="ss2-mk-rel${cls}">${rel}</span>${c.CompRefreshedAt ? ' · ' + mkCompAge(c.CompRefreshedAt) : ''}</span>
+    </button>
+    <span class="ss2-mk-compact">${act}</span>
+  </div>`;
+}
+function ss2MkCompsToggle() { _ss2MkCompsAll = !_ss2MkCompsAll; ss2RenderMkComps(); }
+function _ss2MkSetPrice(c, dollars) {
+  c.Price = dollars;
+  updateCardInDB(c);
+  if (typeof syncBuyerView === 'function') syncBuyerView();
+  updateStats();
+}
+function ss2MkUseComp(idx) {
+  const c = inventory[idx];
+  if (!c || !c._dbId || mkListing(c) === 'reserved') return;
+  const info = mkCompInfo(c);
+  if (info.state !== 'ok') return;
+  _ss2MkCompUndo.set(c._dbId, Number(c.Price) || 0);
+  _ss2MkSetPrice(c, info.comp / 100);
+  showToast(`Asking price set to ${_mkMoney(info.comp)}`);
+  ss2RenderMkComps();
+}
+function ss2MkCompUndo(idx) {
+  const c = inventory[idx];
+  if (!c || !c._dbId || !_ss2MkCompUndo.has(c._dbId)) return;
+  const was = _ss2MkCompUndo.get(c._dbId);
+  _ss2MkCompUndo.delete(c._dbId);
+  _ss2MkSetPrice(c, was);
+  showToast(`Asking price back to $${was.toLocaleString()}`);
+  ss2RenderMkComps();
 }
 
 // "Pick cards": Inventory on Available with checkboxes on; the bulk bar's "List online" lists the ticked cards.
