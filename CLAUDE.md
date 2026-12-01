@@ -2802,6 +2802,16 @@ migration, no new external library.
   couldn't reach it through the GitHub API). Run `20261217120000_snap_log.sql` before dealers use it (never re-run
   snap_sell after it). After the deploy, save one sale and one trade from Snap & Log on a phone and finish the trade
   from Needs details.
+- **PR #106 merged to main (2026-12-01, merge commit `396e091`)** — Seller Dashboard v2 (all 8 phases, on for every
+  seller), the Marketplace page's Price vs market card, PriceCharting switched off for comps (Card Hedge + CardSight only),
+  Validate Sport on CardSight, and the Trading Card API fallback in the bulk-scan name check. Before merging, `main` was
+  merged into the branch (`0403912`): the only conflict was the `<script>` tags in app.html (both sides kept:
+  cost-tracking + seller-shell from the branch, snap-sell + connected-assistants from main), and the v2 shell's labels
+  were renamed to Snap & Log. Browser tests weren't re-run on the merged code (this session couldn't start a local
+  server). Production checked after the deploy: app.html loads `seller-shell.js?v=20261201b` and
+  `marketplace-dealer.js?v=20261201a`, both byte-identical to `main`; `sport-validation` answers from CardSight
+  (1992 Donruss Lofton → Baseball); `card-correction` answers. Its CardSight match for "Cam Abrams, 2025 Bowman Chrome
+  BCP-23" came back as **Dylan Crews** (medium confidence, gets the "please verify" note); not checked against the real card.
 
 - **CardShow Marketplace, Phase 0 data model (session 2026-11-20)** — listing columns on `inventory`,
   reservations and an event log, and the only functions allowed to change a listing's status
@@ -6776,7 +6786,7 @@ part and `ss2Teardown()` at the start of `signOut()`, `loginAsAdmin()`, `enterAs
 - Hidden in v2: the classic toolbar, the holds/offers/orders strips (their counts are on Home and the Market badge),
   `#bulkDeleteBtn`. Moved: `#gsChecklist` → Home, `#baselineStrip` → a Sales "Inventory baseline" card with Set baseline.
 - Home "Needs you" (interim until Phase 3, `_ss2RenderNeeds()`): orders to confirm, offers, holds ending in 24h, orders to ship
-  (switch on), Snap & Sell needing details (→ Show Mode `/needs`), cards that can't go on sale by reason (→ Inventory).
+  (switch on), Snap & Log captures needing details (→ Show Mode `/needs`), cards that can't go on sale by reason (→ Inventory).
 - Phone: checkboxes only in Select mode; the bulk bar is fixed at the bottom in place of the tab bar; Done ends it.
 
 **Phase 3 (Home, built 2026-11-27):** `ss2RenderHome()` from `ss2Refresh()`.
@@ -6921,6 +6931,11 @@ part and `ss2Teardown()` at the start of `signOut()`, `loginAsAdmin()`, `enterAs
   an endless loop that ran the browser out of memory. Failed loads are now cached as null until the 2-minute refresh.
 - Tests: `tests/show-mode/seller-v2-help.e2e.mjs` (iPhone 13, Pixel 7, Desktop Chrome): classic copy and outline with the flag off,
   v2 guide and tour text, every "Show me" target above, the report tip in v2 words, everything back after sign-out.
+
+**Snap & Log labels (2026-12-01, merging main):** main renamed Snap & Sell to Snap & Log (sale, buy or trade). The shell now says
+"Snap & Log capture(s) need card details" / "Add the cards" on Home, "+ N Snap & Log sales" under Cards sold, and "Snap & Log"
+in Where sales came from (`seller-shell.js?v=20261201b`). The Sell sheet's show-day check still finds the button by
+`onclick*="snap"`. Sales totals read main's `ssReportRows()` / `ssRemainder()`, which only count sales (buys and trades add nothing).
 
 **All 8 phases built.** Remaining from the spec's test plan: an accessibility pass with the keyboard, and a check on a real phone
 saved to the home screen (the iOS standalone case).
