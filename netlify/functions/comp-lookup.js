@@ -13,6 +13,9 @@ const { createClient } = require('@supabase/supabase-js');
 
 // ── FEATURE FLAGS ──
 const CARDHEDGE_ENABLED = process.env.CARDHEDGE_ENABLED !== 'false' && !!process.env.CARDHEDGE_API_KEY;
+// PriceCharting is off for comps (2026-12-01: token removed; comps come from Card Hedge and CardSight only).
+// Set PRICECHARTING_ENABLED=true (with PRICECHARTING_TOKEN) to bring it back as the last fallback.
+const PRICECHARTING_ENABLED = process.env.PRICECHARTING_ENABLED === 'true' && !!process.env.PRICECHARTING_TOKEN;
 
 // ── CONFIDENCE GATES ──
 // Only Card Hedge returns a calibrated 0-1 confidence score from its own API
@@ -95,6 +98,8 @@ async function checkPriceCache(card) {
       .maybeSingle();
 
     if (!data) return null;
+    // A cached PriceCharting comp doesn't count while PriceCharting is off.
+    if (data.source === 'pricecharting' && !PRICECHARTING_ENABLED) return null;
     return {
       stub:         false,
       compPrice:    data.comp_price,
@@ -1629,7 +1634,7 @@ async function lookupCardHedge(card) {
 // ── ROUTER ──
 // Pokemon     → pokemontcg.io, fallback to TCG API
 // Other TCG   → TCG API
-// Sports      → Card Hedge (primary, if enabled) → CardSight AI → PriceCharting
+// Sports      → Card Hedge (primary, if enabled) → CardSight AI → PriceCharting (only if PRICECHARTING_ENABLED)
 
 async function lookupComp(card) {
   const cached = await checkPriceCache(card);
@@ -1663,7 +1668,7 @@ async function lookupComp(card) {
     if (!result || result.stub || !result.compPrice) {
       const cachedIds = await getCachedIds(card);
       result = await lookupCardSight(card, cachedIds);
-      if (!result || result.stub || !result.compPrice) {
+      if ((!result || result.stub || !result.compPrice) && PRICECHARTING_ENABLED) {
         console.log('CardSight miss — falling back to PriceCharting');
         result = await lookupPriceCharting(card);
       }
@@ -1688,6 +1693,7 @@ exports.handler = async (event) => {
       CARDHEDGE_ENABLED:    CARDHEDGE_ENABLED,
       CARDSIGHT_API_KEY:    !!process.env.CARDSIGHT_API_KEY,
       PRICECHARTING_TOKEN:  !!process.env.PRICECHARTING_TOKEN,
+      PRICECHARTING_ENABLED: PRICECHARTING_ENABLED,
       TCG_API_KEY:          !!process.env.TCG_API_KEY,
       POKEMON_TCG_API_KEY:  !!process.env.POKEMON_TCG_API_KEY,
       SUPABASE_URL:         !!process.env.SUPABASE_URL,

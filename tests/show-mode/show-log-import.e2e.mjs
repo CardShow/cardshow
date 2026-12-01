@@ -10,6 +10,8 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 const ctx = await browser.newContext({ ...devices[deviceName], serviceWorkers: 'block' });
 const today = new Date().toLocaleDateString('en-CA');
 await ctx.addInitScript(([today]) => {
+  // Classic seller UI (v2 is on by default since 2026-11-30; the classic view stays for 2 weeks).
+  if (!localStorage.getItem('sellerNavTest')) localStorage.setItem('sellerNavTest', '0');
   localStorage.setItem('smExited:tester', 'show_a|' + today);   // start in the classic view
   window.confirm = () => true;
 }, [today]);

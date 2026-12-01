@@ -145,6 +145,8 @@ netlify/lib/geocode.js / us-places.js / us-places.json → Census Geocoder call 
 supabase/migrations/20261201120000_show_geocoding.sql → shows.street_address/postal_code/geo_*; coordinates locked to the service role / platform owner, cleared on address change
 supabase/migrations/20261202120000_pricing_admin.sql → pricing tables readable by the platform owner only (was every organizer), 'ignored' status, pricing_admin_summary/_unmatched/_resolve — see "Pricing admin"
 netlify/functions/pricing-admin.js → Platform owner POST {action: summary|queue|lookup|match|retry|ignore}: the Pricing tab's server (Card Hedge key stays here)
+js/seller-shell.js               → Seller Dashboard v2 shell (flag SELLER_NAV_V2_ENABLED, on for everyone since 2026-11-30; ?seller_nav=0 = classic on one browser): left nav / phone tab bar, #/s/ routes — loaded last; see "Seller Dashboard v2"
+docs/seller-dashboard-v2-decisions.md → Seller Dashboard v2 decisions that amend the build spec (phone Market tab, rollout, open questions)
 js/pricing-admin.js               → Admin "💲 Pricing" tab (platform owner): pricing summary + queue of cards Card Hedge couldn't match — loaded after js/marketplace-dealer.js
 buyer/                            → Marketplace buyer site (Astro, server-rendered, its own Netlify site "cardshow-buyer", base dir buyer/); getcardshow.com proxies /search, /shows, /c/*, /d/*, /s/*, /account, /_astro/* to it — see "Buyer site" and buyer/README.md
 supabase/migrations/20261203120000_marketplace_buyer_site.sql → inventory.public_photo_path/_capture_id (server-managed), public listing-photos bucket, listing_photos_due()/listing_photo_set(), _listing_json() adds photo_path + dealer WhatsApp/Instagram on the listing page
@@ -278,7 +280,7 @@ Until this runs, `updateCardInDB()` strips `sold_date` from the payload and retr
 same `PGRST204` error — sales still record, the Transaction Log's Date column just shows "—"
 for every row (no `card.SoldDate` ever made it to the DB, so nothing to read back on reload).
 
-Required for the PriceCharting-based sport validation pass (see "Sport Classification" below —
+Required for the sport validation pass (see "Sport Classification" below —
 until this runs, the "🏷️ Validate Sport" button still works in-session via the existing
 `_isMissingScanColumnError()` retry-without-the-column fallback, it just can't persist a
 resolved sport across reload or surface it on `show.html`/`seller-browse.html`):
@@ -777,7 +779,19 @@ fell all the way through to `'—'`.
    no Donruss keyword, but that's out of scope here since it wasn't implicated in this bug
    report; revisit separately if a comp-pricing sport misroute is ever reported.
 
-### PriceCharting-based sport validation pass (shipped, session 2026-09-14)
+### Sport validation pass (shipped 2026-09-14; switched to CardSight 2026-12-01)
+**Since 2026-12-01 it uses CardSight, not PriceCharting** (the PriceCharting token was removed).
+`sport-validation.js` calls `GET https://api.cardsight.ai/v1/catalog/search?q=<player> <set>&type=card&year=<year>`
+(then `q=<player>` alone if that finds nothing; max 2 calls, `CARDSIGHT_API_KEY` and its monthly quota). Each card
+result carries `segmentName` ("Baseball", "Football (Soccer)", "Pokemon", …). Candidates must be the same player
+(same name rule as `catalog-image-search.js`), not a close-spelling (`matchKind 'fuzzy'`) result; when some also
+have the card number or every set word, only those count. Answer only when all of them share one segment that maps
+to Baseball / Football / Basketball / Hockey / Soccer / Pokemon (source `cardsight`); same name in two sports with
+nothing to tell them apart, or another segment (Magic, wrestling…) → no answer. 401/403/429 or no key →
+`{success:false, error:'cardsight_unavailable'}`, and `runSportValidation()` stops the run with a toast instead of
+trying every card. Test: `tests/show-mode/sport-validation.test.mjs` (CardSight stubbed). The original PriceCharting
+design is kept below for history.
+
 Built the pass scoped above. Ships as a seller-initiated backfill button (the lower-risk,
 bounded-cost option flagged as "more likely first cut" in the original scoping) — not an
 automatic on-insert check.
@@ -1007,6 +1021,7 @@ Called from `fillFormFromVision` (vision) and several other card-creation paths 
 | `GTCR_PARTNER_ID` | Attribution string sent on every GTCR call (default `cardshow` — confirm with GTCR) |
 | `GTCR_API_BASE` | Optional; default `https://thegtcr.com/functions` |
 | `GTCR_REGISTRATION_ENABLED` | Must be exactly `true` to allow consent grant + registration. `true` in production since 2026-10-28; anything else is the kill switch (removals keep running). The separate `GTCR_CONSENT_UI_LAUNCHED` flag is a constant in app.html, not a Netlify variable |
+| `PRICECHARTING_ENABLED` | Exactly `true` (plus `PRICECHARTING_TOKEN`) puts PriceCharting back as the last comp fallback in `comp-lookup.js`. Unset since 2026-12-01 (token removed); without the token the guided search's PriceCharting step finds nothing (Validate Sport uses CardSight, and the bulk-scan name check falls back to the Trading Card API, since 2026-12-01) |
 | `CARDSIGHT_API_KEY` | CardSight AI key — secondary sports card comp source. Free tier: 750 calls/month. cardsight.ai/for-developers |
 | `SOCIAL_PIPELINE_SECRET` | Required for Social Sale Ingestion: the stages send it to each other as `x-social-pipeline-secret` |
 | `SOCIAL_PSA_DAILY_LIMIT` | PSA cert lookups per UTC day for social ingestion (default 80; free tier is 100/day) |
@@ -1251,7 +1266,9 @@ for the full reasoning; summary per source:
 - Sport routing:
   - Pokemon → pokemontcg.io (TCGPlayer market prices), fallback to TCG API
   - Other TCG (MTG, Yu-Gi-Oh, etc.) → TCG API
-  - Sports cards → **Card Hedge** (primary, if enabled) → **CardSight AI** → **PriceCharting** (fallback)
+  - Sports cards → **Card Hedge** (primary, if enabled) → **CardSight AI**. PriceCharting is **off for comps since 2026-12-01**
+    (token removed): it only runs as the last fallback with `PRICECHARTING_ENABLED=true` and `PRICECHARTING_TOKEN`, and a cached
+    `price_cache` row with `source 'pricecharting'` is ignored while it's off.
 - Feature flag: `const CARDHEDGE_ENABLED = process.env.CARDHEDGE_ENABLED !== 'false' && !!process.env.CARDHEDGE_API_KEY`
 
 ### Card Hedge — Primary Sports Card Comp Source
@@ -1457,6 +1474,7 @@ Lets a seller photograph an entire showcase/tray and get every visible card iden
 - **`netlify/functions/card-correction.js`** (new file) — `POST { player, year, set, cardNumber, parallel, skipCardSight? }` → `{ success, tier: 'high'|'medium'|'none', correction: { player } | null, source, cardSightRateLimited }`. Tries CardSight first (number-only catalog search — deliberately not the full 4-tier search `comp-lookup.js` uses for pricing, since the exact-number fast path is the entire premise here; a name-based CardSight retry would just search *by* the possibly-wrong name), falls back to PriceCharting per-card if CardSight has no match. `tier: 'high'` = single exact card-number match in CardSight; `'medium'` = tie-broken multiple-release match or a PriceCharting match; `'none'` = no cardNumber to search with, no match, or the "corrected" name is identical to Claude's guess (nothing to correct). Requires `cardNumber` — returns `tier: 'none'` immediately without any API calls otherwise.
 - **Duplicated, not shared, logic**: `extractReleaseName`/`inferManufacturer`/`scoreCatalogMatch`-equivalent scoring (CardSight side) and `buildPCQuery`/`scorePCResult` (PriceCharting side) are copied from `comp-lookup.js` — both files' helpers are unexported file-local functions there, so there's no shared module to import from today. Name-extraction from a matched CardSight record's `name` field back to a clean player string (`extractPlayerFromCardSightName`, using `STRIP_RE`) is adapted from `trading-card-lookup.js`'s equivalent, since `comp-lookup.js` never needs to do this (it only ever returns a price, never re-parses a matched record's name). **Keep in sync if the source files' scoring/extraction logic changes** — this is intentional duplication, not a shared module, to avoid touching the larger, live-pricing-critical `comp-lookup.js` for one feature's needs.
 - Tight timeouts (CardSight 4s, PriceCharting 3s) to stay under Netlify's function timeout even in the worst case (CardSight miss → PriceCharting fallback in the same invocation).
+- **Trading Card API fallback (session 2026-12-01)**, after CardSight and before PriceCharting (`lookupTradingCardApiCorrection()`, needs `TRADING_CARD_API_KEY`; skipped without it or when the card has no year/set). Finds the set with `/v1/sets?name=like:<year>` and `like:<year-1>-<yy>` (season sets), keeps sets whose name has every word of the card's set (minus year and "Panini"), takes the shortest name (the base product), and — when the card has a parallel and the set has catalogued parallels (`/v1/sets?parent_id=`) — requires the parallel to be one of them (the Upper Deck vs Black Diamond case). Then reads the set's checklist (`/v1/sets/<id>/checklist?format=compact&include=checklist`, up to 4 pages of 100) for the card number (dashes ignored, or the part after the last dash). Exactly one name for that number → `tier: 'medium'`, `source: 'tradingcardapi'` (so the app adds the "please verify" note); "(RC)" stripped, multi-player names ("A / B") skipped. A 401/403 is logged and skipped. The whole call has a 9s deadline: each Trading Card API request gets at most 3s and only runs with time left, and PriceCharting only runs with 1.5s left. Test: `tests/show-mode/card-correction.test.mjs` (17 checks, both APIs stubbed).
 - **`_runCorrectionPass(cards)`** (app.html) — fired fire-and-forget from `renderBulkScanReview()` alongside `_autoVerifyPsaCards()`. Filters to **raw cards only** (`!grader`) with a non-empty `cardNumber`, capped at `BULK_SCAN_CORRECTION_LIMIT` (10) — unlike PSA auto-verify's rare graded slabs, this applies to most cards in a scan, so it gets a **visible progress bar + cancel button** (`_showCorrectionProgress`/`_hideCorrectionProgress`, anchored above `#bulkScanReviewBody`, same visual pattern as `runCompCheck`'s `showCompCheckProgress`/`hideCompCheckProgress` but namespaced separately) rather than running silently like PSA's rare-slab pass.
 - Reads **live DOM values** per card at call time (not the original vision snapshot) since the seller may have already edited a card, or PSA auto-verify may have just populated a grader, before the correction pass reaches it — a card that gains a grader mid-pass is skipped rather than double-corrected against a less-authoritative source.
 - **Per-card CardSight/PriceCharting fallback, not per-batch** — a single card's CardSight miss (404/500/network) doesn't disable CardSight for the rest of the batch, since those failures are typically card-specific (e.g. an alphanumeric card-number format CardSight's search chokes on), unlike PSA's rate-limit failures which are reliably batch-wide. The one exception: a CardSight 401/429 sets `cardSightRateLimited: true` in the response, which the client remembers via `skipCardSight` for the rest of that scan's remaining correction-pass calls (skips straight to PriceCharting), matching PSA's stop-on-429 reasoning but scoped to just that one source rather than the whole feature.
@@ -6676,6 +6694,236 @@ across a re-render, sale + sync + Undo, two cards offline, lot → Snap & Sell, 
 - Snap & Sell's `snap_resolve` still doesn't write `transaction_item_costs` for lot cards.
 - Questions for Tito from the import README (direction of the $20, Captain Pikachu $100, $25 on
   NOV7-09, which Glaceon, Slab 50, the 12 ungrouped trades, missing costs/asks).
+
+## Seller Dashboard v2 (Phases 1–8 built, sessions 2026-11-25/29)
+
+Build spec: "CardShow — Seller Dashboard Redesign — Build Spec v1" (Stephen, given in chat), amended by
+`docs/seller-dashboard-v2-decisions.md` (that file wins where they disagree). Replaces the seller tab bar, toolbar and
+sidebar with a left nav (desktop) / bottom tab bar (phone) around four jobs: add cards → get ready for shows →
+marketplace → sales. **Re-home, don't rewrite:** no sale, publish, Show Mode, outbox or SQL code changes.
+
+**Flag:** `SELLER_NAV_V2_ENABLED = true` in `js/seller-shell.js`, **on for every seller since 2026-11-30**. Per browser
+(localStorage `sellerNavTest`): `?seller_nav=0` keeps the classic view, `?seller_nav=1` forces v2, `?seller_nav=default`
+goes back to the flag. Rollback: set the flag to `false` and bump `seller-shell.js?v=`. The classic UI stays until v2 has been
+on for everyone for 2 weeks (remove it after 2026-12-14). With v2 off nothing changes: all
+CSS is scoped to `body.seller-v2`, and the only app.html JS edits are `ss2Init()` at the end of `loginAsSeller()`'s sync
+part and `ss2Teardown()` at the start of `signOut()`, `loginAsAdmin()`, `enterAsBuyer()`. New token `--muted-text: #9aa3c2`.
+
+**Phase 1 (shell):**
+- `ss2Init()` builds once: `#sellerNav` (prepended to `.seller-layout`; + Add cards, Home, Inventory count, Shows date
+  chip for a joined show ≤7 days out, Marketplace with badge + sub-items, Sales & reports; footer Table QR, Settings =
+  Profile, Help & tour = `#navHelpMenu` beside the button, account + sign out), `#sellerTopBar` (search mirrored into
+  `#sellerSearchInput` → Inventory; **Open Show Mode** = `smOpenFromNav()`, green dot when a joined show runs today),
+  panels `#ss2Home` / `#ss2Shows` / `#ss2Market` / `#ss2Qr` / `#ss2SalesHead` (before `#adminInventoryPanel`), the phone
+  tab bar `#sellerTabBarV2` and the More sheet `#ss2MoreSheet` (appended to body).
+- **Moved, not copied** (IDs keep working, moved back by `ss2Teardown()`): `#sellerQrPanel` → Table QR, `#sellerStatsRow` → Home. Hidden under v2: `#mainSidebar`, `#sellerTabBar`, `#fabAddCard`,
+  `#sidebarToggle`, `#navHelpWrap`, `#navShowModeBtn`, `#navProfileBtn` (and the toolbar + checklist on Sales). The My Shows
+  panel (`#sellerShowsPanel`) stays in the hidden sidebar since Phase 4 (the Shows page replaces it).
+- **Routes** `#/s/home|inventory|shows|market[/buyers]|sales[/shows|/show/<id>]|qr`, plus `#/s/inventory?addTo=<show>` (Phase 4) and `#/s/market/buyers?tab=orders|offers|holds` (Phase 5). Inventory = `switchSellerTab('inventory')`,
+  Sales = `switchSellerTab('report')`, Sales → Show results = `switchSellerTab('shows')`. Last section per seller in
+  localStorage `ss2Last:<handle>` (refresh returns to it). Unknown `#/s/…` and Market with the switch off → Home. `#/sm/…`
+  is left to Show Mode; a bare `#` (from `href="#"` links) is ignored.
+- **Wrapped app functions** (wrapper calls the original, then refreshes the shell): `updateStats`,
+  `renderSellerShowsList`, `_ordRenderStrip` / `_moRenderStrip` / `_mhRenderStrip` (badges), `closeShowMode` (puts the
+  `#/s/` route back after Show Mode clears its hash), `switchSellerTab` (old callers like the Feature guide update the URL).
+- **Market badge** = `ss2MarketCounts()`: orders to confirm + paid ship orders + offers waiting + holds ending ≤24h, from the
+  existing pollers' in-memory lists. Use it for Home's Needs-you rows too (Phase 3).
+- **Phone (≤767px):** tab bar Home · Cards · + · Shows · More (z-index 120: below Show Mode 150 and modals 200+). With the
+  marketplace switch on, slot 5 is **Market** (`#/s/market/buyers`, badge) and an avatar button on Home opens the same
+  sheet (profile, Sales & reports, Table QR, Settings, help items, Sign out). Sales has a back chevron to Home. Toast and
+  `#costAddBar` sit above the tab bar.
+- **Tests:** `tests/show-mode/seller-v2.e2e.mjs` (iPhone 13, Pixel 7, Desktop Chrome; Phase 2 checks too): flag off unchanged, routing,
+  back/forward, refresh, Show Mode open/close, search, Market switch on/off, ≥44px targets, sign out restores the sidebar,
+  buyer view. Existing suites give the same results with the flag off.
+- **Phase 0 findings** worth keeping: bulk "Add to show" = `sellerPublishToShow(showId)` (already acts on checked rows,
+  skips cards already in the show / flagged / Needs details, sets `activeShowId`; picker must list joined shows only).
+  There is no multi-card sale path. Marketplace order sales and off-show manual sales can only be told apart if
+  `dbRowToCard()` maps `inventory.sold_channel` / `source` (open question). Marketplace toasts do show above Show Mode, but
+  once, for 3s, untappable; strips don't (see the decisions doc).
+
+**Decisions (2026-11-25):** phone Market tab gated by the marketplace switch; Set baseline lives on Sales & reports; bulk
+"Add to show" makes that show the active one (like ⚡ Add My Cards); rollout as above. Details in the decisions doc.
+
+**Phase 2 (Inventory, built 2026-11-25):**
+- The classic `renderSellerTable()` still draws the rows; the shell wraps it (`ss2InvRender()`) and decides which rows it gets
+  (`ss2InvRows()`: view → reason → sport → graded/raw → show → search → sort). Rows start **unticked** in v2 (the classic
+  view pre-ticks every unsold card). The selection (`_ss2Sel`, card objects) survives re-renders and is cleared when the view,
+  a filter or the search changes, and when leaving Inventory (so Shows' Add My Cards still acts on every unsold card).
+- `#ss2InvChrome` (before the hidden classic `.toolbar`): header (Select on phone, **Import / Export ▾** = upload spreadsheet,
+  template, export CSV/Excel; **+ Add cards**), views `#ss2Views` (All, Available (default), At a show, Listed online (switch
+  on), Needs attention, Sold, with counts; **+ Save view** stores up to 12 named views in localStorage `ss2Views:<handle>`,
+  this device only), filter bar `#ss2FilterBar` (the moved `#sellerSearchInput`, Sport, Graded, Show, Sort), and the bulk bar
+  `#ss2BulkBar` that replaces the filter bar while cards are ticked.
+- Needs attention reasons (`ss2AttentionReason()`): stolen/lost flag, Needs details, no asking price, no photo (switch on only).
+  `ss2InvOpen(view, reason)` opens Inventory on a view from another page.
+- Bulk actions, all existing functions reading the ticked rows: **Add to show ▾** (joined shows not over →
+  `sellerPublishToShow()`, own toast counting "already there" / held back), **List online** (`openMarketplacePanel()`, switch
+  on), **Check comps**, **Mark sold** (exactly one card → `openSellDrawer()`; disabled for 2+), **More ▾** (Take out of a show →
+  `sellerRemoveFromShow(showId, cards)`, Assign stock codes → `assignStockCodesBulk(cards)`, Validate sport, Export selected
+  CSV/Excel, Delete selected), Clear. Popover `#ss2Pop`. Header checkbox `#ss2SelAll` ticks every row in the view (the table
+  isn't paged, so there's no "select all N" link).
+- Both `sellerRemoveFromShow()` and `assignStockCodesBulk()` gained an optional cards argument (omitted = old behavior).
+- "Where it's for sale" chips under each card title (`_ss2AddWhereChips()`): one per show (date · name), NO PHOTO (switch on),
+  NOT FOR SALE YET; LISTED / ON HOLD / ORDERED still come from `mkChipHTML()`.
+- Card thumbnail left of the title (`_ss2AddThumb()`, 44×62, tap → Edit Card), from Show Mode's `smCardImage()`: the seller's
+  photo on this phone, else their photo from another device (signed URL, `_smLoadRemoteThumbs()`), else the catalog image
+  (`card-image.js`, letterboxed), else a blank tile. `_ss2LoadThumbs()` loads this phone's photo index once per sign-in and
+  re-renders only when new photos arrive.
+- **Asking column** (2026-11-27): the classic Price column reads "Asking" in v2 (`_ss2AddAsking()`); tap the price to change it in
+  the table (`ss2AskEdit()`: Enter saves via `updateCardInDB()`, Escape cancels; blank = $0). No price → "Add price". Sold rows
+  unchanged. **No Comp column** (Stephen, 2026-11-27): keeping comps fresh for every card would cost too many API calls. The
+  stock code stays a chip in the title (no separate Code column).
+- Hidden in v2: the classic toolbar, the holds/offers/orders strips (their counts are on Home and the Market badge),
+  `#bulkDeleteBtn`. Moved: `#gsChecklist` → Home, `#baselineStrip` → a Sales "Inventory baseline" card with Set baseline.
+- Home "Needs you" (interim until Phase 3, `_ss2RenderNeeds()`): orders to confirm, offers, holds ending in 24h, orders to ship
+  (switch on), Snap & Sell needing details (→ Show Mode `/needs`), cards that can't go on sale by reason (→ Inventory).
+- Phone: checkboxes only in Select mode; the bulk bar is fixed at the bottom in place of the tab bar; Done ends it.
+
+**Phase 3 (Home, built 2026-11-27):** `ss2RenderHome()` from `ss2Refresh()`.
+- Greeting: date · "N things need you" (sum of the Needs-you counts) · "show day today" / "next show in N days".
+- Next show card (`ss2NextShow()`: nearest joined show not over, any distance): date block, Today/Tomorrow/In N days, table
+  number (`show.tables[handle]`), venue, "Cards at this show N / M available" + bar; button **Choose cards for this show**
+  (`#/s/shows`), or **Open Show Mode** (`openShowMode(id)`) on a show day. No joined show → "Find a show to sell at"
+  (`openJoinShow()`). 0 cards → "Add your first cards".
+- Needs you (`_ss2RenderNeeds()`, most urgent first): orders to confirm (minutes left from `confirm_by`), offers, holds ending in
+  24h, orders to ship (marketplace switch on), Snap & Sell needing details, then **one** row for cards that can't go on sale (top
+  reason; a stolen/lost report always wins) → Inventory Needs attention. Counts from the strips' lists (`ss2MarketCounts()`), no
+  new poller. Nothing due → "You're all caught up"; hidden for a seller with no cards. Marketplace rows open the Marketplace page
+  on the right tab (Phase 5).
+- Your selling flow (`ss2RenderFlow()`, wraps `gsRender`): Add your cards (gs card) · Join a show (gs show) · List cards on the
+  marketplace (any listed card; switch on only) · Record a sale & read your report (gs sale + report). Same saved state as the old
+  list (`gsChecklist:<handle>`, synced): Hide = `gsDismiss()`, collapse = `gsToggleCollapse()`, experienced sellers start hidden,
+  all done → hidden. Help → Getting started list (`gsShowAgain`, wrapped) reopens it on Home. The old `#gsChecklist` sits hidden.
+- (The Shows page's Phase 3 "Get ready" rows were replaced by Phase 4's tiles; `ss2RenderGetReady()` is no longer called.)
+- KPI row: Available (the classic `#statTotal` / `#statValue` moved in, so `updateStats()` still writes them; moved back on sign-out),
+  Listed online (count + % of available; switch on only), Sales this month (cash sales with `SoldDate` this month + Snap & Sell
+  remainders, `ss2MonthSales()`) → Sales, Net profit this month (sum of `dealer_show_list()` net P/L for shows starting this month,
+  fetched on Home at most every 2 min; "on cards with a cost", plus "N without one" when cards have no cost) → Show results.
+  The rest of `#sellerStatsRow` (Graded, Sold, Revenue) is hidden in v2.
+- New seller (0 cards): selling flow first, then "Add your first cards"; no Needs you card.
+- Tests: Phase 3 checks in `seller-v2.e2e.mjs` (greeting, next show card, show-day button, KPIs, net profit filter, flow
+  steps/collapse/hide/bring back, Get ready, marketplace-on KPI + step, brand-new seller).
+
+**Phase 4 (Shows page, built 2026-11-28):** `ss2RenderShows()` from `ss2Refresh()`.
+- Header: **Log a show outside CardShow** (`ss2LogOutsideShow()`: opens Sales → Show results and the Show Home "+ Add a show you did
+  outside CardShow" form) · **+ Join a show** (`openJoinShow()`).
+- Show card (`#ss2ShowCard`): the nearest joined show not over, or the one picked under Also coming up (`_ss2ShowFocus`). Date, when,
+  venue, CSF credit (`csfLineHTML`), "No longer listed" warning; **Share show page** (`showUrlPrompt(buildShowPageUrl())`; not
+  `copyShowPageLink()`, which loads every seller's cards into memory) and **Open Show Mode**. "Get ready · N of 4 done" tiles:
+  1. You're in · Table N ("No table yet. Your organizer assigns it."; sellers can't set it since show_sellers RLS). **Leave show** for
+     self-joined shows only (`leaveShowAsSeller()`).
+  2. Choose the cards you're bringing: "N of M available" (M = unsold). **All available** = `sellerPublishToShow(id)` with no ticked
+     rows; **Pick from inventory** → `#/s/inventory?addTo=<id>`; **Take my cards off this show** = `sellerRemoveFromShow(id)` (the old
+     "Remove cards").
+  3. Table QR code: `openSellerQRModal()` (marks gs qr); makes that show the active one first, since the table QR carries it.
+  4. Starting inventory: read-only. "Taken 9:02 AM" from the show_start row in `inventory_snapshots` (owner-only read, once per show per
+     sign-in), "Taken" from `shStart:<handle>:<show>`, else "Taken when you open Show Mode or make your first sale".
+  5. Only when the profile is incomplete: Add how buyers reach you → `openProfile()` (the count becomes "of 5").
+- **Also coming up:** other joined upcoming shows, each with Get ready (switches the card). **Open to join near you:** the first 3 of
+  `_joinableShows()` with Join (`joinShowAsSeller()`; the card appears without a reload through the `renderSellerShowsList` wrapper),
+  plus "See every show open to join". "Near you" is the existing order (today's first, then by date), not distance.
+- **Past shows:** `dealer_show_list()` rows that are over (end/start date before today) plus every show logged outside CardShow, newest
+  first, with cards out, net P/L and the all-shows total. A row opens `#/s/sales/show/<show id>` (or `d-<dealer show id>`): `_ss2Show`
+  sets `_shKey` and Sales → Show results opens that Show Home report; its "← Shows" puts the URL back to `#/s/sales/shows`. Sales →
+  Show results always opens on the list now (`_shKey` cleared).
+- **Pick from inventory** (`ss2InvStartPick()`): URL rewritten to `#/s/inventory`, Available view, select mode on (phone), a banner
+  "Choose the cards you're bringing to X", and the bulk bar's Add to show menu replaced by **Add N to X** (`ss2BulkAddToShow(_ss2AddTo)`,
+  same `sellerPublishToShow()` path), which returns to Shows. Done (banner) or leaving Inventory ends it.
+- Phone: Upcoming / Past segmented control (`ss2ShowsSeg()`); desktop shows both.
+- v2 jumps to the old sidebar panel go to the Shows page (`_helpShowSidebar` wrapper for `sellerShows*`), and the join toast says
+  "Choose the cards you're bringing on the Shows page" in v2 (the one app.html text change; the classic text is unchanged).
+- Tests: Phase 4 checks in `seller-v2.e2e.mjs` (card + tiles, Also coming up switch, All available rows = c1/c2/c4/c5, take off, join
+  without reload, pick one card → its show_inventory row, leave, share link, past rows + total, Show Home round trip, log outside,
+  phone segments, no sideways scroll).
+
+**Phase 5 (Marketplace page, built 2026-11-29, marketplace switch only):** `ss2RenderMarket()` from `ss2Refresh()` on `#/s/market`.
+- Header: **Selling settings ▾** (`ss2Menu(e,'mksettings')`): Offer rules (`openOfferRules()`), How buyers pay you
+  (`openPaymentMethods()`), Delivery defaults (`openMarketplacePanel()`, where `mkDefaults:<handle>` lives).
+- **Decide what to list** (`_ss2MkGroups()`, same rules as `#mkOverlay` / `publish_listings()`): **Ready to list N** (unsold, not
+  listed or held, `mkCantList()` null; asking total) → **Review & list** = `openMarketplacePanel()` (nothing ticked, so it acts on
+  every unsold card) / **Pick cards** (`ss2MkPickCards()`: Inventory Available, select mode on; the bulk bar's List online lists the
+  ticked cards). **Can't list yet N**: one row per `mkCantList()` reason (sold and on-hold left out) → `ss2InvOpen('available', '', why)`,
+  a new Inventory filter `_ss2Inv.mkWhy` (banner "Can't list yet: No photo", cleared by view/filter changes or leaving Inventory), so the
+  row count and the filtered list always agree. **Listed now N** (active + reserved): asking total, on hold, ordered (`ordForCard`) →
+  Inventory "Listed online".
+- **Buyers waiting on you**: tabs All · Orders · Offers · Holds with counts from `ss2MarketCounts()` (Orders = to confirm + to ship,
+  Offers = waiting, Holds = ending within 24h, All = the total = the nav badge = Home's rows). The existing panels are shown in place:
+  `_ss2MkEmbed()` moves `#ordOverlay` / `#moOverlay` / `#mhOverlay` (created if needed) into `#ss2MkSlot*`, adds `.ss2-embed` +
+  `.open` (CSS turns the modal into page content, hides ✕), and calls their own render + load. Every button is the panel's own
+  (`ordConfirm`, `moAccept`, `mhRelease`, …), so the RPCs and emails are unchanged. Leaving the page (`_ss2MkUnembed()`, also on
+  sign-out) moves them back to `<body>` as dialogs.
+- Wraps (v2 + switch on only): `openOrdersPanel` / `openOffersPanel` / `openHoldsPanel` → `ss2MkOpen(tab)` (Home rows, nav sub-items,
+  any old caller); `closeOrdersPanel` / `closeOffersPanel` / `closeHoldsPanel` do nothing while embedded (Escape, "Sold to them");
+  `ordLoad` / `moLoad` / `mhLoad` re-add `.open` first so the panels' own refresh keeps running. Nav sub-items: Listings →
+  `#/s/market`, Offers & holds → Offers tab, Orders → Orders tab.
+- **Price vs market** (`#ss2MkComps`, `ss2RenderMkComps()`, added 2026-12-01): stored comps only (`comp_value_cents`, no lookups),
+  using `mkCompInfo(card)` (marketplace-dealer.js; same rule as Edit Card and the buyer site: a 'review' match, or a price under 1/5
+  or over 5× the comp, counts as "being checked"). Counts listed cards being checked / with no comp yet; deals (≤90% of market,
+  what buyers see as a Deal), near, over (≥110%); rows for listed and ready cards with a comp, furthest from market first (8, then
+  Show all): asking · market · % · age, tap → Edit Card, **Use $X** sets the asking price (`updateCardInDB()`, with Undo on the row;
+  shown when they differ by $1+, never on a held card). Tests in `seller-v2-market.e2e.mjs`.
+- Phone: segments **Buyers · N** (`#/s/market/buyers`, the Market tab's route) and **Listings** (`#/s/market`); buyer items are cards
+  with a two-button row (Accept full width above Counter / Decline). Desktop shows both, buyers below.
+- Tests: `tests/show-mode/seller-v2-market.e2e.mjs` (iPhone 13, Pixel 7, Desktop Chrome): switch off (no nav, route → Home, no rows),
+  badge = Home rows = tab counts, Home row → tab with no modal, accept offer / confirm order with shipping / release hold through the
+  embedded panels (same RPC state + notify calls), Escape keeps them, groups and counts, reason row → filtered Inventory, Review & list,
+  Pick cards, Selling settings, panels back in `<body>` after leaving, flag off still opens the Orders window.
+
+**Phase 6 (Sales & reports, built 2026-11-29):** `ss2RenderSales()` (after every `updateReport()`, wrapped) on `#/s/sales`.
+- Header (`#ss2SalesMain` in `#ss2SalesHead`, hidden on Show results): period **Last show · This month · This year · All time**
+  (`ss2SetPeriod()`, default All time), the classic `#rptShowFilter` moved in (`_ss2SalesMount()`; the old `#reportShowSelector` row and
+  `#rptTxLog` line are hidden), **Export CSV** (`exportReportCSV()`), + Log a manual sale.
+- Period: Last show = `_ss2LastShow()` (latest joined show that has started) picked in `#rptShowFilter`; changing the filter by hand
+  leaves it (back to All time). This month / This year: `_ss2WithPeriod()` wraps `updateReport()` and `exportReportCSV()` and narrows
+  `getSellerInventory()` / `ssReportRows()` to sales with `SoldDate` in the period for that call (unsold cards stay, so sell-through and
+  ask remaining still describe what's left). All time / Last show change nothing, so the CSV is byte-identical to the classic one.
+- **Totals** (`#ss2SalesTotals`): Gross sales (same scope as the Report: cash sales + Snap & Sell remainders), Net profit (Σ `net_pl` of the
+  shows in scope from `dealer_show_list()`), Margin on cost (Σ net ÷ Σ (`trade_cost` + `cash_cost`) from `dealer_show_report()` per show,
+  cached 2 min, `_ss2LoadPlReports()`), Cards sold (cash-sold cards, + Snap & Sell sales), Trade value gained (Σ `trade_value_gained`).
+  Shows in scope = the picked show, else shows with a start date in the period (not upcoming). P/L covers shows only.
+- **Data-quality line**: Σ `needs_review` and Σ `cards_missing_cost` → "… profit is understated. Fix now" (one show → its report; only
+  needs details → Show Mode Needs details; else Show results).
+- **Profit by show** (`#ss2ProfitByShow`): bars per show in scope, newest first, losses red; a row → `#/s/sales/show/<key>`.
+- **Where sales came from** (`#ss2Channels`): stacked bar + legend: At a show (cash sales of cards in a show), Snap & Sell, Not at a
+  show (everything else, incl. marketplace and off-show manual sales until `sold_channel` / `source` are mapped, open question 5).
+- Below: the classic transaction table (restyled card), then **Highlights** (`<details id="ss2Highlights">`, collapsed: the six stat
+  cards, Top 5, payment methods), then the Inventory baseline card. All moved back on sign-out (`_ss2SalesUnmount()`).
+- Tests: `tests/show-mode/seller-v2-sales.e2e.mjs` (iPhone 13, Pixel 7, Desktop Chrome): Gross = classic revenue and CSV byte-identical
+  (all time and one show, flag off vs on), P/L totals / margin / trade value / quality line, profit-by-show rows → Show Home and back,
+  channels, This year (report, log and CSV drop the 2020 sale), Last show, Highlights below the log, sign-out restore. **Not done:** the
+  spec's check against Tito's Nov 7 fixture (its CSVs aren't in the repo); the numbers come straight from `dealer_show_report()`, whose
+  fixture test (`trades.test.sh`) covers them.
+
+**Phase 7 (phone pass, built 2026-11-29):** mostly CSS under `body.seller-v2` (block "Phase 7: phone pass" in app.html).
+- Tap targets ≥44px: top-bar search, Inventory/Market view tabs, Show Home "add a show" form, Table QR tabs / Copy / Save /
+  Full Screen, Marketplace `.mk-link` buttons, the Sell / Add template link.
+- Sell / Add sheet (`#qaOverlay`, same screens and functions): the first option on each screen is gold. In v2 the Sell screen
+  shows Snap & Sell only while a joined show runs today (`after('qaShow')` → `ss2ShowToday()`); the classic view is unchanged.
+- More sheet stays as built in Phase 1 (no Marketplace rows: with the switch on that's the Market tab, per the decisions doc).
+- Tests: `tests/show-mode/seller-v2-phone.e2e.mjs` (iPhone 13, Pixel 7): every page with the marketplace switch off and on has no
+  sideways scroll, nothing behind the tab bar (content inside a closed `<details>` is ignored), every target ≥44px; + opens the
+  sheet from every tab; Snap & Sell only on a show day; Show Mode still opens the sheet above it; Market has no back button,
+  Sales does.
+
+**Phase 8 (help, tour, tips, built 2026-11-29):** all in `js/seller-shell.js` ("Phase 8" block); app.html's copy and
+`FEATURE_GUIDE` / `TIPS` / tour markup are unchanged and still used with the flag off.
+- `_ss2Copy(true)` (ss2Init) swaps in v2 text and `_ss2Copy(false)` (ss2Teardown) puts the originals back: Feature guide entries
+  by name (`SS2_GUIDE`: desc and/or "Show me"; "Report" becomes "Sales & reports"), tips `report` / `firstSale` / `live`
+  (`SS2_TIPS`), tour step 3 (Shows page → Choose the cards you're bringing → Table QR code; phone hint says Shows is in the tab bar)
+  and step 5 (+ at the bottom, Sales & reports) (`SS2_TOUR`).
+- `_helpPoint()` wrapped (`SS2_HELP_POINT`): Check comps → Inventory with checkboxes on, and the bulk bar's Check comps
+  (`#ss2BulkComps`) is outlined once a card is ticked (`_ss2HelpBulkId`); Validate sport / Stock codes → same with More ▾
+  (`#ss2BulkMore`); Export inventory → Import / Export (`#ss2IoBtn`); any other id → Inventory, then the classic outline.
+  `_helpShowSidebar('sellerShows…')` already goes to the Shows page (Phase 4).
+- The report tip fires on the first `#/s/sales` (the route calls `switchSellerTab('report')`).
+- Old toolbar / sidebar / tab-bar markup is kept (flag-off UI); remove it once v2 has been on for everyone for 2 weeks.
+- Fixed alongside: a show whose `dealer_show_report()` fails (e.g. a private show) was asked for again on every Sales render,
+  an endless loop that ran the browser out of memory. Failed loads are now cached as null until the 2-minute refresh.
+- Tests: `tests/show-mode/seller-v2-help.e2e.mjs` (iPhone 13, Pixel 7, Desktop Chrome): classic copy and outline with the flag off,
+  v2 guide and tour text, every "Show me" target above, the report tip in v2 words, everything back after sign-out.
+
+**All 8 phases built.** Remaining from the spec's test plan: an accessibility pass with the keyboard, and a check on a real phone
+saved to the home screen (the iOS standalone case).
 
 ## CardShow Marketplace (Phase 0 done, Phase 1 back end built, session 2026-11-20)
 

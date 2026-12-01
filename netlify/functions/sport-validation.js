@@ -1,216 +1,164 @@
-// sport-validation.js — PriceCharting-based sport validation pass
+// sport-validation.js — CardSight-based sport validation pass (was PriceCharting until 2026-12-01)
 //
-// Backs the seller inventory toolbar's "🏷️ Validate Sport" button. Only ever
-// called for cards where detectSport() (app.html) already returned '—' —
-// i.e. the player-name lookup and set/brand fallback both came up empty.
-// Those cards are the fundamentally unscalable gap in a hand-maintained
-// player-name list (see "Sport Classification — imported Sport field
-// override" in CLAUDE.md): a real player CardShow doesn't happen to have
-// hardcoded, on a set CardShow's brand-keyword fallback doesn't recognize.
-//
-// PriceCharting's `console-name` field on a matched product carries an
-// explicit sport category string (e.g. "Baseball Cards", "Football Cards")
-// — the same field comp-lookup.js's pcSportCategory()/scorePCResult()
-// already parse for sport cross-checking during comp pricing. This reuses
-// that exact signal for the opposite direction: given a card with no known
-// sport, resolve one from a matched product's own category tag instead of
-// guessing from player/set text.
+// Backs the seller inventory "🏷️ Validate Sport" action. Only called for cards where detectSport() (app.html)
+// returned '—': no player-name match and no set/brand keyword. Resolves the sport from CardSight's own
+// catalog: GET /v1/catalog/search returns a `segmentName` ("Baseball", "Football", "Pokemon", …) on every
+// card result.
 //
 // POST { player, year, cardSet, cardNumber, parallel }
-// Returns { success: true, sport: 'Baseball'|... | null, tier: 'high'|'none', source: 'pricecharting' }
+// Returns { success: true, sport: 'Baseball'|... | null, tier: 'high'|'none', source: 'cardsight' | null }
+//         { success: false, error: 'cardsight_unavailable' } when the key is missing or rejected / rate limited
 //
-// Deliberately narrower than comp-lookup.js's full PriceCharting flow: no
-// price fetch (fetchPCPrices), no grade-tier selection — only the search +
-// score step, since all this needs is the winning product's console-name.
-//
-// buildPCQuery/scorePCResult are duplicated (not shared) from
-// comp-lookup.js and card-correction.js — both are file-local, unexported
-// functions there, so there's no shared module to import from in this
-// no-build-step app. This copy is the card-correction.js variant (no sport
-// scoring term), not the comp-lookup.js variant (which scores +20/-40 on a
-// sport match) — scoring on sport here would be circular, since sport is
-// exactly what this function exists to resolve. Keep in sync if either
-// source file's scoring logic changes.
+// A sport is only returned when every catalog card that fits the seller's card agrees on it:
+//   - the name must be the same player (last name equal, first names where one starts with the other,
+//     suffixes like "Jr." ignored; same rule as catalog-image-search.js);
+//   - the year is a search filter when the seller has one;
+//   - when some of those cards also have the seller's card number, or every word of the set, only those count;
+//   - close-spelling ("fuzzy") results don't count.
+// Two players with the same name in different sports (and no number/set to tell them apart) → no answer.
+// At most 2 CardSight calls per card (player + set, then player alone). Uses CARDSIGHT_API_KEY and its quota.
 
-const PC_TIMEOUT_MS = 4000;
+const CS_BASE = 'https://api.cardsight.ai/v1';
+const TIMEOUT_MS = 4000;
 
-// Sport words PriceCharting's console-name may carry as a category prefix/
-// suffix (e.g. "2017 Topps Baseball Cards") — same set trading-card-lookup.js's
-// SPORT_PREFIX_RE/SPORT_SUFFIX_RE already recognize. Only the sports CardShow
-// actually has a badge for are mapped; golf/tennis/boxing/mma/wrestling/
-// racing/generic "sports" are recognized-but-unmapped on purpose — better to
-// report no match than invent a CardShow sport label that doesn't exist.
-const SPORT_WORD_RE = /\b(baseball|football|basketball|hockey|soccer|pokemon)\b/i;
-const SPORT_LABEL = {
-  baseball:   'Baseball',
-  football:   'Football',
-  basketball: 'Basketball',
-  hockey:     'Hockey',
-  soccer:     'Soccer',
-  pokemon:    'Pokemon',
-};
-
-function buildPCQuery(card) {
-  const parts = [card.player || '', card.year ? String(card.year) : '', card.cardSet || '']
-    .map(s => s.trim()).filter(Boolean);
-  const num = (card.cardNumber || '').trim();
-  if (num && /^\d+$/.test(num)) parts.push(num);
-  return parts.join(' ').trim();
+// CardSight segment → CardShow sport. Only the sports CardShow has a badge for; any other segment
+// (Magic, golf, wrestling, …) is recognized but gives no answer rather than a made-up label.
+// Soccer is checked first (in sportFromSegment) so a "Football (Soccer)" segment isn't read as Football.
+const SEGMENT_SPORT = [
+  [/\bbaseball\b/i, 'Baseball'],
+  [/\bfootball\b/i, 'Football'],
+  [/\bbasketball\b/i, 'Basketball'],
+  [/\bhockey\b/i, 'Hockey'],
+  [/\bpok[eé]mon\b/i, 'Pokemon'],
+];
+function sportFromSegment(seg) {
+  const s = String(seg || '');
+  if (!s) return null;
+  if (/\bsoccer\b/i.test(s)) return 'Soccer';
+  for (const [re, label] of SEGMENT_SPORT) if (re.test(s)) return label;
+  return null;
 }
 
-// Score a PriceCharting result against the seller's card — bracket/number/
-// year/subset terms only, no sport term (see file header for why).
-function scorePCResult(product, card) {
-  const pName    = (product['product-name'] || '').toLowerCase();
-  const pConsole = (product['console-name'] || '').toLowerCase();
-  let score = 0;
+const clean = v => String(v == null ? '' : v).trim();
+const alnum = v => clean(v).toLowerCase().replace(/[^a-z0-9]/g, '');
+const words = v => clean(v).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
 
-  const bracketMatch = (product['product-name'] || '').match(/\[([^\]]+)\]/);
-  if (bracketMatch) {
-    const bracketContent = bracketMatch[1].toLowerCase();
-    const sellerParallel = (card.parallel || '').toLowerCase();
-    score += (sellerParallel && sellerParallel.includes(bracketContent)) ? 5 : -25;
-  } else {
-    score += 15;
-  }
-
-  const num = (card.cardNumber || '').trim();
-  if (num) {
-    if (pName.includes('#' + num.toLowerCase())) {
-      score += 20;
-    } else {
-      const productNumMatch = pName.match(/#(\w+)/);
-      const productNum = productNumMatch?.[1] || '';
-      if (productNum && productNum !== num.toLowerCase()) score -= 5;
-    }
-  }
-
-  const sellerYear = parseInt(card.year) || 0;
-  if (sellerYear > 0) {
-    const yearMatch = pConsole.match(/\b(19|20)\d{2}\b/);
-    const productYear = yearMatch ? parseInt(yearMatch[0]) : 0;
-    if (productYear > 0) {
-      const delta = Math.abs(productYear - sellerYear);
-      score += delta === 0 ? 15 : delta <= 1 ? -5 : delta <= 3 ? -15 : -30;
-    }
-  }
-
-  const subsetKeywords = ['image variation', 'photo variation', 'rookie cup', 'award winner',
-    'all star', 'short print', 'super short print', 'variation', 'error'];
-  if (subsetKeywords.some(kw => pName.includes(kw))) score -= 15;
-
-  return score;
+const SUFFIX_RE = /\b(jr|sr|ii|iii|iv)\.?$/i;
+function nameParts(n) {
+  const w = words(clean(n).replace(SUFFIX_RE, '')).filter(x => !/^(jr|sr|ii|iii|iv)$/.test(x));
+  return { first: w[0] || '', last: w[w.length - 1] || '' };
 }
-
-// Extract a CardShow sport label from a matched product's console-name.
-// Returns null (not a guess) when no recognized sport word is present —
-// e.g. a console-name of just "Topps Chrome" with no category suffix at all.
-function extractSportFromConsoleName(consoleName) {
-  const match = (consoleName || '').match(SPORT_WORD_RE);
-  if (!match) return null;
-  return SPORT_LABEL[match[1].toLowerCase()] || null;
+function nameMatches(candName, player) {
+  const p = nameParts(player);
+  if (!p.last) return false;
+  return clean(candName).split(/\s*\/\s*/).some(one => {
+    const c = nameParts(one);
+    return c.last === p.last && (!p.first || !c.first || p.first === p.last || c.first.startsWith(p.first) || p.first.startsWith(c.first));
+  });
 }
+// Card number variants: as typed, without dashes, and the part after the last dash (RAU-CSK → CSK).
+function numberMatches(candNum, num) {
+  const a = alnum(candNum), b = alnum(num);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const tail = v => alnum(clean(v).split('-').pop());
+  return tail(candNum) === b || a === tail(num);
+}
+// Every word of the seller's set (minus the year and "Panini") is in the catalog card's release + set name.
+function setMatches(cand, cardSet) {
+  const want = words(cardSet).filter(w => !/^(19|20)\d{2}(-\d{2})?$/.test(w) && w !== 'panini');
+  if (!want.length) return false;
+  const have = new Set(words(`${cand.releaseName || ''} ${cand.setName || ''} ${cand.manufacturerName || ''}`));
+  return want.every(w => have.has(w));
+}
+const yearOf = card => (clean(card.year).match(/\b(19|20)\d{2}\b/) || [])[0] || '';
 
-async function lookupSportFromPriceCharting(card) {
-  const token = process.env.PRICECHARTING_TOKEN;
-  if (!token) return { available: false };
+class Unavailable extends Error {}
 
-  const query = buildPCQuery(card);
-  if (!query) return { available: true, tier: 'none' };
-
+async function search(apiKey, q, year) {
+  const params = new URLSearchParams({ q, type: 'card', take: '25' });
+  if (year) params.set('year', year);
   let res;
   try {
-    res = await fetch(
-      `https://www.sportscardspro.com/api/products?t=${token}&q=${encodeURIComponent(query)}`,
-      { signal: AbortSignal.timeout(PC_TIMEOUT_MS) }
-    );
+    res = await fetch(`${CS_BASE}/catalog/search?${params}`, {
+      headers: { 'X-API-Key': apiKey, Accept: 'application/json' },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
   } catch (err) {
-    console.warn('[sport-validation] PriceCharting request failed:', err.message);
-    return { available: true, tier: 'none' };
+    console.warn('[sport-validation] CardSight request failed:', err.message);
+    return [];
   }
-
-  if (!res.ok) return { available: true, tier: 'none' };
-
+  if (res.status === 401 || res.status === 403 || res.status === 429) throw new Unavailable(`cardsight_${res.status}`);
+  if (!res.ok) { console.warn('[sport-validation] CardSight search', res.status); return []; }
   let data;
-  try { data = await res.json(); } catch { return { available: true, tier: 'none' }; }
-  const products = data?.products || [];
-  if (!products.length) return { available: true, tier: 'none' };
-
-  let best = null;
-  let bestScore = -Infinity;
-  for (const p of products) {
-    const score = scorePCResult(p, card);
-    if (score > bestScore) { bestScore = score; best = p; }
-  }
-
-  // Same "require a real positive signal" bar as card-correction.js's
-  // PriceCharting fallback — PriceCharting's catalog is less structured
-  // than a purpose-built sports-card database, so a weak match isn't
-  // trusted to carry a sport classification that gets written to the DB
-  // and shown to buyers.
-  if (!best || bestScore < 20) return { available: true, tier: 'none' };
-
-  const sport = extractSportFromConsoleName(best['console-name']);
-  if (!sport) return { available: true, tier: 'none' };
-
-  return { available: true, tier: 'high', sport, source: 'pricecharting' };
+  try { data = await res.json(); } catch { return []; }
+  const rows = Array.isArray(data?.results) ? data.results : [];
+  return rows.filter(r => r && (!r.type || r.type === 'card') && r.matchKind !== 'fuzzy');
 }
 
-exports.handler = async (event) => {
-  if (event.httpMethod !== 'POST') {
-    return { statusCode: 405, body: JSON.stringify({ success: false, error: 'method_not_allowed' }) };
-  }
+// The one sport every fitting candidate agrees on, else null. Narrows to number / set matches when any exist.
+function agreeOn(cands, card) {
+  if (!cands.length) return null;
+  let pool = cands;
+  const byNum = clean(card.cardNumber) ? pool.filter(c => numberMatches(c.cardNumber, card.cardNumber)) : [];
+  if (byNum.length) pool = byNum;
+  const bySet = clean(card.cardSet) ? pool.filter(c => setMatches(c, card.cardSet)) : [];
+  if (bySet.length) pool = bySet;
+  const segs = new Set(pool.map(c => clean(c.segmentName).toLowerCase()).filter(Boolean));
+  if (segs.size !== 1) return null;
+  return sportFromSegment(pool.find(c => c.segmentName).segmentName);
+}
 
-  let body;
-  try {
-    body = JSON.parse(event.body || '{}');
-  } catch {
-    return { statusCode: 400, body: JSON.stringify({ success: false, error: 'invalid_json' }) };
+async function resolveSport(card, apiKey) {
+  const year = yearOf(card);
+  const player = clean(card.player);
+  const fits = r => (player ? nameMatches(r.name, player) : true)
+    && (!year || !r.year || String(r.year).includes(year));
+  const queries = [];
+  if (player && clean(card.cardSet)) queries.push(`${player} ${clean(card.cardSet)}`);
+  if (player) queries.push(player);
+  else if (clean(card.cardSet)) queries.push(clean(card.cardSet));
+  let calls = 0;
+  for (const q of [...new Set(queries)].slice(0, 2)) {
+    if (q.length < 2) continue;
+    calls++;
+    const rows = (await search(apiKey, q, year)).filter(fits);
+    // A set-only search can't tell apart cards of different players: the segment still has to agree.
+    const sport = agreeOn(rows, card);
+    if (sport) return { tier: 'high', sport, calls };
+    if (rows.length) return { tier: 'none', calls };   // found the card(s) but no single answer: don't widen
   }
+  return { tier: 'none', calls };
+}
+
+const json = (statusCode, body) => ({ statusCode, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+exports.handler = async (event) => {
+  if (event.httpMethod !== 'POST') return json(405, { success: false, error: 'method_not_allowed' });
+  let body;
+  try { body = JSON.parse(event.body || '{}'); } catch { return json(400, { success: false, error: 'invalid_json' }); }
 
   const card = {
-    player:     body.player     || '',
-    year:       body.year       || '',
-    cardSet:    body.cardSet    || '',
-    cardNumber: body.cardNumber || '',
-    parallel:   body.parallel   || '',
+    player:     clean(body.player),
+    year:       clean(body.year),
+    cardSet:    clean(body.cardSet),
+    cardNumber: clean(body.cardNumber),
+    parallel:   clean(body.parallel),
   };
+  if (!card.player && !card.cardSet) return json(200, { success: true, sport: null, tier: 'none', source: null });
 
-  if (!card.player.trim() && !card.cardSet.trim()) {
-    // Nothing to search PriceCharting with — no API call spent.
-    return {
-      statusCode: 200,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ success: true, sport: null, tier: 'none', source: null }),
-    };
-  }
+  const apiKey = process.env.CARDSIGHT_API_KEY;
+  if (!apiKey) return json(200, { success: false, error: 'cardsight_unavailable', sport: null, tier: 'none' });
 
   try {
-    const result = await lookupSportFromPriceCharting(card);
-
-    if (!result.available) {
-      return {
-        statusCode: 200,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ success: false, error: 'pricecharting_unavailable', sport: null, tier: 'none' }),
-      };
-    }
-
-    return {
-      statusCode: 200,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        success: true,
-        sport:   result.tier === 'high' ? result.sport : null,
-        tier:    result.tier,
-        source:  result.tier === 'high' ? result.source : null,
-      }),
-    };
+    const r = await resolveSport(card, apiKey);
+    return json(200, { success: true, sport: r.tier === 'high' ? r.sport : null, tier: r.tier, source: r.tier === 'high' ? 'cardsight' : null });
   } catch (err) {
+    if (err instanceof Unavailable) return json(200, { success: false, error: 'cardsight_unavailable', reason: err.message, sport: null, tier: 'none' });
     console.error('[sport-validation] unexpected error:', err.message);
-    return {
-      statusCode: 500,
-      body: JSON.stringify({ success: false, error: 'server_error', message: 'Sport validation lookup failed' }),
-    };
+    return json(500, { success: false, error: 'server_error', message: 'Sport validation lookup failed' });
   }
 };
+
+exports._test = { sportFromSegment, nameMatches, numberMatches, setMatches, agreeOn };
