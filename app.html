@@ -3711,6 +3711,24 @@
   }
 
   /* Connected assistants (js/connected-assistants.js) */
+  /* Instagram listings (Profile) */
+  .ig-body { display: grid; gap: 0.5rem; font-size: 0.82rem; line-height: 1.45; }
+  .ig-status { font-weight: 600; color: var(--text); }
+  .ig-status.ig-ok { color: #22c55e; }
+  .ig-muted { color: var(--muted-text, #9aa3c2); font-size: 0.78rem; }
+  .ig-sub { display: block; }
+  .ig-code { font-family: 'DM Mono', monospace; font-size: 1.4rem; letter-spacing: 0.08em; color: var(--accent);
+    background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 0.5rem 0.8rem; justify-self: start; }
+  .ig-steps { margin: 0; padding-left: 1.2rem; color: var(--text); }
+  .ig-btn { min-height: 44px; justify-self: start; }
+  .ig-opt { align-items: flex-start; gap: 0.55rem; min-height: 44px; }
+  .ig-opt input { margin-top: 0.2rem; }
+  .ig-links { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+  .ig-link { background: none; border: 0; color: var(--accent); text-decoration: underline; cursor: pointer;
+    font: inherit; font-size: 0.8rem; min-height: 44px; padding: 0 0.2rem; }
+  .ig-link.ig-danger { color: #f87171; }
+  .ig-warn { color: #f59e0b; font-size: 0.78rem; }
+  .ig-err { color: #f87171; font-size: 0.78rem; }
   .ca-list { display: grid; gap: 0.5rem; margin-bottom: 0.4rem; }
   .ca-row { display: flex; gap: 0.6rem; align-items: center; justify-content: space-between;
     background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 0.7rem; }
@@ -6909,6 +6927,13 @@
           <div class="profile-field-hint" id="gtcrConsentStatus"></div>
         </div>
 
+        <!-- Instagram listings (js/ig-listings.js): verify the dealer's Instagram account and opt in to
+             cards being added from their posts. Hidden until IG_LISTINGS_UI_LAUNCHED (test with ?ig_listings=1). -->
+        <div id="igListingsSection" style="display:none">
+          <div class="profile-field-label">Instagram listings</div>
+          <div id="igListingsBody" class="ig-body" aria-live="polite"></div>
+        </div>
+
         <!-- Connected assistants (seller MCP server). Filled by js/connected-assistants.js; hidden until
              ASSISTANTS_UI_LAUNCHED (test with ?assistants=1). -->
         <div id="assistantsSection" style="display:none">
@@ -8727,7 +8752,7 @@
 <script src="/js/trade-log.js?v=20261129a"></script>
 <script src="/js/quick-bar.js?v=20261129a"></script>
 <script src="/js/card-photo.js?v=20261122a"></script>
-<script src="/js/marketplace-dealer.js?v=20261201a"></script>
+<script src="/js/marketplace-dealer.js?v=20261204a"></script>
 <script src="/js/show-feed-admin.js?v=20261124b"></script>
 <script src="/js/marketplace-holds.js?v=20261209a"></script>
 <script src="/js/marketplace-offers.js?v=20261211a"></script>
@@ -8735,6 +8760,7 @@
 <script src="/js/marketplace-orders.js?v=20261212c"></script>
 <script src="/js/pricing-admin.js?v=20261123a"></script>
 <script src="/js/connected-assistants.js?v=20261130p4"></script>
+<script src="/js/ig-listings.js?v=20261204a"></script>
 <script src="/js/seller-shell.js?v=20261201b"></script>
 <script>
 // ── STATE ──
@@ -22091,6 +22117,7 @@ function openProfile() {
   _gtcrRenderConsent();
   if (GTCR_CONSENT_UI_ENABLED) gtcrLoadConsentState().then(_gtcrRenderConsent);
   if (typeof caOpenInProfile === 'function') caOpenInProfile();
+  if (typeof igOpenInProfile === 'function') igOpenInProfile();
 
   document.getElementById('profileOverlay').classList.add('open');
 }

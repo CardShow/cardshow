@@ -21,6 +21,7 @@
 
 const P = require('../lib/social-pipeline');
 const G = require('../lib/meta-graph');
+const L = require('../lib/listing-import');
 
 const INTEGRATION = 'ig_tags_collector';
 const FIELDS = 'id,caption,permalink,timestamp,username,media_type,media_url,thumbnail_url,'
@@ -52,7 +53,7 @@ async function runCollector({ budgetMs = TIME_BUDGET_MS, maxPages = null, trigge
   }
 
   const started = Date.now();
-  const summary = { trigger, fetched: 0, pages: 0, inserted: 0, caption_only: 0, images: 0, linked_existing: 0, duplicate: 0, failed: 0, deferred: 0 };
+  const summary = { trigger, fetched: 0, pages: 0, inserted: 0, caption_only: 0, images: 0, linked_existing: 0, duplicate: 0, verified: 0, failed: 0, deferred: 0 };
   try {
     const result = await collect(db, igUserId, started, summary, { budgetMs, maxPages });
     Object.assign(summary, result);
@@ -168,6 +169,25 @@ async function ingestItem(db, item) {
     poster_username: P.norm(item.username) || null,
     poster_consented: true,
   };
+
+  // Instagram listings, Phase 1: a dealer's verification post (a CS-XXXXX code in the caption of a
+  // post tagging @cardshow.io). It verifies their account and is never read as a sale or a listing.
+  // Uses the raw caption: cleanCaption() is not involved. A code that doesn't match falls through
+  // to the normal pipeline.
+  if (L.enabled() && item.caption) {
+    let v = null;
+    try { v = await L.tryVerifyFromCaption(db, item.username, item.caption); }
+    catch (err) { console.warn(`[ig-tags] media ${item.id}: verification check failed:`, G.scrub(err.message)); }
+    if (v?.verified) {
+      const { error: vErr } = await db.from('social_posts').insert({
+        post_key: postKey, platform: 'instagram', post_url: permalink, ingest_method: 'ig_tag',
+        caption_clean: null, posted_at: postedAt, status: 'filtered_out', filter_stage: 1,
+        filter_reason: 'ig_verification', purge_after: new Date().toISOString(), ...igFields,
+      });
+      if (vErr && vErr.code !== '23505') console.warn(`[ig-tags] media ${item.id}: verification row:`, vErr.message);
+      return { result: 'verified' };
+    }
+  }
 
   // Draft first: no pipeline stage claims a draft, so extraction can't start
   // before the images are stored. A run that dies here leaves a draft that the

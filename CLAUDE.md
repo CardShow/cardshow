@@ -133,6 +133,10 @@ netlify/functions/oauth-protected-resource.js / oauth-authorization-server.js �
 netlify/lib/oauth-guard.js        → refuseOAuthClient(): every other function that takes a dealer's sign-in refuses assistant (OAuth) tokens
 oauth-consent.html                → /oauth/consent: consent page Supabase's OAuth server sends dealers to; stores what they approved (assistant_grant_consent)
 js/connected-assistants.js        → Profile → Connected assistants (Disconnect) + Assistant activity; switch ASSISTANTS_UI_LAUNCHED (off; test with ?assistants=1) — loaded after js/pricing-admin.js
+js/ig-listings.js                 → Profile → Instagram listings: verify the dealer's Instagram account with a code, opt in; switch IG_LISTINGS_UI_LAUNCHED (off; test with ?ig_listings=1) — loaded after js/connected-assistants.js; see "Instagram posts to listings"
+netlify/lib/listing-import.js     → Instagram listings: verification codes in captions (tag collector); later phases add intent, caption reading, the import job
+supabase/migrations/20261219120000_ig_listings.sql → dealer_social_accounts, dealer_listing_defaults, listing_imports / _images / _items, card_captures entry_point 'instagram', ig_* functions, set_listing_defaults()
+docs/ig-listings-phase0.md        → Instagram listings Phase 0 discovery report (answers to the spec's 11 questions)
 supabase/migrations/20261216120000_mcp_seller_phase3b.sql → Seller MCP Phase 3b: mcp_add_cards (details an assistant read from a chat photo), mcp_photo_links + mcp_photo_upload_link, photo batches 'collecting'
 supabase/migrations/20261218120000_mcp_seller_phase4.sql → Seller MCP Phase 4: trades:write scope, mcp_log_trade, mcp_list_captures / mcp_get_capture, snap_resolve_sale + mcp_resolve_sale_capture, mcp_set_capture_type, mcp_show_report — see "Phase 4" under "Seller MCP server"
 netlify/functions/photo-link.js / photo-link.html → getcardshow.com/photo/<code>: 30-minute link (code is the key) to attach photos to cards added by add_cards, or upload photos for the scan
@@ -461,6 +465,11 @@ Then `20261211120000_marketplace_offer_rules.sql` (dealer offer rules, see "Deal
 and offers behave as before.
 Then `20261212120000_marketplace_orders.sql` (Buy Now and orders, see "Buy Now and orders"). Until it runs, Buy now says it couldn't place
 the order, the dealer app shows no orders, and the 5-minute job logs that `expire_orders` is missing and carries on.
+
+Required for Instagram listings (see "Instagram posts to listings"), after the marketplace migrations and the Show Mode
+sales migration: `supabase/migrations/20261219120000_ig_listings.sql`. Until it runs, Profile → Instagram listings says it's being
+set up, the tag collector ignores verification codes (its call fails and the post goes on through the normal pipeline), and the
+Marketplace panel keeps its defaults on the device only.
 
 Required for the seller MCP server (see "Seller MCP server"), after the pricing migrations (`20261130120000`, `20261205120000`)
 and the RLS lockdown ones: `supabase/migrations/20261213120000_mcp_seller_phase1.sql`. It also points PostgREST's pre-request
@@ -1033,6 +1042,8 @@ Called from `fillFormFromVision` (vision) and several other card-creation paths 
 | `FB_PAGE_ID` | CardShow Facebook Page ID (Phase 3 webhooks, not used yet) |
 | `META_APP_ID` / `META_APP_SECRET` | Meta app. The pair is the app token for the oEmbed fallback in `social-source-check.js`; the secret will also verify webhook signatures (Phase 3) |
 | `META_GRAPH_VERSION` | Graph API version, `v23.0` |
+| `IG_LISTINGS_ENABLED` | Exactly `true` lets the tag collector verify dealers' Instagram accounts (Instagram listings; later phases also import their posts). Off by default |
+| `IG_AUTO_LIST_ENABLED` | Exactly `true` lets the Instagram import job list cards automatically (pilot; also needs `marketplace_settings.ig_auto_list_enabled = true` and the dealer's toggle). Off by default; not used until Phase 5 |
 | `MARKETPLACE_ENABLED` | Must be exactly `true` for the marketplace's scheduled jobs to run (`expire-listing-reservations`, `refresh-card-values`, `recalc-pricing-priorities`, `saved-search-alerts`). Off by default |
 | `MARKETPLACE_MCP_ENABLED` | Must be exactly `true` for the read-only MCP server at `/mcp` to answer. Off by default |
 | `MARKETPLACE_SITE_URL` | Base for links in MCP results and alert emails (default `https://getcardshow.com`); also used by the buyer site |
@@ -7617,6 +7628,59 @@ Admin tab **"💲 Pricing"** (`#adminTabPricing`, `#pricingAdminPanel`, `js/pric
   save, geocode call).
 - **Not built:** no geocoding for organizer-created shows outside the Directory beyond the hourly job (which covers them
   once they have a city and state); no way for the platform owner to drag a pin (manual coordinates only via SQL).
+
+## Instagram posts to listings (Phase 1 built, session 2026-12-04)
+
+Spec: "CardShow: Instagram Posts to Inventory and Marketplace Listings — Build Spec v1" (Stephen, 2026-12-04, given in chat).
+A dealer posts cards for sale on Instagram; CardShow adds them to inventory and (after review, or automatically for pilot dealers)
+lists them on the marketplace. Phase 0 report: `docs/ig-listings-phase0.md`. Decisions (Stephen, 2026-12-04, "go with your
+recommendations"): verify with a code in a **tagged post** (story mentions need the unbuilt webhook; Instagram Login needs App
+Review); "List when ready" pilot-only; lot-priced posts become unpriced cards; caps 100 images/dealer/day + 1,000/day platform.
+**Built: Phase 1.** Phases 2–7 not started.
+
+**Rules for every phase:** only verified, opted-in dealers ever get cards from posts; review by default; nothing writes
+`social_sales` / `show_floor_transactions`; reuse the Graph client, case-scan matching, `card-captures`, `_import_insert()`, GTCR
+`agent_check`, the listing functions (Phase 0 §6: add `_publish_listings_as()` / `_delist_listings_as()`); flags
+`IG_LISTINGS_ENABLED`, `IG_AUTO_LIST_ENABLED`, client `IG_LISTINGS_UI_LAUNCHED` (`?ig_listings=1`).
+
+**Migration `20261219120000_ig_listings.sql`** (re-runnable):
+- `dealer_social_accounts`: one active row per dealer per platform; a verified Instagram username belongs to one dealer (unique
+  index). Code stored only as a sha256 hash (`verify_code_hash`, not readable by the app: column grants), 48h expiry.
+  `listing_opt_in`, `auto_list` (needs opt-in). RLS read-own.
+- `dealer_listing_defaults` (one row per dealer): accepts_offers, ship, flat_shipping_cents (null = ask, 0 = free), pickup,
+  pickup_show_id. Written only by `set_listing_defaults(...)` (same rules as the Marketplace panel; pickup show must be joined).
+- `listing_imports` / `listing_import_images` / `listing_import_items`: as in the spec (+ `claimed_at` on imports for the job's
+  lock). Read-own; no client writes. Empty until Phase 2.
+- `card_captures.entry_point` gains `instagram`. If production has a check on `inventory.source`, the migration only raises a
+  NOTICE (Phase 4 adds `instagram` there, like the seller MCP's `'agent'`).
+- `marketplace_settings.ig_auto_list_enabled` (false): the pilot switch for the auto-list toggle.
+- Functions: `ig_my_account()`, `ig_start_verification(username)` (seller; returns the code once; `username_taken` when another
+  dealer verified it; a different username revokes the old row; max 10 new accounts a day), `ig_complete_verification_service(
+  username, code, ig_user_id)` (service role only; `no_match` / `code_expired` / `username_taken`; single use),
+  `ig_set_listing_options(opt_in, auto_list)` (opt-in allowed before verification; auto-list needs verified + opt-in + the
+  pilot switch), `ig_revoke()` (listings stay).
+
+**Collector** (`ig-tags-collector.js` → `netlify/lib/listing-import.js`): with `IG_LISTINGS_ENABLED=true`, a tagged post whose **raw**
+caption has `CS-XXXXX` codes is checked against the poster's username. A match verifies the account and the post is stored as
+`social_posts` `filtered_out` / `ig_verification` (no images, no caption kept), so it never reaches the sale pipeline. No match
+(or the migration not run) → normal pipeline. Summary counts `verified`. Note: `/tags` only returns posts with @cardshow.io
+**tagged in the photo**, not caption mentions, so the instructions say so.
+
+**App:**
+- Profile → **Instagram listings** (`js/ig-listings.js`, `#igListingsSection`): Not verified (Verify @handle, using the handle typed
+  in the Profile) · Waiting (the code, kept on this device in `igVerifyCode:<handle>` since the server only has its hash; Copy code;
+  steps; "Get a new code") · Verified on <date>. Opt-in checkbox, auto-list checkbox only when the pilot switch is on, Listing
+  defaults (opens the Marketplace panel, marketplace switch only), Stop using this account. A different handle typed shows "Verify
+  @new instead".
+- Marketplace panel defaults are now saved on the account too (`_mkSaveDefaults()` → `set_listing_defaults`; a left pickup show is
+  retried as "next show"). `mkLoadServerDefaults()` (once per sign-in, from `mkUpdateEntry()` and the panel) loads them; account
+  values win over `mkDefaults:<handle>`; with no row yet the device's saved defaults are copied up.
+
+**Tests:** `ig-listings.test.sh` (44 SQL checks), `ig-verify.test.mjs` (14), `ig-listings.e2e.mjs` (27, iPhone 13 + Pixel 7 + Desktop
+Chrome). Not re-run in the build session (they need `python3 -m http.server 8765`): `marketplace-dealer.e2e.mjs`,
+`seller-v2-market.e2e.mjs`, `seller-v2.e2e.mjs`.
+
+**To switch on (pilot):** run the migration; `IG_LISTINGS_ENABLED=true` in Netlify; dealers open the app with `?ig_listings=1`.
 
 ## Seller MCP server (Phases 1–4 built, sessions 2026-11-26 and 2026-11-30)
 
