@@ -7635,7 +7635,8 @@ Spec: "CardShow: Instagram Posts to Inventory and Marketplace Listings — Build
 A dealer posts cards for sale on Instagram; CardShow adds them to inventory and (after review, or automatically for pilot dealers)
 lists them on the marketplace. Phase 0 report: `docs/ig-listings-phase0.md`. Decisions (Stephen, 2026-12-04, "go with your
 recommendations"): verify with a code in a **tagged post** (story mentions need the unbuilt webhook; Instagram Login needs App
-Review); "List when ready" pilot-only; lot-priced posts become unpriced cards; caps 100 images/dealer/day + 1,000/day platform.
+Review); "List when ready" pilot-only; lot-priced posts become unpriced cards; caps 100 images/dealer/day + 1,000/day platform. CardSight plan is **750 calls/month** (confirmed 2026-12-05, shared with
+comps), so imports read every image with Claude and use CardSight only as a cross-check, max ~250 a month (Phase 3).
 **Built: Phase 1.** Phases 2–7 not started.
 
 **Rules for every phase:** only verified, opted-in dealers ever get cards from posts; review by default; nothing writes

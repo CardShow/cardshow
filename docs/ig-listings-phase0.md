@@ -176,9 +176,13 @@ first app open should copy their localStorage defaults into it, so auto-listing 
 - **CardSight:**
   - `identify/card` uses the same `CARDSIGHT_API_KEY` and monthly quota as comps and catalog search
     (`cardsight-identify.js` says so).
-  - The 750/month figure in CLAUDE.md is the free tier. The current plan isn't recorded in the repo; **please
-    confirm the plan**.
+  - **Plan: 750 calls a month** (confirmed by Stephen, 2026-12-05). That's about 25 a day, shared with comp
+    checks, catalog image search, Validate Sport and Show Mode identification.
   - With `all: true` one image is one call, whatever the number of cards.
+  - So CardSight can't read every imported image. Phase 3 plan: Claude (`scan-card`) reads every image; CardSight
+    is only a cross-check, counted in a monthly budget for imports (proposed 250 calls a month, a
+    `marketplace_settings` value) and skipped once it's used up. Without the cross-check a card can still be
+    matched, but never at the "auto-list" confidence level.
 - **Claude:**
   - `scan-card.js` uses `claude-sonnet-4-6`, and so would per-image identification.
   - Each image costs roughly 1.5–2k input tokens plus about 1k output for a case photo: about 1–3 cents an image.
@@ -189,8 +193,9 @@ first app open should copy their localStorage defaults into it, so auto-listing 
   beyond the image downloads. Phase 6's source check costs 1–2 calls per post per day (media id, then oEmbed).
 - **Proposed caps:**
   - 10 images per import;
-  - 100 images per dealer per day (the spec's number; the MCP photo jobs allow 300);
-  - a platform-wide 1,000 images a day in `marketplace_settings` as a cost ceiling;
+  - 100 images per dealer per day (the spec's number; the MCP photo jobs allow 300). These are Claude reads;
+  - a platform-wide 1,000 images a day in `marketplace_settings` as a cost ceiling (Claude);
+  - CardSight cross-checks for imports: 250 a month platform-wide (see above);
   - 20 imports per dealer per day.
 - **Separate finding:** `cardsight-identify.js` and `scan-card.js` have **no sign-in check**. Anyone can call them
   and spend the CardSight quota and Claude credits. Out of scope here, but the new job will call their logic
@@ -242,5 +247,5 @@ URL checks (`checkUrl`, `fetchPhoto`, `privateIp`) should move to `netlify/lib/`
 3. **Lot-priced posts:** create the cards unpriced, as proposed. They can't list (no price), which is safe, and
    review offers "set each price".
 4. **Caps:** 100 images per dealer a day plus a 1,000 a day platform ceiling. Revisit after the pilot numbers.
-
-Also needed from you: the CardSight plan's monthly identify quota (section 9).
+   CardSight (750 calls a month, confirmed 2026-12-05): imports get at most 250 cross-checks a month; Claude reads
+   every image (section 9).
