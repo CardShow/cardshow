@@ -134,7 +134,9 @@ netlify/lib/oauth-guard.js        → refuseOAuthClient(): every other function 
 oauth-consent.html                → /oauth/consent: consent page Supabase's OAuth server sends dealers to; stores what they approved (assistant_grant_consent)
 js/connected-assistants.js        → Profile → Connected assistants (Disconnect) + Assistant activity; switch ASSISTANTS_UI_LAUNCHED (off; test with ?assistants=1) — loaded after js/pricing-admin.js
 js/ig-listings.js                 → Profile → Instagram listings: verify the dealer's Instagram account with a code, opt in; switch IG_LISTINGS_UI_LAUNCHED (off; test with ?ig_listings=1) — loaded after js/connected-assistants.js; see "Instagram posts to listings"
-netlify/lib/listing-import.js     → Instagram listings: verification codes in captions (tag collector); later phases add intent, caption reading, the import job
+netlify/lib/listing-import.js     → Instagram listings: verification codes in captions, post intent (listing / sale / other), tag imports (tag collector); later phases add caption reading and the import job
+js/ig-import.js                   → Instagram listings Phase 2: upload screen #/s/import/instagram (photos + caption, Show Mode outbox op 'ig_import'), Android shared photos — loaded after js/ig-listings.js
+supabase/migrations/20261220120000_ig_listings_intake.sql → Instagram listings Phase 2: daily limits, ig_import_create_service / ig_listing_account_service (collector), ig_import_upload / ig_my_imports (app), mcp_import_cards_from_photos / mcp_import_submit / mcp_my_imports
 supabase/migrations/20261219120000_ig_listings.sql → dealer_social_accounts, dealer_listing_defaults, listing_imports / _images / _items, card_captures entry_point 'instagram', ig_* functions, set_listing_defaults()
 docs/ig-listings-phase0.md        → Instagram listings Phase 0 discovery report (answers to the spec's 11 questions)
 supabase/migrations/20261216120000_mcp_seller_phase3b.sql → Seller MCP Phase 3b: mcp_add_cards (details an assistant read from a chat photo), mcp_photo_links + mcp_photo_upload_link, photo batches 'collecting'
@@ -470,6 +472,9 @@ Required for Instagram listings (see "Instagram posts to listings"), after the m
 sales migration: `supabase/migrations/20261219120000_ig_listings.sql`. Until it runs, Profile → Instagram listings says it's being
 set up, the tag collector ignores verification codes (its call fails and the post goes on through the normal pipeline), and the
 Marketplace panel keeps its defaults on the device only.
+Then `supabase/migrations/20261220120000_ig_listings_intake.sql` (Phase 2: getting posts in). Run it after the seller MCP migrations
+too, or run it again after them: without them it skips the MCP part with a NOTICE. Until it runs, the import screen says it's being
+set up, and the collector sends dealers' listing posts through the sale pipeline as before (the account lookup fails quietly).
 
 Required for the seller MCP server (see "Seller MCP server"), after the pricing migrations (`20261130120000`, `20261205120000`)
 and the RLS lockdown ones: `supabase/migrations/20261213120000_mcp_seller_phase1.sql`. It also points PostgREST's pre-request
@@ -7637,7 +7642,7 @@ lists them on the marketplace. Phase 0 report: `docs/ig-listings-phase0.md`. Dec
 recommendations"): verify with a code in a **tagged post** (story mentions need the unbuilt webhook; Instagram Login needs App
 Review); "List when ready" pilot-only; lot-priced posts become unpriced cards; caps 100 images/dealer/day + 1,000/day platform. CardSight plan is **750 calls/month** (confirmed 2026-12-05, shared with
 comps), so imports read every image with Claude and use CardSight only as a cross-check, max ~250 a month (Phase 3).
-**Built: Phase 1.** Phases 2–7 not started.
+**Built: Phases 1 and 2** (Phase 2 on its own branch/PR after Phase 1's PR). Phases 3–7 not started.
 
 **Rules for every phase:** only verified, opted-in dealers ever get cards from posts; review by default; nothing writes
 `social_sales` / `show_floor_transactions`; reuse the Graph client, case-scan matching, `card-captures`, `_import_insert()`, GTCR
@@ -7682,6 +7687,67 @@ Chrome). Not re-run in the build session (they need `python3 -m http.server 8765
 `seller-v2-market.e2e.mjs`, `seller-v2.e2e.mjs`.
 
 **To switch on (pilot):** run the migration; `IG_LISTINGS_ENABLED=true` in Netlify; dealers open the app with `?ig_listings=1`.
+
+### Phase 2 — getting posts in (session 2026-12-05)
+**Migration `20261220120000_ig_listings_intake.sql`** (after Phase 1; re-runnable):
+- `listing_imports`: status `uploading` (an MCP import before its photos arrive), `list_when_ready`, `quota_day`, `not_before`.
+  `listing_import_images`: `source_url` (a photo link the Phase 3 job fetches) or `storage_path`; `media_type`.
+- **Limits** (`marketplace_settings`): `ig_import_dealer_daily_images` 100, `ig_import_platform_daily_images` 1000,
+  `ig_import_max_images` 10, `ig_import_dealer_daily_imports` 20 (uploads, shares and MCP only). `_ig_import_quota_day()` gives
+  an import the first Pacific day with room for the dealer and the platform; a later day means "Daily limit reached, we'll
+  finish tomorrow" (`waiting_for_limit`; `not_before` = that midnight). Phase 3's job must skip imports before `not_before`.
+- Service role (collector): `ig_listing_account_service(username)` (verified + opted in + not revoked), `ig_import_create_service(
+  {seller_id, import_id, external_id, permalink, caption, posted_at, images})` (idempotent on the media id; refuses a dealer who
+  isn't opted in; raw caption kept, owner-only).
+- Dealer: `ig_import_upload(import_id, source upload|share, caption, permalink, images, list_when_ready)`: photos must already be
+  in `card-captures/<uid>/imports/<import id>/<n>.jpg|png|webp` (checked in `storage.objects`); Instagram-only link, caption ≤ 2,200;
+  idempotent on the phone's id; `list_when_ready` only kept with the pilot switch + the dealer's auto-list (`list_when_ready_off`
+  otherwise). Any seller can upload (it's their own photos); tagged posts still need verified + opted in. `ig_my_imports()`:
+  recent imports + today's use.
+- MCP (only when the seller MCP migrations exist): `mcp_import_cards_from_photos` (preview + confirm, `client_request_id`
+  required; creates `uploading` with upload keys, links stored at once), `mcp_import_submit` (records the photos the server stored,
+  then `received`), `mcp_my_imports`.
+
+**Collector:** with `IG_LISTINGS_ENABLED=true`, after the verification check: poster verified + opted in (`listingAccountFor`) and
+`classifyListingIntent(caption)` = listing → photos downloaded straight into the dealer's import folder (never `social-evidence`),
+`ig_import_create_service`, then a `social_posts` row `filtered_out` / `listing_import` (no caption, no images; dedup only), linked
+back as `listing_imports.social_post_id`. Sale and other posts, a listing post with no readable photo, and every post from anyone
+else go through the sale pipeline exactly as before. A refused import removes its photos and leaves the post unknown (retried next
+run). Summary counts `listing_import`. No job is kicked yet (Phase 3).
+- **Intent** (`netlify/lib/listing-import.js`, pure): sale = sold words (sold, sold to, in/out, pending…) with no listing words;
+  then auctions / bids / breaks / giveaways / raffles / "spots left" = other; then listing words (for sale, available, DM, OBO,
+  firm, shipped, + ship, pick up at, price drop…) or a price ($80, "80 shipped", "asking 80") = listing; else other.
+  "2 sold, rest available" is a listing.
+
+**Upload screen** (`js/ig-import.js`, `#/s/import/instagram`, behind `igEnabled()`): from the Sell / Add sheet ("From an
+Instagram post", `#qaIgImport`), Inventory → Import / Export, the Marketplace page header (`#ss2MkIgBtn`), the Feature guide, and
+Profile → Instagram listings. Up to 10 photos (thumbnails, ✕ to remove), caption, optional post link, Review before listing /
+List when ready (only when allowed), today's use, recent imports with plain statuses (Saved on this phone · Waiting to be read ·
+Daily limit reached, we'll finish tomorrow · Reading the cards · Ready to review · Couldn't read it). Photos resized with
+`_ssCompress()` (falls back to the original if it can't decode). Saved through the Show Mode outbox, op `ig_import` (`igRunOp()`:
+uploads each photo, remembering progress on the op, then `ig_import_upload`); pending ones listed from `igImports:<handle>`.
+Seller shell: route `import` (valid only with `igEnabled()`), panel `#ss2Import` → `#igImportRoot`. Classic view: shows a toast.
+
+**Android share target:** `manifest.webmanifest` `share_target` (POST `/share-target`, multipart, `photos` image/*, title/text/url).
+`sw.js` (cache `cardshow-shell-v2`) stores up to 10 images + the text in IndexedDB `cardshow-share` (store `shares`, key `latest`)
+and redirects (303) to `/app.html#/s/import/instagram?shared=1`; the screen fills in the photos, the caption and the Instagram link
+from the text, then deletes the record (ignored after a day). `_redirects` sends `/share-target` to the app if no worker answers.
+iPhone Safari has no share target: the Feature guide says to use the screen.
+
+**Seller MCP:** `import_cards_from_photos` (inventory:write, idempotent; images as base64 or https links, caption, permalink). The
+server sends the database a summary (type, sha256, size or the link), never the bytes, so preview and confirm are bound to the same
+photos; after the confirm it stores the base64 photos at the keys it was given and calls `mcp_import_submit` only when every photo
+arrived (a retry of the same call finishes a failed upload). `list_imports` (inventory:read). 26 tools now.
+
+**Tests:** `ig-intake.test.sh` (26 SQL checks), `ig-intake-mcp.test.sh` (14 SQL, on the seller MCP Phase 3 + 3b data) +
+`ig-intake-mcp.test.mjs` (10, real server code; `KEEP_DB=1 ./ig-intake-mcp.test.sh` first), `ig-intake.test.mjs` (29: intent +
+collector routing, fakes), `sw-share.test.mjs` (8: sw.js in Node with a fake IndexedDB, manifest, `_redirects`),
+`ig-import.e2e.mjs` (iPhone 13 + Pixel 7 + Desktop Chrome: entry points, photos, link check, offline save + sync, retry, daily
+limit, shared photos, 44px, no sideways scroll, migration not run). `ig-verify.test.mjs` 13 now checks only the verification call;
+`mcp-seller.test.mjs` A08 expects 26 tools.
+
+**Not built here:** `list_import_items` (listing from the MCP; needs Phase 3–5 items); kicking the reader (Phase 3); a sweep that
+fails `uploading` imports nobody finished (Phase 3); a real Android device test of the share target.
 
 ## Seller MCP server (Phases 1–4 built, sessions 2026-11-26 and 2026-11-30)
 

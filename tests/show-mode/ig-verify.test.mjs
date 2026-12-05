@@ -59,7 +59,7 @@ process.env.IG_LISTINGS_ENABLED = 'true';
 {
   const db = fakeDb({ rpc: async () => ({ data: { ok: true }, error: null }) });
   await C.ingestItem(db, item('Wemby PSA 10 sold $850'));
-  ok('13 no code: no completion call', db.rpcCalls.length === 0);
+  ok('13 no code: no completion call', !db.rpcCalls.some(c => c.name === 'ig_complete_verification_service'));
 }
 // ── disabled: codes are ignored ──
 process.env.IG_LISTINGS_ENABLED = '';

@@ -3728,6 +3728,35 @@
     font: inherit; font-size: 0.8rem; min-height: 44px; padding: 0 0.2rem; }
   .ig-link.ig-danger { color: #f87171; }
   .ig-warn { color: #f59e0b; font-size: 0.78rem; }
+  /* Instagram imports: #/s/import/instagram (js/ig-import.js) */
+  .igi-form { display: grid; gap: 0.55rem; }
+  .igi-label { font-size: 0.8rem; font-weight: 600; color: var(--text); margin-top: 0.3rem; }
+  .igi-muted { color: var(--muted-text, #9aa3c2); font-size: 0.78rem; font-weight: 400; }
+  .igi-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 0.5rem; }
+  .igi-thumb { position: relative; aspect-ratio: 1; border-radius: 8px; overflow: hidden; background: var(--card); border: 1px solid var(--border); }
+  .igi-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .igi-x { position: absolute; top: 2px; right: 2px; width: 44px; height: 44px; border: 0; border-radius: 50%;
+    background: rgba(7,8,12,0.55); color: #fff; font-size: 0.95rem; cursor: pointer; }
+  .igi-add { aspect-ratio: 1; min-height: 84px; border: 1px dashed var(--border); border-radius: 8px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 0.2rem; color: var(--accent); cursor: pointer; font-size: 0.78rem; text-align: center; }
+  .igi-add span[aria-hidden] { font-size: 1.4rem; line-height: 1; }
+  .igi-input { width: 100%; box-sizing: border-box; background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+    color: var(--text); padding: 0.6rem 0.7rem; font: inherit; font-size: 0.9rem; min-height: 44px; }
+  textarea.igi-input { resize: vertical; }
+  .igi-opt { align-items: flex-start; gap: 0.55rem; min-height: 44px; }
+  .igi-opt input { margin-top: 0.2rem; }
+  .igi-opt .igi-muted { display: block; }
+  .igi-save { min-height: 48px; margin-top: 0.4rem; }
+  .igi-err { color: #f87171; font-size: 0.82rem; }
+  .igi-note { color: #f59e0b; font-size: 0.82rem; }
+  .igi-lim { margin-top: 0.1rem; }
+  .igi-recent { display: grid; gap: 0.2rem; margin-top: 1rem; }
+  .igi-row { padding: 0.6rem 0; border-top: 1px solid var(--border); display: grid; gap: 0.2rem; min-width: 0; }
+  .igi-row-main { display: flex; flex-wrap: wrap; gap: 0.2rem 0.6rem; align-items: baseline; }
+  .igi-row-status { font-weight: 600; font-size: 0.85rem; color: var(--text); }
+  .igi-row-bad .igi-row-status { color: #f87171; }
+  .igi-row-cap { color: var(--muted-text, #9aa3c2); font-size: 0.8rem; overflow-wrap: anywhere; }
+  .igi-link { color: var(--accent); font-size: 0.8rem; display: inline-flex; align-items: center; min-height: 44px; }
   .ig-err { color: #f87171; font-size: 0.78rem; }
   .ca-list { display: grid; gap: 0.5rem; margin-bottom: 0.4rem; }
   .ca-row { display: flex; gap: 0.6rem; align-items: center; justify-content: space-between;
@@ -7774,6 +7803,10 @@
         <span class="qa-choice-icon" aria-hidden="true">🖼️</span>
         <span class="qa-choice-text"><strong>Use a photo I already have</strong><span>Pick one from your phone or computer</span></span>
       </button>
+      <button class="qa-choice" id="qaIgImport" style="display:none" onclick="qaGo('igImport')">
+        <span class="qa-choice-icon" aria-hidden="true">📥</span>
+        <span class="qa-choice-text"><strong>From an Instagram post</strong><span>The photos and caption of a post you made</span></span>
+      </button>
       <button class="qa-choice" onclick="qaGo('upload')">
         <span class="qa-choice-icon" aria-hidden="true">📊</span>
         <span class="qa-choice-text"><strong>Upload a spreadsheet</strong><span>A CSV or Excel file of your cards</span></span>
@@ -8743,7 +8776,7 @@
 </div>
 
 <!-- Show Mode v2 (flag show_mode_v2). Bump ?v= when it changes: the service worker caches by URL. -->
-<script src="/js/show-mode.js?v=20261129a"></script>
+<script src="/js/show-mode.js?v=20261205a"></script>
 <script src="/js/show-mode-scan.js?v=20261031a"></script>
 <script src="/js/cost-tracking.js?v=20261125a"></script>
 <script src="/js/snap-sell.js?v=20261129a"></script>
@@ -8760,8 +8793,9 @@
 <script src="/js/marketplace-orders.js?v=20261212c"></script>
 <script src="/js/pricing-admin.js?v=20261123a"></script>
 <script src="/js/connected-assistants.js?v=20261130p4"></script>
-<script src="/js/ig-listings.js?v=20261204a"></script>
-<script src="/js/seller-shell.js?v=20261201b"></script>
+<script src="/js/ig-listings.js?v=20261205a"></script>
+<script src="/js/ig-import.js?v=20261205a"></script>
+<script src="/js/seller-shell.js?v=20261205a"></script>
 <script>
 // ── STATE ──
 let inventory = [];
@@ -22361,6 +22395,7 @@ function qaGo(kind) {
   else if (kind === 'photoCase') document.getElementById('bulkScanLibraryInput')?.click();
   else if (kind === 'upload') document.querySelector('#uploadZone input[type="file"]')?.click();
   else if (kind === 'type') openAddCard();
+  else if (kind === 'igImport' && typeof igImportOpen === 'function') igImportOpen();   // js/ig-import.js
   closeQuickActions();
 }
 
@@ -22735,6 +22770,7 @@ const FEATURE_GUIDE = [
     { icon: '📸', name: 'Bulk scan a showcase', desc: 'One photo of a case or tray finds every card in it. Check them over, then add them together.', action: () => document.getElementById('bulkScanInput')?.click() },
     { icon: '🖼️', name: 'Use a photo you already have', desc: 'Pick a photo from your phone or computer: one card fills in Add Card, a whole case finds every card in it.', action: () => openQuickActions('photo') },
     { icon: '📊', name: 'Upload a spreadsheet', desc: 'CSV or Excel. Columns are matched automatically, including Shopify, Ludex and Flipwise exports.', action: () => document.querySelector('#uploadZone input[type="file"]')?.click() },
+    { icon: '📥', name: 'Add cards from an Instagram post', desc: 'Pick the photos from a post you made and paste its caption. CardShow finds the cards and reads your prices; you review them before anything is listed. On Android, install CardShow (Add to Home Screen) and share a post\'s photos to it. On iPhone, use this screen: sharing to CardShow isn\'t supported there.', action: () => igImportOpen(), show: () => typeof igEnabled === 'function' && igEnabled() },
   ]},
   { group: 'At the show', items: [
     { icon: '🎪', name: 'Join a show', desc: 'Add yourself to a show you\'re vending at. It then appears under My Shows, and you can open Show Mode for it.', action: () => openJoinShow() },

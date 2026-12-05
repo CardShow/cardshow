@@ -141,6 +141,7 @@ function igRender(msg) {
         </label>`);
     }
     const links = [];
+    if (typeof igImportOpen === 'function') links.push('<button type="button" class="ig-link" onclick="closeProfile(); igImportOpen()">Add cards from a post</button>');
     if (typeof mkEnabled === 'function' && mkEnabled()) links.push('<button type="button" class="ig-link" onclick="igOpenDefaults()">Listing defaults</button>');
     links.push('<button type="button" class="ig-link ig-danger" onclick="igRevoke()">Stop using this account</button>');
     parts.push(`<div class="ig-links">${links.join(' · ')}</div>`);

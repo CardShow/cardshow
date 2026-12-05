@@ -44,7 +44,7 @@ let _ss2Wrapped = false;
 let _ss2Routing = false;       // set while the router itself calls switchSellerTab()
 let _ss2Moved = [];            // [{ el, parent, next }] for teardown
 const SS2_HASH_RE = /^#\/s\/([a-z]+)(?:\/([a-z]+))?(?:\/([A-Za-z0-9_-]+))?\/?(?:\?(.*))?$/;
-const SS2_ROUTES = ['home', 'inventory', 'shows', 'market', 'sales', 'qr'];
+const SS2_ROUTES = ['home', 'inventory', 'shows', 'market', 'sales', 'qr', 'import'];
 
 function _ss2Mk() { return typeof mkEnabled === 'function' && mkEnabled(); }
 function _ss2Esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -208,6 +208,7 @@ function _ss2Build() {
     <div class="ss2-head ss2-head-row ss2-shows-head">
       <h1 class="ss2-title">Marketplace</h1>
       <div class="ss2-shows-actions">
+        <button type="button" class="btn btn-ghost ss2-cta" id="ss2MkIgBtn" style="display:none" onclick="ss2Go('import/instagram')">From an Instagram post</button>
         <button type="button" class="btn btn-ghost ss2-cta" aria-haspopup="menu" aria-expanded="false" onclick="ss2Menu(event,'mksettings')">Selling settings ▾</button>
       </div>
     </div>
@@ -228,6 +229,7 @@ function _ss2Build() {
       <div id="ss2MkSlotHolds" class="ss2-mk-slot" data-tab="holds"></div>
     </div>`);
   panel('ss2Qr', `<div class="ss2-head"><h1 class="ss2-title">Table QR &amp; storefront</h1></div><div class="ss2-card" id="ss2QrBody"></div>`);
+  panel('ss2Import', `<div id="igImportRoot"></div>`);   // #/s/import/instagram, js/ig-import.js
   panel('ss2SalesHead', `
     <div class="ss2-head ss2-head-row">
       <a class="ss2-back" href="#/s/home" aria-label="Back to Home">${SS2_ICON.chev}</a>
@@ -461,7 +463,10 @@ function _ss2Last() {
     return _ss2Valid(v.split('/')[0]) ? v : 'home';
   } catch (_) { return 'home'; }
 }
-function _ss2Valid(r) { return SS2_ROUTES.includes(r) && (r !== 'market' || _ss2Mk()); }
+function _ss2Valid(r) {
+  return SS2_ROUTES.includes(r) && (r !== 'market' || _ss2Mk())
+    && (r !== 'import' || (typeof igEnabled === 'function' && igEnabled()));   // Instagram imports (js/ig-import.js)
+}
 function _ss2Replace(path) {
   history.replaceState(null, '', location.pathname + location.search + '#/s/' + path);
   ss2Route();
@@ -513,6 +518,7 @@ function _ss2Show(path) {
   show('ss2Shows', _ss2Route === 'shows');
   show('ss2Market', _ss2Route === 'market');
   show('ss2Qr', _ss2Route === 'qr');
+  show('ss2Import', _ss2Route === 'import');
   show('ss2SalesHead', _ss2Route === 'sales');
   const invPanel = document.getElementById('adminInventoryPanel');
   const usesInv = _ss2Route === 'inventory' || _ss2Route === 'sales';
@@ -537,6 +543,7 @@ function _ss2Show(path) {
     if (_ss2Route === 'inventory' && typeof applyInventoryFilters === 'function') applyInventoryFilters();   // current view + filters
   }
   if (_ss2Route === 'qr' && typeof buildSellerQrPanel === 'function') buildSellerQrPanel();
+  if (_ss2Route === 'import' && typeof igImportRender === 'function') igImportRender();
   if (_ss2Route === 'sales' && typeof shRenderBaseline === 'function') {
     shRenderBaseline();
     const strip = document.getElementById('baselineStrip'), none = document.getElementById('ss2BaselineNone');
@@ -584,6 +591,7 @@ function ss2Refresh() {
   if (chip) { chip.textContent = soon ? soon.label : ''; chip.style.display = soon ? '' : 'none'; }
   const dot = document.getElementById('ss2ShowModeDot');
   if (dot) dot.style.display = ss2ShowToday() ? '' : 'none';
+  if (typeof igImportSyncEntry === 'function') igImportSyncEntry();
   const smBtn = document.getElementById('ss2ShowModeBtn');
   if (smBtn) smBtn.style.display = (typeof smIsEnabled === 'function' && smIsEnabled()) ? '' : 'none';
 
@@ -1072,6 +1080,7 @@ function ss2Menu(e, kind) {
   } else if (kind === 'io') {
     html = item('Upload a spreadsheet', "ss2ClosePopAnd(()=>document.querySelector('#uploadZone input[type=file]').click())")
       + `<a role="menuitem" class="tc-dropdown-item ss2-pop-item" href="/downloads/CardShow_Inventory_Template.xlsx" download onclick="_ss2ClosePop()">Download the template</a>`
+      + (typeof igEnabled === 'function' && igEnabled() ? item('Add cards from an Instagram post', "ss2ClosePopAnd(()=>ss2Go('import/instagram'))") : '')
       + item('Export inventory (CSV)', 'ss2ClosePopAnd(exportInventoryCSV)')
       + item('Export inventory (Excel)', 'ss2ClosePopAnd(exportInventoryXLSX)');
   }

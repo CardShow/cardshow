@@ -4,6 +4,9 @@
 // Phase 1: account verification. A dealer gets a code (ig_start_verification) and posts it in
 // the caption of a post that tags @cardshow.io in the photo. The tag collector finds it here and
 // calls ig_complete_verification_service with the service key.
+// Phase 2: a verified, opted-in dealer's tagged post is sorted into listing / sale / other
+// (classifyListingIntent). Listing posts become listing_imports (createTagImport); the rest go
+// through the sale pipeline exactly as before.
 
 // CS- plus 5 characters from the same alphabet the database uses (no I, L, O, 0, 1).
 const CODE_RE = /\bCS-([A-HJKMNP-Z2-9]{5})\b/gi;
@@ -42,4 +45,75 @@ async function tryVerifyFromCaption(db, username, caption, igUserId = null) {
   return { verified: false, tried: codes.length, errors };
 }
 
-module.exports = { enabled, extractVerifyCodes, tryVerifyFromCaption, CODE_RE };
+// ── Phase 2: post intent ─────────────────────────────────────────────────────
+// Only called for verified, opted-in dealers; the sale pipeline's captionFilter() is unchanged.
+// Words that say the cards are for sale (not a price alone).
+const LISTING_WORDS_RE = new RegExp([
+  'for sale', '(?:still )?available', 'avail', 'dm (?:me )?(?:to buy|for (?:price|prices|pricing)|if interested)?',
+  'dms? (?:are )?open', 'pm (?:me|for price)', 'hmu', 'taking offers', 'open to offers', '(?:or )?best offer', 'obo',
+  'firm', 'price drop', 'price(?:d)? to (?:sell|move)', 'shipped', 'ships? free', 'free ship(?:ping)?', '\\+ ?ship(?:ping)?',
+  'plus ship(?:ping)?', 'pick ?up (?:at|@)', 'local pick ?up', 'make (?:me )?an offer', 'first to (?:claim|comment)',
+  'claim(?:ed)? in (?:the )?comments', 'up for grabs', 'selling', 'listed',
+].map(w => `\\b${w}\\b`).join('|'), 'i');
+const PRICE_RE = /\$\s?\d|\b\d{1,5}\s?(?:shipped|obo|firm|each|ea)\b|\b(?:asking|price:?|bin)\s?\$?\s?\d/i;
+const SOLD_RE = /\b(sold|sold to|closed (out )?(the|a|this) deal|let (it|this|her|him) go|cashed out|in\s*\/\s*out|pending)\b/i;
+// Auctions, breaks and giveaways aren't fixed-price listings.
+const NOT_LISTING_RE = /\b(auction|bid(s|ding)?|break(s)?|giveaway|raffle|spots? (left|open))\b/i;
+
+// 'listing' | 'sale' | 'other'. A post with both sold and listing words ("2 sold, rest available")
+// is a listing; review sorts out the sold cards.
+function classifyListingIntent(caption) {
+  const text = String(caption || '').replace(/\s+/g, ' ').trim();
+  if (!text) return 'other';
+  const listingWords = LISTING_WORDS_RE.test(text);
+  if (SOLD_RE.test(text) && !listingWords) return 'sale';
+  if (NOT_LISTING_RE.test(text)) return 'other';
+  if (listingWords || PRICE_RE.test(text)) return 'listing';
+  return 'other';
+}
+
+// The dealer behind an Instagram username, if verified, opted in and not revoked; else null.
+async function listingAccountFor(db, username) {
+  const user = String(username || '').trim();
+  if (!user) return null;
+  const { data, error } = await db.rpc('ig_listing_account_service', { p_username: user });
+  if (error) {
+    if (!/could not find the function|does not exist/i.test(error.message || '')) console.warn('[listing-import] account lookup failed:', error.message);
+    return null;
+  }
+  return data && data.ok ? { sellerId: data.seller_id, autoList: !!data.auto_list } : null;
+}
+
+// Photos of a listing import go in the dealer's own folder of the private card-captures bucket.
+const CAPTURE_BUCKET = 'card-captures';
+function importImagePath(sellerId, importId, idx, mediaType) {
+  const ext = mediaType === 'image/png' ? 'png' : mediaType === 'image/webp' ? 'webp' : 'jpg';
+  return `${sellerId}/imports/${importId}/${idx}.${ext}`;
+}
+
+// Stores the photos (already downloaded: [{buf, mediaType}]) and records the import.
+// Returns { importId, already, images } or throws. Removes its photos if the import isn't created.
+async function createTagImport(db, { sellerId, item, permalink, postedAt, photos }) {
+  const importId = require('crypto').randomUUID();
+  const images = [];
+  for (const p of photos.slice(0, 10)) {
+    const idx = images.length;
+    const path = importImagePath(sellerId, importId, idx, p.mediaType);
+    const { error } = await db.storage.from(CAPTURE_BUCKET).upload(path, p.buf, { contentType: p.mediaType, upsert: true });
+    if (error) throw new Error(`photo upload failed: ${error.message}`);
+    images.push({ idx, path, media_type: p.mediaType });
+  }
+  const cleanup = () => images.length && db.storage.from(CAPTURE_BUCKET).remove(images.map(i => i.path)).catch(() => {});
+  const { data, error } = await db.rpc('ig_import_create_service', { p_args: {
+    seller_id: sellerId, import_id: importId, external_id: String(item.id), permalink,
+    caption: item.caption || null, posted_at: postedAt, images } });
+  if (error || !data || data.error) {
+    await cleanup();
+    throw new Error(`import not created: ${(error && error.message) || (data && data.error) || 'no answer'}`);
+  }
+  if (data.already) await cleanup();
+  return { importId: data.import && data.import.id, already: !!data.already, images: data.already ? 0 : images.length };
+}
+
+module.exports = { enabled, extractVerifyCodes, tryVerifyFromCaption, CODE_RE,
+  classifyListingIntent, listingAccountFor, createTagImport, importImagePath, CAPTURE_BUCKET };

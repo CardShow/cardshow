@@ -83,6 +83,12 @@ KEEP_DB=1 ./mcp-seller-phase4.test.sh && node mcp-seller-phase4.test.mjs  # Phas
 ./ig-listings.test.sh                        # Instagram listings Phase 1: verification codes, options, defaults, import tables, access (44 checks)
 node ig-verify.test.mjs                     # Instagram listings Phase 1: codes in the tag collector (fake Supabase, 14 checks; npm install at the repo root first)
 node ig-listings.e2e.mjs "iPhone 13"        # Profile → Instagram listings + listing defaults on the account (serves pages from disk; also "Pixel 7", "Desktop Chrome")
+./ig-intake.test.sh                          # Instagram listings Phase 2: tag imports, uploads, daily limits, access (builds on the Phase 1 data, 26 checks)
+./ig-intake-mcp.test.sh                      # Phase 2 MCP functions on the seller MCP Phase 3 + 3b data (14 checks)
+KEEP_DB=1 ./ig-intake-mcp.test.sh && node ig-intake-mcp.test.mjs  # import_cards_from_photos / list_imports through the real server code (10 checks)
+node ig-intake.test.mjs                     # post intent + the tag collector's listing routing (fakes, 29 checks)
+node sw-share.test.mjs                      # Android share target: sw.js in Node with a fake IndexedDB, manifest, _redirects (8 checks)
+node ig-import.e2e.mjs "iPhone 13"          # upload screen #/s/import/instagram: entry points, offline save + sync, limits, shared photos (also "Pixel 7", "Desktop Chrome")
 ```
 
 ## Buyer site support
