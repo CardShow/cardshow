@@ -7683,8 +7683,8 @@ caption has `CS-XXXXX` codes is checked against the poster's username. A match v
   values win over `mkDefaults:<handle>`; with no row yet the device's saved defaults are copied up.
 
 **Tests:** `ig-listings.test.sh` (44 SQL checks), `ig-verify.test.mjs` (14), `ig-listings.e2e.mjs` (27, iPhone 13 + Pixel 7 + Desktop
-Chrome). Not re-run in the build session (they need `python3 -m http.server 8765`): `marketplace-dealer.e2e.mjs`,
-`seller-v2-market.e2e.mjs`, `seller-v2.e2e.mjs`.
+Chrome). `marketplace-dealer.e2e.mjs`, `seller-v2-market.e2e.mjs` and `seller-v2.e2e.mjs` (they need `python3 -m http.server 8765`)
+were re-run in the Phase 2 session with Phases 1 + 2 in place: all pass.
 
 **To switch on (pilot):** run the migration; `IG_LISTINGS_ENABLED=true` in Netlify; dealers open the app with `?ig_listings=1`.
 
@@ -7744,7 +7744,8 @@ arrived (a retry of the same call finishes a failed upload). `list_imports` (inv
 collector routing, fakes), `sw-share.test.mjs` (8: sw.js in Node with a fake IndexedDB, manifest, `_redirects`),
 `ig-import.e2e.mjs` (iPhone 13 + Pixel 7 + Desktop Chrome: entry points, photos, link check, offline save + sync, retry, daily
 limit, shared photos, 44px, no sideways scroll, migration not run). `ig-verify.test.mjs` 13 now checks only the verification call;
-`mcp-seller.test.mjs` A08 expects 26 tools.
+`mcp-seller.test.mjs` A08 expects 26 tools. Seller MCP SQL suites Phase 2/3/3b fail a few "today's show" checks when the
+UTC date is ahead of Pacific (evening in the US): their fixtures use `current_date`; run them with `PGTZ=America/Los_Angeles`.
 
 **Not built here:** `list_import_items` (listing from the MCP; needs Phase 3–5 items); kicking the reader (Phase 3); a sweep that
 fails `uploading` imports nobody finished (Phase 3); a real Android device test of the share target.
