@@ -147,7 +147,8 @@ const smStore = {
 // client_sale_id). Ops: capture_row, capture_update, sale, void, add_item,
 // attach_capture, plus the cost/stock-code writes from js/cost-tracking.js
 // (cost_upsert, sale_cost, sale_cost_delete, stock_codes, stock_code_set) and
-// Snap & Log's from js/snap-sell.js (snap_sale, snap_void, snap_resolve, snap_link).
+// Snap & Log's from js/snap-sell.js (snap_sale, snap_void, snap_resolve, snap_link), and
+// Instagram imports from js/ig-import.js (ig_import: photos + the post's caption).
 // Photo uploads run separately (_smUploadCaptures) since they're large.
 // ════════════════════════════════════════════════════════════════════════════
 let _smDraining = false;
@@ -236,6 +237,7 @@ async function _smRunOp(op) {
       case 'inv_snapshot':   return typeof shRunOp === 'function' ? await shRunOp(op) : 'retry';
       case 'trade_save':
       case 'trade_delete':   return typeof tlRunOp === 'function' ? await tlRunOp(op) : 'retry';
+      case 'ig_import':      return typeof igRunOp === 'function' ? await igRunOp(op) : 'retry';
       default:               return 'done';
     }
   } catch (e) {

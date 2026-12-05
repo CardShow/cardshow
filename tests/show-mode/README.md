@@ -80,6 +80,15 @@ node marketplace-orders.e2e.mjs "iPhone 13" # Dealer Orders panel, payment metho
 TITO_FIXTURE_DIR=/path/to/csvs ./trades.test.sh # Trades + Show Home: Tito's Nov 7 Show Report via dealer_show_report(), then show-home.test.sql (fresh db, runs the migrations itself)
 ./mcp-seller-phase4.test.sh                 # Seller MCP Phase 4: log_trade, captures, resolve / change type, show report, access (builds on the Phase 3 + 3b data, 42 checks)
 KEEP_DB=1 ./mcp-seller-phase4.test.sh && node mcp-seller-phase4.test.mjs  # Phase 4 through the real server code (17 checks)
+./ig-listings.test.sh                        # Instagram listings Phase 1: verification codes, options, defaults, import tables, access (44 checks)
+node ig-verify.test.mjs                     # Instagram listings Phase 1: codes in the tag collector (fake Supabase, 14 checks; npm install at the repo root first)
+node ig-listings.e2e.mjs "iPhone 13"        # Profile → Instagram listings + listing defaults on the account (serves pages from disk; also "Pixel 7", "Desktop Chrome")
+./ig-intake.test.sh                          # Instagram listings Phase 2: tag imports, uploads, daily limits, access (builds on the Phase 1 data, 26 checks)
+./ig-intake-mcp.test.sh                      # Phase 2 MCP functions on the seller MCP Phase 3 + 3b data (14 checks)
+KEEP_DB=1 ./ig-intake-mcp.test.sh && node ig-intake-mcp.test.mjs  # import_cards_from_photos / list_imports through the real server code (10 checks)
+node ig-intake.test.mjs                     # post intent + the tag collector's listing routing (fakes, 29 checks)
+node sw-share.test.mjs                      # Android share target: sw.js in Node with a fake IndexedDB, manifest, _redirects (8 checks)
+node ig-import.e2e.mjs "iPhone 13"          # upload screen #/s/import/instagram: entry points, offline save + sync, limits, shared photos (also "Pixel 7", "Desktop Chrome")
 ```
 
 ## Buyer site support

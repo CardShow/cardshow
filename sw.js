@@ -6,8 +6,13 @@
 // to the network (live inventory, sales and auth are never served from cache).
 // app.html is network-first, so a fresh deploy is picked up on the next online
 // load; the cached copy is only used when the network fails or is too slow.
+//
+// Share target (Android, installed app; manifest.webmanifest "share_target"):
+// POST /share-target with photos + text is stored in IndexedDB 'cardshow-share'
+// and the seller lands on the Instagram import screen, which picks it up
+// (js/ig-import.js). Nothing is uploaded here.
 
-const CACHE = 'cardshow-shell-v1';
+const CACHE = 'cardshow-shell-v2';
 const SHELL = [
   '/app.html',
   '/qrcode.min.js',
@@ -68,8 +73,47 @@ function staleWhileRevalidate(req) {
   );
 }
 
+const SHARE_DB = 'cardshow-share';
+const SHARE_MAX_FILES = 10;
+const SHARE_LANDING = '/app.html#/s/import/instagram?shared=1';
+
+function shareDb() {
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.open(SHARE_DB, 1);
+    r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains('shares')) r.result.createObjectStore('shares'); };
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+
+// Keeps the shared photos (images only, at most 10) and text for the import screen,
+// then sends the seller there. Always redirects, even if reading the share fails.
+async function handleShare(req) {
+  try {
+    const form = await req.formData();
+    const files = form.getAll('photos')
+      .filter(f => f && typeof f === 'object' && /^image\//.test(f.type || ''))
+      .slice(0, SHARE_MAX_FILES);
+    const text = ['title', 'text', 'url'].map(k => form.get(k)).filter(v => typeof v === 'string' && v.trim())
+      .join('\n').slice(0, 4000);
+    const d = await shareDb();
+    await new Promise((resolve, reject) => {
+      const tx = d.transaction('shares', 'readwrite');
+      tx.objectStore('shares').put({ files, text, at: Date.now() }, 'latest');
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+    d.close();
+  } catch (e) { /* the import screen opens empty */ }
+  return Response.redirect(new URL(SHARE_LANDING, self.location.origin).href, 303);
+}
+
 self.addEventListener('fetch', event => {
   const req = event.request;
+  if (req.method === 'POST' && new URL(req.url).pathname === '/share-target') {
+    event.respondWith(handleShare(req));
+    return;
+  }
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
