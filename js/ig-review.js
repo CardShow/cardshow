@@ -157,16 +157,17 @@ function _igrDraw() {
       <h1 class="ss2-title">Cards from Instagram</h1>
       <div class="ss2-shows-actions"><button type="button" class="btn btn-ghost ss2-cta" onclick="ss2Go('import/instagram')">Add a post</button></div>
     </div>`;
-  if (!_igr) { root.innerHTML = head + '<div class="ss2-card"><div class="ss2-row-meta">Loading…</div></div>'; return; }
-  if (_igr.unavailable) { root.innerHTML = head + '<div class="ss2-card"><div class="igi-note">Reviewing cards from Instagram is still being set up.</div></div>'; return; }
-  if (_igr.offline && !_igr.imports) { root.innerHTML = head + '<div class="ss2-card"><div class="ss2-row-meta">Can\'t load your cards without a signal.</div></div>'; return; }
+  const sync = typeof igSyncHTML === 'function' ? igSyncHTML() : '';
+  if (!_igr) { root.innerHTML = head + sync + '<div class="ss2-card"><div class="ss2-row-meta">Loading…</div></div>'; return; }
+  if (_igr.unavailable) { root.innerHTML = head + sync + '<div class="ss2-card"><div class="igi-note">Reviewing cards from Instagram is still being set up.</div></div>'; return; }
+  if (_igr.offline && !_igr.imports) { root.innerHTML = head + sync + '<div class="ss2-card"><div class="ss2-row-meta">Can\'t load your cards without a signal.</div></div>'; return; }
   const imports = (_igr.imports || []).filter(imp => (imp.items || []).some(it => it.status === 'pending' || it.status === 'needs_look'));
   if (!imports.length) {
-    root.innerHTML = head + `<div class="ss2-card"><div class="ss2-caught-up">Nothing to review</div>
+    root.innerHTML = head + sync + `<div class="ss2-card"><div class="ss2-caught-up">Nothing to review</div>
       <p class="ss2-row-meta">Cards from your Instagram posts show up here once they're read.</p></div>`;
     return;
   }
-  root.innerHTML = head + `<p class="ss2-lede">Check each card, fix anything that's wrong, then add them. Nothing goes on sale until you say so.</p>`
+  root.innerHTML = head + sync + `<p class="ss2-lede">Check each card, fix anything that's wrong, then add them. Nothing goes on sale until you say so.</p>`
     + imports.map(_igrImportHTML).join('');
 }
 

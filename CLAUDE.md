@@ -148,6 +148,9 @@ netlify/functions/ig-import-add.js → POST {item_ids, overrides, list} with a s
 js/ig-review.js                   → Instagram listings Phase 5: review inbox #/s/import/review (alias #/s/market/imports), Home row, Marketplace "From Instagram" box, Market badge count — loaded after js/ig-import.js
 netlify/lib/ig-auto-list.js       → Instagram listings Phase 5: listItems() (Add & list), autoList() (pilot: list ready cards after the read) + the one summary email
 supabase/migrations/20261223120000_ig_listings_review.sql → Instagram listings Phase 5: _publish_listings_as() (publish_listings is a wrapper), ig_review_imports, ig_import_reject_items, ig_import_list_items, auto-list check + summary claim
+supabase/migrations/20261225120000_ig_listings_sync.sql → Instagram listings Phase 6: _delist_listings_as() (delist_listings is a wrapper), listing_import_notices, ig_sync_* (deleted post, caption changes, notices, re-list)
+netlify/functions/ig-listing-source-check.js → Scheduled (daily 10:37 UTC, needs IG_LISTINGS_ENABLED=true): are dealers' tagged posts still up, did their captions change
+js/ig-sync.js                     → Instagram listings Phase 6: post updates on Home (Needs you), the review screen and Edit Card — loaded after js/ig-review.js
 netlify/lib/gtcr-agent.js        → GTCR stolen/lost check through gtcr-trust-check.js agent_check (seller MCP + Instagram import)
 supabase/migrations/20261221120000_ig_listings_reader.sql → Instagram listings Phase 3: import job claim / finish / fail with backoff, CardSight monthly budget (ig_import_usage), expired uploads, pickup shows
 supabase/migrations/20261220120000_ig_listings_intake.sql → Instagram listings Phase 2: daily limits, ig_import_create_service / ig_listing_account_service (collector), ig_import_upload / ig_my_imports (app), mcp_import_cards_from_photos / mcp_import_submit / mcp_my_imports
@@ -496,6 +499,8 @@ Then `supabase/migrations/20261222120000_ig_listings_add.sql` (Phase 4: adding r
 migration too, for stock codes). Its check query returns 5.
 Then `supabase/migrations/20261223120000_ig_listings_review.sql` (Phase 5: review inbox and listing). Until it runs, the review
 screen says it's being set up and nothing is counted. Its check query returns 6.
+Then `supabase/migrations/20261225120000_ig_listings_sync.sql` (Phase 6: keeping listings in sync with the post). Until it runs,
+the daily check fails with a console error and no post updates show. Its check query returns 6.
 
 Required for the seller MCP server (see "Seller MCP server"), after the pricing migrations (`20261130120000`, `20261205120000`)
 and the RLS lockdown ones: `supabase/migrations/20261213120000_mcp_seller_phase1.sql`. It also points PostgREST's pre-request
@@ -7660,7 +7665,7 @@ Admin tab **"💲 Pricing"** (`#adminTabPricing`, `#pricingAdminPanel`, `js/pric
 - **Not built:** no geocoding for organizer-created shows outside the Directory beyond the hourly job (which covers them
   once they have a city and state); no way for the platform owner to drag a pin (manual coordinates only via SQL).
 
-## Instagram posts to listings (Phases 1–5 built, sessions 2026-12-04 to 2026-12-08)
+## Instagram posts to listings (Phases 1–6 built, sessions 2026-12-04 to 2026-12-08)
 
 Spec: "CardShow: Instagram Posts to Inventory and Marketplace Listings — Build Spec v1" (Stephen, 2026-12-04, given in chat).
 A dealer posts cards for sale on Instagram; CardShow adds them to inventory and (after review, or automatically for pilot dealers)
@@ -7668,7 +7673,7 @@ lists them on the marketplace. Phase 0 report: `docs/ig-listings-phase0.md`. Dec
 recommendations"): verify with a code in a **tagged post** (story mentions need the unbuilt webhook; Instagram Login needs App
 Review); "List when ready" pilot-only; lot-priced posts become unpriced cards; caps 100 images/dealer/day + 1,000/day platform. CardSight plan is **750 calls/month** (confirmed 2026-12-05, shared with
 comps), so imports read every image with Claude and use CardSight only as a cross-check, max ~250 a month (Phase 3).
-**Built: Phases 1–5** (all on PR #112, at Stephen's request; Phase 3 tested on the deploy preview 2026-12-08). Phases 6–7 not started.
+**Built: Phases 1–6** (all on PR #112, at Stephen's request; Phase 3 tested on the deploy preview 2026-12-08). Phase 7 not started.
 
 **Rules for every phase:** only verified, opted-in dealers ever get cards from posts; review by default; nothing writes
 `social_sales` / `show_floor_transactions`; reuse the Graph client, case-scan matching, `card-captures`, `_import_insert()`, GTCR
@@ -7929,6 +7934,49 @@ card?, Skip, Add & list payload + toast, Add to inventory only, Not a card, 44px
 
 **Not built here:** "List as a bundle" for lot-priced cards (they're added unpriced; the caption's lot price is shown); editing
 Features / serial / print run in review (the parallel split handles RC / Auto / 17/50); a review of cards added automatically.
+
+### Phase 6 — keeping listings in sync with the post (session 2026-12-08)
+**Migration `20261225120000_ig_listings_sync.sql`** (after Phase 5; re-runnable; check query returns 6):
+- `_delist_listings_as(seller, ids, actor_type, actor_id, reason)` (service role only): `delist_listings()`'s body; the reason goes in
+  `listing_events.detail`. `delist_listings(ids)` is now a wrapper, same results.
+- `listing_import_items.synced_price_cents` / `price_synced_at` (the last price the sync wrote), `listing_imports.caption_changed_at`.
+- `listing_import_notices` (read-own; one per import and kind; `inventory_ids`, `detail`, `dismissed_at`). Kinds: `post_deleted`,
+  `post_sold`, `price_updated`, `mark_post_sold`. New cards on a dismissed notice open it again; the same cards don't.
+- Service role: `ig_sync_due_service(limit)` (ig_tag / ig_connected imports from the last 90 days with an added / listed / duplicate
+  card, not known deleted, not checked in 20 hours; items in photo order), `ig_sync_checked_service(import)`,
+  `ig_sync_post_deleted_service(import)` (active listings → delisted, reason `source_deleted`, cards kept; runs once),
+  `ig_sync_caption_service(import, caption, caption_read, items [{item_id, sold, price_cents}], post_sold)`:
+  - sold (a card, or the whole post) → listing taken down (reason `caption_sold`), `post_sold` notice; **never marked sold**;
+    a held / ordered card stays held; `post_sold` → `sold_marked_at`;
+  - new price → `inventory.price` updated only when the card isn't sold or reserved, the dealer didn't set the price in review
+    (`edited_fields`), and the card's price still equals the last price from the post (`synced_price_cents`, else the caption price,
+    else 0); `price_updated` notice with from/to cents.
+  Every check also adds `mark_post_sold` for cards sold on CardShow or at the table (trades left out) unless the post says sold.
+- Dealer: `ig_sync_notices()` (open notices with each card's state, the post link), `ig_sync_notice_dismiss(id)`,
+  `ig_sync_relist(id)` (post_deleted only: `_publish_listings_as` for its cards, closes the notice).
+
+**Job** (`ig-listing-source-check.js`, daily 10:37 UTC, needs `IG_LISTINGS_ENABLED=true`, 22s budget, 40 posts): media id
+(`id,caption`) → our `/tags` feed (4 pages; gives the caption, never proves deletion) → oEmbed (app token). Only oEmbed "does not exist"
+(24, or 100 with that message) deletes; anything else is unknown and retried (not marked checked). A caption whose sha256 differs from
+`caption_hash` is re-read: empty → nothing; "SOLD" with no price (`classifyListingIntent` + `captionHasPrice`) → whole post sold without
+Claude; else `readCaption()` with the cards already found (labels from the items, numbered in photo order); intent sale → whole post;
+per-card `sold` / price (own, else "each"). A failed read is retried next run. Health row `ig_listing_source_check`.
+**Not verified live:** which Graph route gives captions for another account's tagged posts (the tag feed should); oEmbed gives none.
+
+**App** (`js/ig-sync.js`, behind `igEnabled()`): notices load with the review count (wraps `igReviewLoad` / `igReviewReset`).
+Home → Needs you: one row per notice ("Your Instagram post was deleted, so 3 listings were taken down", "…says 2 cards sold, so they're
+off sale", "Price updated from your Instagram post on 1 card", "2 cards from your Instagram post sold · Mark your post sold"), each
+opening `#/s/import/review`, which now starts with "Updates from your Instagram posts": the cards (stock code, price change $50 → $40),
+**Re-list** / Keep them down, **Log the sale** per card (opens the Sell Drawer; nothing recorded until the dealer confirms), Open my post,
+Got it / Done. Edit Card shows "Price updated from your Instagram post (was $50)" under the price (`openCEM` wrapped after load).
+
+**Tests:** `ig-sync.test.sh` (18 SQL checks), `ig-sync.test.mjs` (14: deleted / unknown / no token / oEmbed only / unchanged caption /
+SOLD rule / per-card / each price / Claude reads a sale / Claude busy / token error / nothing due / caption as data / flag off),
+`ig-sync.e2e.mjs` (iPhone 13, Pixel 7, Desktop Chrome). `ig-review` (SQL + e2e), `marketplace-listings`, `seller-v2`,
+`seller-v2-market` unchanged.
+
+**Not built here:** re-reading a changed caption's pickup / offers / shipping onto listings (only sold and prices); a "Re-list" for cards
+the caption said sold but the dealer didn't sell; anything for uploads and shares (no post).
 
 ## Seller MCP server (Phases 1–4 built, sessions 2026-11-26 and 2026-11-30)
 

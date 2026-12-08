@@ -3761,6 +3761,17 @@
   .ig-err { color: #f87171; font-size: 0.78rem; }
   /* Instagram review inbox: #/s/import/review (js/ig-review.js) */
   .igr-import { display: grid; gap: 0.7rem; margin-bottom: 1rem; min-width: 0; }
+  .igs-section { margin-bottom: 1.2rem; }
+  .igs-notice { display: grid; gap: 0.5rem; margin-bottom: 0.7rem; min-width: 0; border-left: 3px solid var(--accent); }
+  .igs-title { font-weight: 700; font-size: 0.95rem; }
+  .igs-cards { display: grid; gap: 0.35rem; min-width: 0; }
+  .igs-card { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; min-width: 0; font-size: 0.85rem; }
+  .igs-card-title { min-width: 0; overflow-wrap: anywhere; }
+  .igs-card-right { flex: none; color: var(--muted-text, var(--muted)); font-size: 0.8rem; }
+  .igs-code { font-family: 'DM Mono', monospace; font-size: 0.75rem; color: var(--accent); }
+  .igs-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .igs-btn { min-height: 44px; text-decoration: none; display: inline-flex; align-items: center; }
+  .igs-price-note { margin-top: 0.35rem; font-size: 0.78rem; color: var(--accent); }
   .igr-post { display: flex; gap: 0.8rem; align-items: flex-start; min-width: 0; }
   .igr-post-img { width: 84px; height: 84px; flex: none; border-radius: 8px; object-fit: cover; background: var(--card); border: 1px solid var(--border); }
   .igr-post-main { display: grid; gap: 0.25rem; min-width: 0; }
@@ -8840,8 +8851,9 @@
 <script src="/js/connected-assistants.js?v=20261130p4"></script>
 <script src="/js/ig-listings.js?v=20261205a"></script>
 <script src="/js/ig-import.js?v=20261208b"></script>
-<script src="/js/ig-review.js?v=20261208a"></script>
-<script src="/js/seller-shell.js?v=20261208a"></script>
+<script src="/js/ig-review.js?v=20261208b"></script>
+<script src="/js/ig-sync.js?v=20261208a"></script>
+<script src="/js/seller-shell.js?v=20261208b"></script>
 <script>
 // ── STATE ──
 let inventory = [];

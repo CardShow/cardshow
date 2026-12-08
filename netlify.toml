@@ -85,6 +85,10 @@
 [functions."ig-listing-import-sweep"]
   schedule = "*/10 * * * *"
 
+# Instagram listings Phase 6: daily check that dealers' posts are still up and their captions unchanged.
+[functions."ig-listing-source-check"]
+  schedule = "37 10 * * *"
+
 # The import job crops photos with sharp (a native module): ship it as installed, don't bundle it.
 [functions."ig-listing-import-background"]
   external_node_modules = ["sharp"]

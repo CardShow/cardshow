@@ -1236,6 +1236,7 @@ function _ss2RenderNeeds(c, mk) {
   }
   const igN = typeof igReviewCount === 'function' ? igReviewCount() : 0;
   if (igN) row(igN, `${igN} card${igN === 1 ? '' : 's'} from Instagram to review`, 'Check them, then add and list', "ss2Go('import/review')");
+  if (typeof igSyncNeedsRows === 'function') igSyncNeedsRows().forEach(r => row(r.n, _ss2Esc(r.title), _ss2Esc(r.meta), r.js));
   const snap = typeof ssNeedsDetails === 'function' ? ssNeedsDetails().length : 0;
   if (snap) row(snap, plural(snap, 'Snap &amp; Log capture') + ' need card details', 'Add the cards', 'ss2OpenSnapNeeds()');
   const counts = {};
