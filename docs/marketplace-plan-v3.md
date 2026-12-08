@@ -650,6 +650,8 @@ Same as v1, plus:
 
 ## Phase 5: eBay and Shopify sync
 
+> **eBay backlog plan (2026-12-08):** comps, cross-listing and two-way delisting, with keys, phases and open decisions, are in `docs/ebay-integration-plan.md`.
+
 Same as v1:
 - Dealers connect eBay and Shopify; tokens are stored encrypted.
 - Check for eBay orders every 2–3 minutes; when a CardShow sale happens, set eBay quantity to 0.

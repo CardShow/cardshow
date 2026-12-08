@@ -139,6 +139,7 @@ js/ig-import.js                   → Instagram listings Phase 2: upload screen 
 supabase/migrations/20261220120000_ig_listings_intake.sql → Instagram listings Phase 2: daily limits, ig_import_create_service / ig_listing_account_service (collector), ig_import_upload / ig_my_imports (app), mcp_import_cards_from_photos / mcp_import_submit / mcp_my_imports
 supabase/migrations/20261219120000_ig_listings.sql → dealer_social_accounts, dealer_listing_defaults, listing_imports / _images / _items, card_captures entry_point 'instagram', ig_* functions, set_listing_defaults()
 docs/ig-listings-phase0.md        → Instagram listings Phase 0 discovery report (answers to the spec's 11 questions)
+docs/ebay-integration-plan.md     → eBay backlog plan: comps, cross-listing, two-way delisting (not started)
 supabase/migrations/20261216120000_mcp_seller_phase3b.sql → Seller MCP Phase 3b: mcp_add_cards (details an assistant read from a chat photo), mcp_photo_links + mcp_photo_upload_link, photo batches 'collecting'
 supabase/migrations/20261218120000_mcp_seller_phase4.sql → Seller MCP Phase 4: trades:write scope, mcp_log_trade, mcp_list_captures / mcp_get_capture, snap_resolve_sale + mcp_resolve_sale_capture, mcp_set_capture_type, mcp_show_report — see "Phase 4" under "Seller MCP server"
 netlify/functions/photo-link.js / photo-link.html → getcardshow.com/photo/<code>: 30-minute link (code is the key) to attach photos to cards added by add_cards, or upload photos for the scan
@@ -2849,6 +2850,7 @@ migration, no new external library.
 - ~~Show page from DB — removes 50-card hash cap~~ — shipped (see "Short show links")
 
 ### Tier 3 — Growth and monetisation
+- **eBay integration (marketplace backlog, 2026-12-08)**: eBay comps, cross-listing to eBay, and two-way delisting (sold on eBay → off CardShow, sold on CardShow → off eBay). Plan, keys and open decisions in `docs/ebay-integration-plan.md` (expands Phase 5 of `docs/marketplace-plan-v3.md`). Not started.
 - Want list / saved cards for buyers
 - Dealer-to-dealer transfer (QR handoff)
 - Stripe billing ($49/show organizer tier)
