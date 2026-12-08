@@ -3758,6 +3758,49 @@
   .igi-row-cap { color: var(--muted-text, #9aa3c2); font-size: 0.8rem; overflow-wrap: anywhere; }
   .igi-link { color: var(--accent); font-size: 0.8rem; display: inline-flex; align-items: center; min-height: 44px; }
   .ig-err { color: #f87171; font-size: 0.78rem; }
+  /* Instagram review inbox: #/s/import/review (js/ig-review.js) */
+  .igr-import { display: grid; gap: 0.7rem; margin-bottom: 1rem; min-width: 0; }
+  .igr-post { display: flex; gap: 0.8rem; align-items: flex-start; min-width: 0; }
+  .igr-post-img { width: 84px; height: 84px; flex: none; border-radius: 8px; object-fit: cover; background: var(--card); border: 1px solid var(--border); }
+  .igr-post-main { display: grid; gap: 0.25rem; min-width: 0; }
+  .igr-post-title { font-weight: 700; font-size: 0.9rem; }
+  .igr-post-sum { font-size: 0.85rem; color: var(--text); overflow-wrap: anywhere; }
+  .igr-cap { font-size: 0.8rem; color: var(--muted-text, #9aa3c2); overflow-wrap: anywhere; }
+  .igr-cap summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--accent); }
+  .igr-cap div { white-space: pre-wrap; }
+  .igr-items { display: grid; gap: 0.7rem; }
+  .igr-item { border: 1px solid var(--border); border-radius: 10px; padding: 0.7rem; display: grid; gap: 0.5rem; background: var(--surface); min-width: 0; }
+  .igr-item.igr-off { opacity: 0.55; }
+  .igr-hide { display: none; }
+  .igr-item-top { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+  .igr-inc { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 44px; min-width: 44px; font-size: 0.85rem; cursor: pointer; }
+  .igr-inc input { width: 20px; height: 20px; }
+  .igr-conf { font-family: 'DM Mono', monospace; font-size: 0.7rem; padding: 0.2rem 0.5rem; border-radius: 999px; border: 1px solid; }
+  .igr-conf-high { color: #4ade80; border-color: rgba(74,222,128,0.5); }
+  .igr-conf-mid { color: #f59e0b; border-color: rgba(245,158,11,0.5); }
+  .igr-conf-low { color: #f87171; border-color: rgba(248,113,113,0.5); }
+  .igr-item-body { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 0.7rem; align-items: start; }
+  .igr-crop { width: 110px; aspect-ratio: 5 / 7; object-fit: contain; border-radius: 6px; background: var(--card); border: 1px solid var(--border); }
+  .igr-blank { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 0.75rem; }
+  .igr-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0.4rem 0.5rem; min-width: 0; }
+  .igr-f { display: grid; gap: 0.15rem; font-size: 0.72rem; color: var(--muted-text, #9aa3c2); min-width: 0; }
+  .igr-f .igi-input { padding: 0.45rem 0.55rem; }
+  .igr-why { font-size: 0.82rem; color: #f59e0b; }
+  .igr-why.igr-ok { color: #4ade80; }
+  .igr-cands summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--accent); font-size: 0.85rem; }
+  .igr-cand { display: block; width: 100%; text-align: left; min-height: 44px; margin-top: 0.3rem; padding: 0.4rem 0.6rem; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--card); color: var(--text); font: inherit; font-size: 0.82rem; cursor: pointer; overflow-wrap: anywhere; }
+  .igr-cand.on { border-color: var(--accent); }
+  .igr-item-acts, .igr-acts { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .igr-btn { min-height: 44px; }
+  .igr-pager { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; font-size: 0.85rem; }
+  .igr-pager .btn { min-height: 44px; }
+  @media (max-width: 767px) {
+    .igr-item-body { grid-template-columns: 1fr; }
+    .igr-crop { width: 100%; max-width: 220px; justify-self: center; }
+    .igr-fields { grid-template-columns: 1fr 1fr; }
+    .igr-acts .igr-btn { flex: 1 1 100%; }
+  }
   .ca-list { display: grid; gap: 0.5rem; margin-bottom: 0.4rem; }
   .ca-row { display: flex; gap: 0.6rem; align-items: center; justify-content: space-between;
     background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 0.7rem; }
@@ -8795,8 +8838,9 @@
 <script src="/js/pricing-admin.js?v=20261123a"></script>
 <script src="/js/connected-assistants.js?v=20261130p4"></script>
 <script src="/js/ig-listings.js?v=20261205a"></script>
-<script src="/js/ig-import.js?v=20261208a"></script>
-<script src="/js/seller-shell.js?v=20261205a"></script>
+<script src="/js/ig-import.js?v=20261208b"></script>
+<script src="/js/ig-review.js?v=20261208a"></script>
+<script src="/js/seller-shell.js?v=20261208a"></script>
 <script>
 // ── STATE ──
 let inventory = [];

@@ -148,6 +148,7 @@ function _igiRecentHTML() {
         <span class="igi-muted">${_igiEsc(from)} · ${x.image_count || 0} photo${x.image_count === 1 ? '' : 's'}${when ? ' · ' + _igiEsc(when) : ''}</span></div>
       ${x.caption_excerpt ? `<div class="igi-row-cap">${_igiEsc(x.caption_excerpt)}</div>` : ''}
       ${x.permalink ? `<a class="igi-link" href="${_igiEsc(x.permalink)}" target="_blank" rel="noopener">View on Instagram</a>` : ''}
+      ${x.status === 'ready' && x.items && x.items.pending ? `<button type="button" class="btn btn-ghost igr-btn" onclick="ss2Go('import/review')">Review the cards</button>` : ''}
     </div>`;
   }).join('');
 }

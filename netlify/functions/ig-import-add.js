@@ -8,12 +8,17 @@
 //    trigger 'instagram'. A report flags the card (hidden from buyers, alert at the dealer's next login) and the
 //    item becomes 'flagged' (database trigger). A check that can't run is left to the daily recheck.
 // GTCR registration for dealers who opted in runs in the app afterwards (gtcrScheduleReconcile), as for any card.
-// Needs IG_LISTINGS_ENABLED=true. Phase 5 (automatic listing) calls addItems() with the service role.
+// 3. With list: true (Phase 5, "Add & list"): the added cards (and duplicates) are put on sale with
+//    ig_import_list_items() (dealer defaults + what the caption said), then their photos go to the buyer site.
+//    Needs MARKETPLACE_ENABLED=true; otherwise the result says list.error 'marketplace_off' and the cards stay in
+//    inventory, ready to list when the marketplace opens.
+// Needs IG_LISTINGS_ENABLED=true. Automatic listing (netlify/lib/ig-auto-list.js) calls addItems() with the service role.
 
 const { createClient } = require('@supabase/supabase-js');
 const L = require('../lib/listing-import');
 const P = require('../lib/social-pipeline');
 const G = require('../lib/gtcr-agent');
+const AL = require('../lib/ig-auto-list');
 
 const json = (statusCode, body) => ({ statusCode, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -84,6 +89,16 @@ async function handle(event, deps = {}) {
     auth: { persistSession: false }, global: { headers: { Authorization: `Bearer ${token}` } } });
   const res = await addItems({ rpcDb, itemIds, overrides: body.overrides || {}, ownerId: u.user.id,
     base: deps.base || P.siteBase(event), fetchImpl: deps.fetchImpl || fetch });
+  if (!res.error && body.list === true) {
+    const toList = [...(res.added || []).filter(a => !a.flagged), ...(res.duplicates || [])].map(a => a.item_id);
+    if (!AL.marketplaceOn(deps.env || process.env)) {
+      res.list = { error: 'marketplace_off', message: 'Added to your inventory. They\'ll be ready to list when the marketplace opens.' };
+    } else if (toList.length) {
+      res.list = await AL.listItems({ db: rpcDb, photoDb: svc, itemIds: toList });
+    } else {
+      res.list = { listed: [], not_listed: [] };
+    }
+  }
   return json(res.error ? (res.error === 'failed' ? 500 : 400) : 200, res);
 }
 

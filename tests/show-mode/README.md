@@ -91,6 +91,9 @@ node ig-intake.test.mjs                     # post intent + the tag collector's 
 node ig-reader.test.mjs                     # the import job: card + caption reading, lots, pickup, sold posts, retries (Claude, CardSight, storage stubbed; real sharp crops, 42 checks)
 ./ig-add.test.sh                            # Instagram listings Phase 4: adding items to inventory, duplicates, stock codes, GTCR flags, permissions (22 checks)
 node ig-add.test.mjs                        # ig-import-add.js + the GTCR helper (database and gtcr-trust-check stubbed, 11 checks)
+./ig-review.test.sh                         # Instagram listings Phase 5: review inbox, Not a card / Skip, listing with defaults + caption, auto-list checks, summary claim (18 checks)
+node ig-review.test.mjs                     # Add & list, ig-auto-list.js (automatic listing + summary email), stubbed (17 checks)
+node ig-review.e2e.mjs "iPhone 13"          # review inbox #/s/import/review, Home row, Market box + badge (also "Pixel 7", "Desktop Chrome")
 node sw-share.test.mjs                      # Android share target: sw.js in Node with a fake IndexedDB, manifest, _redirects (8 checks)
 node ig-import.e2e.mjs "iPhone 13"          # upload screen #/s/import/instagram: entry points, offline save + sync, limits, shared photos (also "Pixel 7", "Desktop Chrome")
 ```

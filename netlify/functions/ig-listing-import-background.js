@@ -26,6 +26,8 @@ const L = require('../lib/listing-import');
 const R = require('../lib/listing-reader');
 const CardMatch = require('../../js/card-match.js');
 const { imageType, fetchPhoto, MAX_BYTES } = require('../lib/photo-fetch');
+const P = require('../lib/social-pipeline');
+const AL = require('../lib/ig-auto-list');
 
 const BUCKET = 'card-captures';
 const TIME_BUDGET_MS = 12 * 60 * 1000;   // background functions get 15 minutes
@@ -200,6 +202,13 @@ async function runJob(db, { importId = null, deps = {} } = {}) {
       try {
         const r = await processImport(db, imp, d);
         summary[r.status] += 1;
+        if (r.status === 'ready') {
+          // Pilot: list the cards that are clearly ready, with no review (netlify/lib/ig-auto-list.js).
+          const a = await AL.autoList(db, imp, { addItems: d.addItems || require('./ig-import-add').addItems,
+            base: d.base, fetchImpl: d.fetchImpl || fetch, env: d.env || process.env }).catch(e => {
+            console.error('[ig-import] auto-list', imp.id, e.message); return null; });
+          if (a && a.listed != null) { summary.auto_listed = (summary.auto_listed || 0) + a.listed; }
+        }
       } catch (e) {
         const retry = !(e instanceof GiveUp);
         const message = e instanceof GiveUp || e instanceof RetryLater ? e.message : 'Something went wrong reading this post.';
@@ -228,7 +237,7 @@ async function handle(event, deps = {}) {
   if (importId && !/^[0-9a-f-]{36}$/i.test(importId)) return { statusCode: 400, body: '' };
   const db = deps.db || createClient(process.env.SUPABASE_URL, key, { auth: { persistSession: false } });
   try {
-    const out = await runJob(db, { importId, deps });
+    const out = await runJob(db, { importId, deps: Object.assign({ base: P.siteBase(event) }, deps) });
     console.log('[ig-import]', importId || 'due', JSON.stringify(out));
   } catch (e) {
     console.error('[ig-import]', importId || 'due', e.message);

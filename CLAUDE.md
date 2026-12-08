@@ -143,7 +143,10 @@ netlify/lib/photo-fetch.js        → Safe fetch of a photo link (https, public 
 js/card-match.js                  → Card identification matching (Claude + CardSight pairing, matched / needs a look), shared by the phone's case scan (global CardMatch, loaded before js/show-mode.js) and the import job (require)
 js/ig-import.js                   → Instagram listings Phase 2: upload screen #/s/import/instagram (photos + caption, Show Mode outbox op 'ig_import'), Android shared photos — loaded after js/ig-listings.js
 supabase/migrations/20261222120000_ig_listings_add.sql → Instagram listings Phase 4: ig_import_add_items() (duplicates, new cards, RC/Auto → Features, stock codes), _assign_stock_codes_for(), item flagged with its card
-netlify/functions/ig-import-add.js → POST {item_ids, overrides} with a seller session: add import items to inventory, then the GTCR check per new slab (addItems() for Phase 5's auto-list)
+netlify/functions/ig-import-add.js → POST {item_ids, overrides, list} with a seller session: add import items to inventory, GTCR check per new slab, then (list: true) put them on sale
+js/ig-review.js                   → Instagram listings Phase 5: review inbox #/s/import/review (alias #/s/market/imports), Home row, Marketplace "From Instagram" box, Market badge count — loaded after js/ig-import.js
+netlify/lib/ig-auto-list.js       → Instagram listings Phase 5: listItems() (Add & list), autoList() (pilot: list ready cards after the read) + the one summary email
+supabase/migrations/20261223120000_ig_listings_review.sql → Instagram listings Phase 5: _publish_listings_as() (publish_listings is a wrapper), ig_review_imports, ig_import_reject_items, ig_import_list_items, auto-list check + summary claim
 netlify/lib/gtcr-agent.js        → GTCR stolen/lost check through gtcr-trust-check.js agent_check (seller MCP + Instagram import)
 supabase/migrations/20261221120000_ig_listings_reader.sql → Instagram listings Phase 3: import job claim / finish / fail with backoff, CardSight monthly budget (ig_import_usage), expired uploads, pickup shows
 supabase/migrations/20261220120000_ig_listings_intake.sql → Instagram listings Phase 2: daily limits, ig_import_create_service / ig_listing_account_service (collector), ig_import_upload / ig_my_imports (app), mcp_import_cards_from_photos / mcp_import_submit / mcp_my_imports
@@ -489,7 +492,9 @@ set up, and the collector sends dealers' listing posts through the sale pipeline
 Then `supabase/migrations/20261221120000_ig_listings_reader.sql` (Phase 3: reading posts into cards). Until it runs, imports stay
 "Waiting to be read" (the job's claim call fails and logs it); nothing else changes. Its check query returns 6.
 Then `supabase/migrations/20261222120000_ig_listings_add.sql` (Phase 4: adding read cards to inventory; after the cost tracking
-migration too, for stock codes). Nothing in the app calls it yet (Phase 5 does). Its check query returns 5.
+migration too, for stock codes). Its check query returns 5.
+Then `supabase/migrations/20261223120000_ig_listings_review.sql` (Phase 5: review inbox and listing). Until it runs, the review
+screen says it's being set up and nothing is counted. Its check query returns 6.
 
 Required for the seller MCP server (see "Seller MCP server"), after the pricing migrations (`20261130120000`, `20261205120000`)
 and the RLS lockdown ones: `supabase/migrations/20261213120000_mcp_seller_phase1.sql`. It also points PostgREST's pre-request
@@ -1063,7 +1068,7 @@ Called from `fillFormFromVision` (vision) and several other card-creation paths 
 | `META_APP_ID` / `META_APP_SECRET` | Meta app. The pair is the app token for the oEmbed fallback in `social-source-check.js`; the secret will also verify webhook signatures (Phase 3) |
 | `META_GRAPH_VERSION` | Graph API version, `v23.0` |
 | `IG_LISTINGS_ENABLED` | Exactly `true` lets the tag collector verify dealers' Instagram accounts (Instagram listings; later phases also import their posts). Off by default |
-| `IG_AUTO_LIST_ENABLED` | Exactly `true` lets the Instagram import job list cards automatically (pilot; also needs `marketplace_settings.ig_auto_list_enabled = true` and the dealer's toggle). Off by default; not used until Phase 5 |
+| `IG_AUTO_LIST_ENABLED` | Exactly `true` lets the Instagram import job list cards automatically (pilot; also needs `marketplace_settings.ig_auto_list_enabled = true` and the dealer's toggle). Off by default; see "Phase 5" under "Instagram posts to listings" |
 | `MARKETPLACE_ENABLED` | Must be exactly `true` for the marketplace's scheduled jobs to run (`expire-listing-reservations`, `refresh-card-values`, `recalc-pricing-priorities`, `saved-search-alerts`). Off by default |
 | `MARKETPLACE_MCP_ENABLED` | Must be exactly `true` for the read-only MCP server at `/mcp` to answer. Off by default |
 | `MARKETPLACE_SITE_URL` | Base for links in MCP results and alert emails (default `https://getcardshow.com`); also used by the buyer site |
@@ -7650,7 +7655,7 @@ Admin tab **"💲 Pricing"** (`#adminTabPricing`, `#pricingAdminPanel`, `js/pric
 - **Not built:** no geocoding for organizer-created shows outside the Directory beyond the hourly job (which covers them
   once they have a city and state); no way for the platform owner to drag a pin (manual coordinates only via SQL).
 
-## Instagram posts to listings (Phases 1–4 built, sessions 2026-12-04 to 2026-12-08)
+## Instagram posts to listings (Phases 1–5 built, sessions 2026-12-04 to 2026-12-08)
 
 Spec: "CardShow: Instagram Posts to Inventory and Marketplace Listings — Build Spec v1" (Stephen, 2026-12-04, given in chat).
 A dealer posts cards for sale on Instagram; CardShow adds them to inventory and (after review, or automatically for pilot dealers)
@@ -7658,7 +7663,7 @@ lists them on the marketplace. Phase 0 report: `docs/ig-listings-phase0.md`. Dec
 recommendations"): verify with a code in a **tagged post** (story mentions need the unbuilt webhook; Instagram Login needs App
 Review); "List when ready" pilot-only; lot-priced posts become unpriced cards; caps 100 images/dealer/day + 1,000/day platform. CardSight plan is **750 calls/month** (confirmed 2026-12-05, shared with
 comps), so imports read every image with Claude and use CardSight only as a cross-check, max ~250 a month (Phase 3).
-**Built: Phases 1–4** (all on PR #112, at Stephen's request; Phase 3 tested on the deploy preview 2026-12-08). Phases 5–7 not started.
+**Built: Phases 1–5** (all on PR #112, at Stephen's request; Phase 3 tested on the deploy preview 2026-12-08). Phases 6–7 not started.
 
 **Rules for every phase:** only verified, opted-in dealers ever get cards from posts; review by default; nothing writes
 `social_sales` / `show_floor_transactions`; reuse the Graph client, case-scan matching, `card-captures`, `_import_insert()`, GTCR
@@ -7868,6 +7873,57 @@ stolen 86234916 / lost TEST-LOST-001 → items flagged and not listable, re-add 
 `ig-add.test.mjs` (11: endpoint auth, dealer token, GTCR trigger / owner / token, flagged result, 20-check cap, errors, helper).
 `mcp-seller-phase2.test.mjs` gives the same results as before (its check 16 already failed before this change: it expects the
 older tool list).
+
+### Phase 5 — review inbox and listing (session 2026-12-08)
+**Migration `20261223120000_ig_listings_review.sql`** (after Phase 4; re-runnable):
+- `_publish_listings_as(seller, ids, actor_type, actor_id)` (service role only): `publish_listings()`'s body for a given dealer
+  (same skips: sold, reserved, flagged, Needs details, no price, no photo). `publish_listings(ids)` is now a wrapper for the
+  signed-in dealer, same results.
+- `ig_review_imports(limit)` (dealer): imports with status `ready`, newest first, every item (fields, price, caption notes,
+  candidates, crop path), the post's first photo path, `caption_read`, and `to_review` (pending + needs_look items).
+- `ig_import_reject_items(ids, 'not_a_card'|'skipped')` (dealer): items `rejected` with reason "Not a card" / "Skipped"; an
+  import with nothing left to decide becomes `done` (`_ig_import_close_done`).
+- `ig_import_list_items(ids)` (dealer, or service role on one dealer's items): for items `added` / `duplicate` (already `listed`
+  is fine), a card not yet on sale gets: offers = the caption's answer, else the dealer's default; sale modes = the defaults,
+  plus ship when the caption mentions shipping and pickup when it named a show; shipping = free when the caption says shipped,
+  else the default flat price (none = ask); pickup show = the caption's show, else the default one, only if the dealer is still
+  in it. Then `_publish_listings_as` (actor `dealer`, or `system` / `ig_auto_list`). Items listed → `listed`. Returns `listed` and
+  `not_listed` with the reason. A card already on sale keeps its settings. Offer rules apply as for any listing.
+- Pilot: `ig_import_auto_list_ok_service(import)` (pilot switch + dealer's auto-list, uploads also need "List when ready", once
+  per import via `auto_listed_at`), `ig_import_summary_claim_service(import)` (sets `summary_sent_at` once, returns the dealer's
+  email, name and counts) / `ig_import_summary_release_service(import)` (after a failed send).
+
+**Server:** `ig-import-add.js` takes `list: true`: after adding, the added cards (not GTCR-flagged) and duplicates go through
+`ig_import_list_items` as the dealer, then their photos are copied to the buyer site (`syncListingPhotos`, service key). Without
+`MARKETPLACE_ENABLED=true` it returns `list.error 'marketplace_off'` ("Added to your inventory. They'll be ready to list when the
+marketplace opens."). `netlify/lib/ig-auto-list.js`: `listItems()`, and `autoList()`, run by the import job right after an import
+is read when `IG_AUTO_LIST_ENABLED=true` and `MARKETPLACE_ENABLED=true`: items that are matched (`pending`, not needs a look), have
+their own caption price (`caption_card`) and, for slabs, a cert number are added (service role, GTCR trigger instagram) and listed;
+the rest stay in review. Then one summary email (Hold - Dealer template: "8 cards listed from your Instagram post", "2 cards need a
+look…", link `/app#/s/market/imports`), sent once (claimed in the database, released if Loops fails; not sent without Loops set up).
+
+**App** (`js/ig-review.js`, behind `igEnabled()`): route `#/s/import/review` (`#/s/market/imports` redirects there; the panel
+`#ss2Import` holds both `#igImportRoot` and `#igReviewRoot`). One card per post: the post photo, "Tagged post · Dec 7", what the
+caption said in words ("Firm · shipping included · pickup at Show A · table 12", `igrCaptionSummary()`), the caption itself
+(collapsed), View on Instagram, "N cards to review · N done". One row per open card: Add tick, Clear match / Likely match / Not
+sure / Needs a look, the crop, editable player, year, set, card #, parallel, grader, grade, cert #, price $, the caption's notes for
+that card, why it can't go on sale (`igrWhyNot()`: needs a look, no cert on a slab, no price (with the caption's lot price), no
+photo; else "Ready to go on sale"), Wrong card? (other candidates fill the fields), Not a card / Skip. Buttons: **Add & list N**
+(marketplace switch on) and **Add N to inventory only**; edits go as `overrides` (only changed fields; price in cents). Toast:
+"3 cards added · 1 listed · not listed: 2 no price yet". After adding, inventory reloads (`imReloadAfter()`: GTCR reconcile too).
+Phone: one card at a time with Previous / Next. Counts: `igReviewCount()` (polled every 2 minutes while visible, started by
+`ss2Refresh`) → Home "Needs you" row "N cards from Instagram to review", the Marketplace page's "From Instagram" box (`#ss2MkIg`),
+and the Market badges (`c.total + c.instagram`; the buyer tabs' All count is unchanged). The upload screen's ready imports get a
+"Review the cards" button.
+
+**Tests:** `ig-review.test.sh` (18 SQL checks), `ig-review.test.mjs` (17: Add & list, marketplace off, flagged never listed,
+before the migration, auto-list eligibility, pilot checks, one summary email, release on failure), `ig-review.e2e.mjs` (iPhone 13,
+Pixel 7, Desktop Chrome: switch off, Home row, badge, Market box, email link, caption summary, reasons, phone paging, edit, Wrong
+card?, Skip, Add & list payload + toast, Add to inventory only, Not a card, 44px, no sideways scroll, migration not run).
+`ig-add`, `ig-reader`, `ig-intake`, `ig-import.e2e`, `seller-v2.e2e`, `seller-v2-market.e2e` unchanged.
+
+**Not built here:** "List as a bundle" for lot-priced cards (they're added unpriced; the caption's lot price is shown); editing
+Features / serial / print run in review (the parallel split handles RC / Auto / 17/50); a review of cards added automatically.
 
 ## Seller MCP server (Phases 1–4 built, sessions 2026-11-26 and 2026-11-30)
 
