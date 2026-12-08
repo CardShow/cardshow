@@ -81,6 +81,10 @@ async function runCollector({ budgetMs = TIME_BUDGET_MS, maxPages = null, trigge
           : `kick request failed (${P.lastKickError() || 'unknown'})`;
       }
     }
+    // New listing imports: start reading them now (the 10-minute sweep is the fallback).
+    if (summary.listing_import) {
+      summary.import_job_kicked = await L.kickImportJob(baseOverride || P.siteBase());
+    }
     await G.recordHealth(db, 'ok', { new: summary.inserted, ...summary }, INTEGRATION);
     console.log('[ig-tags]', JSON.stringify(summary));
     return { status: 'ok', summary, httpStatus: 200 };

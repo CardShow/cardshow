@@ -81,6 +81,14 @@
 [functions."ig-tags-collector"]
   schedule = "0 */3 * * *"
 
+# Instagram listings, Phase 3: start the import job for posts waiting to be read (needs IG_LISTINGS_ENABLED=true).
+[functions."ig-listing-import-sweep"]
+  schedule = "*/10 * * * *"
+
+# The import job crops photos with sharp (a native module): ship it as installed, don't bundle it.
+[functions."ig-listing-import-background"]
+  external_node_modules = ["sharp"]
+
 [functions."social-source-check"]
   schedule = "0 8 * * 1"
 

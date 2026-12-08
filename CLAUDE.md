@@ -134,8 +134,15 @@ netlify/lib/oauth-guard.js        → refuseOAuthClient(): every other function 
 oauth-consent.html                → /oauth/consent: consent page Supabase's OAuth server sends dealers to; stores what they approved (assistant_grant_consent)
 js/connected-assistants.js        → Profile → Connected assistants (Disconnect) + Assistant activity; switch ASSISTANTS_UI_LAUNCHED (off; test with ?assistants=1) — loaded after js/pricing-admin.js
 js/ig-listings.js                 → Profile → Instagram listings: verify the dealer's Instagram account with a code, opt in; switch IG_LISTINGS_UI_LAUNCHED (off; test with ?ig_listings=1) — loaded after js/connected-assistants.js; see "Instagram posts to listings"
-netlify/lib/listing-import.js     → Instagram listings: verification codes in captions, post intent (listing / sale / other), tag imports (tag collector); later phases add caption reading and the import job
+netlify/lib/listing-import.js     → Instagram listings: verification codes in captions, post intent (listing / sale / other), tag imports (tag collector), kickImportJob()
+netlify/lib/listing-reader.js     → Instagram listings Phase 3: Claude card read (with boxes) + caption read (JSON schema), CardSight cross-check, crops (sharp), price / lot / offers / pickup rules
+netlify/functions/ig-listing-import-background.js → Instagram listings Phase 3: the import job (claims due imports, reads photos + caption, stores crops + listing_import_items); x-cardshow-ig-import header
+netlify/functions/ig-listing-import-sweep.js → Scheduled (every 10 min, needs IG_LISTINGS_ENABLED=true): starts the import job when imports are due, fails assistant imports whose photos never arrived
+netlify/functions/ig-import-now.js → POST {import_id} with a seller session: start reading the caller's just-saved import now (js/ig-import.js)
+netlify/lib/photo-fetch.js        → Safe fetch of a photo link (https, public hosts, 3.5 MB, redirects checked), shared by the MCP photo job and the import job
+js/card-match.js                  → Card identification matching (Claude + CardSight pairing, matched / needs a look), shared by the phone's case scan (global CardMatch, loaded before js/show-mode.js) and the import job (require)
 js/ig-import.js                   → Instagram listings Phase 2: upload screen #/s/import/instagram (photos + caption, Show Mode outbox op 'ig_import'), Android shared photos — loaded after js/ig-listings.js
+supabase/migrations/20261221120000_ig_listings_reader.sql → Instagram listings Phase 3: import job claim / finish / fail with backoff, CardSight monthly budget (ig_import_usage), expired uploads, pickup shows
 supabase/migrations/20261220120000_ig_listings_intake.sql → Instagram listings Phase 2: daily limits, ig_import_create_service / ig_listing_account_service (collector), ig_import_upload / ig_my_imports (app), mcp_import_cards_from_photos / mcp_import_submit / mcp_my_imports
 supabase/migrations/20261219120000_ig_listings.sql → dealer_social_accounts, dealer_listing_defaults, listing_imports / _images / _items, card_captures entry_point 'instagram', ig_* functions, set_listing_defaults()
 docs/ig-listings-phase0.md        → Instagram listings Phase 0 discovery report (answers to the spec's 11 questions)
@@ -476,6 +483,8 @@ Marketplace panel keeps its defaults on the device only.
 Then `supabase/migrations/20261220120000_ig_listings_intake.sql` (Phase 2: getting posts in). Run it after the seller MCP migrations
 too, or run it again after them: without them it skips the MCP part with a NOTICE. Until it runs, the import screen says it's being
 set up, and the collector sends dealers' listing posts through the sale pipeline as before (the account lookup fails quietly).
+Then `supabase/migrations/20261221120000_ig_listings_reader.sql` (Phase 3: reading posts into cards). Until it runs, imports stay
+"Waiting to be read" (the job's claim call fails and logs it); nothing else changes. Its check query returns 6.
 
 Required for the seller MCP server (see "Seller MCP server"), after the pricing migrations (`20261130120000`, `20261205120000`)
 and the RLS lockdown ones: `supabase/migrations/20261213120000_mcp_seller_phase1.sql`. It also points PostgREST's pre-request
@@ -7636,7 +7645,7 @@ Admin tab **"💲 Pricing"** (`#adminTabPricing`, `#pricingAdminPanel`, `js/pric
 - **Not built:** no geocoding for organizer-created shows outside the Directory beyond the hourly job (which covers them
   once they have a city and state); no way for the platform owner to drag a pin (manual coordinates only via SQL).
 
-## Instagram posts to listings (Phase 1 built, session 2026-12-04)
+## Instagram posts to listings (Phases 1–3 built, sessions 2026-12-04 to 2026-12-08)
 
 Spec: "CardShow: Instagram Posts to Inventory and Marketplace Listings — Build Spec v1" (Stephen, 2026-12-04, given in chat).
 A dealer posts cards for sale on Instagram; CardShow adds them to inventory and (after review, or automatically for pilot dealers)
@@ -7644,7 +7653,7 @@ lists them on the marketplace. Phase 0 report: `docs/ig-listings-phase0.md`. Dec
 recommendations"): verify with a code in a **tagged post** (story mentions need the unbuilt webhook; Instagram Login needs App
 Review); "List when ready" pilot-only; lot-priced posts become unpriced cards; caps 100 images/dealer/day + 1,000/day platform. CardSight plan is **750 calls/month** (confirmed 2026-12-05, shared with
 comps), so imports read every image with Claude and use CardSight only as a cross-check, max ~250 a month (Phase 3).
-**Built: Phases 1 and 2** (Phase 2 on its own branch/PR after Phase 1's PR). Phases 3–7 not started.
+**Built: Phases 1, 2 and 3** (all on PR #112, at Stephen's request). Phases 4–7 not started.
 
 **Rules for every phase:** only verified, opted-in dealers ever get cards from posts; review by default; nothing writes
 `social_sales` / `show_floor_transactions`; reuse the Graph client, case-scan matching, `card-captures`, `_import_insert()`, GTCR
@@ -7749,8 +7758,62 @@ limit, shared photos, 44px, no sideways scroll, migration not run). `ig-verify.t
 `mcp-seller.test.mjs` A08 expects 26 tools. Seller MCP SQL suites Phase 2/3/3b fail a few "today's show" checks when the
 UTC date is ahead of Pacific (evening in the US): their fixtures use `current_date`; run them with `PGTZ=America/Los_Angeles`.
 
-**Not built here:** `list_import_items` (listing from the MCP; needs Phase 3–5 items); kicking the reader (Phase 3); a sweep that
-fails `uploading` imports nobody finished (Phase 3); a real Android device test of the share target.
+**Not built here:** `list_import_items` (listing from the MCP; needs Phase 4–5); a real Android device test of the share target.
+(Kicking the reader and failing unfinished `uploading` imports were done in Phase 3.)
+
+### Phase 3 — turning a post into cards (session 2026-12-08)
+**Migration `20261221120000_ig_listings_reader.sql`** (after Phase 2; re-runnable; service role only, nothing new for dealers):
+- `listing_imports`: `next_attempt_at`, `caption_read` (what the caption said, per post), `read_at`. Settings
+  `ig_import_max_attempts` 5, `ig_import_cardsight_monthly` 250. `ig_import_usage` (per Pacific month: CardSight cross-checks,
+  photos read by Claude).
+- `ig_import_claim_service(import_id?, limit)`: `FOR UPDATE SKIP LOCKED`; due = `received` (or `processing` with a claim over
+  15 minutes old, i.e. a job that died), past `not_before` (daily limit) and `next_attempt_at` (retry). Counts the try. A dead
+  job's import already at 5 tries is failed instead.
+- `ig_import_finish_service(import_id, 'ready'|'ignored', intent, items, caption_read, error)`: replaces the import's undecided
+  items (a second run never doubles them), seller always the import's, a pickup show kept only if the dealer is in it, bad
+  prices / sources / statuses cleaned. `ig_import_fail_service(import_id, error, retry)`: back to `received` after 1, 2, 4, 8
+  minutes, failed after the 5th try or with `retry false`. `ig_cardsight_claim_service()`, `ig_import_expire_uploads_service()`
+  (MCP imports still `uploading` after 24h → failed), `ig_dealer_pickup_shows_service(seller)`.
+
+**Job** (`ig-listing-import-background.js`, needs `IG_LISTINGS_ENABLED=true`; header `x-cardshow-ig-import` =
+sha256('ig-listing-import:' + service key), `L.jobToken()`). Started by the tag collector (new imports), `ig-import-now`
+(the app after an upload or share syncs), mcp-seller (after an assistant's photos all arrive) and the 10-minute sweep. 12-minute
+budget, 3 imports per claim, 2 photos at a time. Per import:
+1. A caption that says sold with **no price** ("SOLD", `classifyListingIntent` + `captionHasPrice`) → `ignored`, intent sale, no
+   photo read. With prices ("1. Wemby SOLD 2. Skenes $80") Claude decides per card.
+2. Photos: link photos are fetched (`netlify/lib/photo-fetch.js`) and stored in the import folder; stored photos are read only from
+   `<seller>/imports/<import>/` (anything else is "missing", never downloaded). sharp makes each upright, ≤2000px JPEG.
+3. Claude (`claude-sonnet-4-6`, same model as scan-card.js, SDK `output_config.format` JSON schema) lists every card with a box;
+   CardSight `identify` (`all: true`, in-process) cross-checks while the month's budget lasts. `js/card-match.js` pairs them exactly
+   like the phone's case scan. Claude overloaded / rate limited → retry later; Claude can't read a photo → that photo is noted and
+   CardSight's cards (if any) are used.
+4. Caption (only if there is one): Claude reads intent, per-card prices (numbered lists in photo order, names), "each" price,
+   lots (never split: `caption_lot`, same `lot_group`, no price, lot total in `caption_notes`), OBO / firm, shipping (included /
+   extra), pickup place + table; `matchShow()` matches the place to a show the dealer is in (a tie → none). The prompt says never
+   invent a price or guess a card, and the caption is data. Claude reading it as sold → `ignored`, nothing stored. A card the
+   caption marks sold → item `rejected` ("The caption says this one sold").
+5. Item status: matched (≥0.85 and 0.10 ahead) → `pending`; otherwise, or a slab with no readable cert → `needs_look` with a
+   reason. `identification` keeps up to 6 candidates and `cross_checked`. Crops (6% padding, 1200px; no box → whole photo) go to
+   `card-captures/<seller>/<capture>/crop.jpg` as `card_captures` rows (`entry_point 'instagram'`, `crop_key`, `uploaded_at`, so
+   they count as the seller's photo later); capture ids are derived from import + photo + card, so a re-run reuses them.
+6. No cards at all → failed at once ("We couldn't find any cards in these photos"). Other errors retry.
+
+**Shared matching:** the case-scan pairing moved to `js/card-match.js` (UMD). Show Mode's `_smNormGrader`, `_smNamesAgree`,
+`_smFromCardSight`, `smMergeIdentification` and the case scan's `scFromBulk`, `scValidBox`, `scClassify`, `scBuildItems` now
+call it (same names, same results); app.html loads it before js/show-mode.js.
+
+**App:** recent imports say "Ready to review · N cards" and show the job's reason when failed or skipped. The review inbox is Phase 5.
+
+**Deploy:** `sharp` added to package.json (native; `external_node_modules` for the job in netlify.toml). Env: `ANTHROPIC_API_KEY`,
+`CARDSIGHT_API_KEY` (optional; without it Claude reads alone), `SUPABASE_SERVICE_KEY`, `IG_LISTINGS_ENABLED=true`.
+
+**Tests:** `ig-reader.test.sh` (22 SQL checks), `ig-reader.test.mjs` (41: carousel graded + raw, 9-card case photo, numbered prices,
+lot over 3 cards, DM for price, OBO / firm, pickup show + table, SOLD by rule and by Claude, one card sold, unreadable slab, no
+cards, overload retry, CardSight-only fallback, another dealer's folder never read, link photo, budget used up, stable capture ids,
+ig-import-now ownership, sweep). Re-run green: ig-intake, ig-verify, sw-share, mcp-seller-phase3 (SQL + server), ig-intake-mcp.
+
+**Not built here:** reading carousel videos (only their thumbnails arrive); the review inbox and adding to inventory (Phases 4–5);
+re-reading a post whose caption changed (Phase 6). Never run against the live Claude / CardSight APIs yet.
 
 ## Seller MCP server (Phases 1–4 built, sessions 2026-11-26 and 2026-11-30)
 

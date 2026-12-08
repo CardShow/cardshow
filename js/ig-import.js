@@ -3,8 +3,8 @@
 // a post they made, pastes the caption and (optionally) the post link. Photos are resized like Snap & Log
 // (_ssCompress: 1600px JPEG, EXIF dropped) and saved through the Show Mode outbox (op 'ig_import'), so a weak
 // signal never loses them: the photos go to card-captures/<uid>/imports/<import id>/<n>.jpg, then
-// ig_import_upload() records the import (idempotent on the phone's id). Reading the cards is Phase 3; the cards
-// then wait in the review list (Phase 5). Shared photos (Android, sw.js → IndexedDB 'cardshow-share') fill the
+// ig_import_upload() records the import (idempotent on the phone's id) and ig-import-now starts the reader
+// (Phase 3); the cards then wait in the review list (Phase 5). Shared photos (Android, sw.js → IndexedDB 'cardshow-share') fill the
 // screen in. Behind the same switch as Profile → Instagram listings (igEnabled, js/ig-listings.js).
 // Loaded after js/ig-listings.js.
 
@@ -18,6 +18,17 @@ let _igiLoading = false;
 function _igiEsc(s) { return typeof _igEsc === 'function' ? _igEsc(s) : String(s ?? ''); }
 function _igiNew() { return { photos: [], caption: '', link: '', lwr: false, source: 'upload', error: '' }; }
 function _igiLocalKey() { return 'igImports:' + (currentSeller || ''); }
+// Asks the server to read a just-saved import now (otherwise the 10-minute sweep does). Best effort.
+async function _igiKickReader(importId) {
+  try {
+    const { data } = await db.auth.getSession();
+    const token = data && data.session && data.session.access_token;
+    if (!token) return;
+    await fetch('/.netlify/functions/ig-import-now', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ import_id: importId }) });
+  } catch (_) { /* the sweep reads it */ }
+}
 function _igiLocal() { try { return JSON.parse(localStorage.getItem(_igiLocalKey()) || '[]'); } catch (_) { return []; } }
 function _igiSetLocal(list) { try { localStorage.setItem(_igiLocalKey(), JSON.stringify(list.slice(0, 30))); } catch (_) {} }
 function _igiLocalUpdate(id, patch) {
@@ -114,8 +125,10 @@ function _igiDraw() {
 function _igiStatusText(x) {
   if (x.status === 'local') return x.error ? `Not saved: ${x.error}` : 'Saved on this phone · uploads when there\'s a signal';
   if ((x.status === 'uploading' || x.status === 'received') && x.waiting_for_limit) return 'Daily limit reached, we\'ll finish tomorrow';
-  return ({ uploading: 'Uploading', received: 'Waiting to be read', processing: 'Reading the cards', ready: 'Ready to review',
-    failed: `Couldn't read it${x.error ? ': ' + x.error : ''}`, ignored: 'Skipped', done: 'Done' })[x.status] || x.status;
+  const n = x.items && x.items.total;
+  const ready = n ? `Ready to review · ${n} card${n === 1 ? '' : 's'}${x.items.pending < n ? ` (${n - x.items.pending} done)` : ''}` : 'Ready to review';
+  return ({ uploading: 'Uploading', received: 'Waiting to be read', processing: 'Reading the cards', ready,
+    failed: `Couldn't read it${x.error ? ': ' + x.error : ''}`, ignored: x.error || 'Skipped', done: 'Done' })[x.status] || x.status;
 }
 function _igiRecentHTML() {
   const local = _igiLocal();
@@ -266,6 +279,7 @@ async function igRunOp(op) {
     return failNow(msg);
   }
   _igiLocalUpdate(op.importId, null);
+  _igiKickReader(op.importId);
   if (d.import && d.import.waiting_for_limit) showToast('Daily limit reached, we\'ll finish tomorrow.');
   if (document.getElementById('igImportRoot')) _igiLoadServer();
   return 'done';

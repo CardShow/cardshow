@@ -87,6 +87,8 @@ node ig-listings.e2e.mjs "iPhone 13"        # Profile → Instagram listings + l
 ./ig-intake-mcp.test.sh                      # Phase 2 MCP functions on the seller MCP Phase 3 + 3b data (14 checks)
 KEEP_DB=1 ./ig-intake-mcp.test.sh && node ig-intake-mcp.test.mjs  # import_cards_from_photos / list_imports through the real server code (10 checks)
 node ig-intake.test.mjs                     # post intent + the tag collector's listing routing (fakes, 29 checks)
+./ig-reader.test.sh                          # Instagram listings Phase 3: claim / finish / retry, CardSight budget, pickup shows (22 checks)
+node ig-reader.test.mjs                     # the import job: card + caption reading, lots, pickup, sold posts, retries (Claude, CardSight, storage stubbed; real sharp crops, 41 checks)
 node sw-share.test.mjs                      # Android share target: sw.js in Node with a fake IndexedDB, manifest, _redirects (8 checks)
 node ig-import.e2e.mjs "iPhone 13"          # upload screen #/s/import/instagram: entry points, offline save + sync, limits, shared photos (also "Pixel 7", "Desktop Chrome")
 ```

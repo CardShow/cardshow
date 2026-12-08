@@ -613,7 +613,7 @@ function shapeNested(o) {
 // import_cards_from_photos (Instagram listings Phase 2). The database never sees the photo bytes: each call sends
 // a summary (type, sha256, size or the URL), so the preview and the confirm are bound to the same photos. After the
 // confirm (or a retry of it while photos are still missing) the photos go to the keys the database gave, then
-// mcp_import_submit hands the import to the reader. URL photos are fetched later by the reader (Phase 3).
+// mcp_import_submit hands the import to the reader, which is started at once. URL photos are fetched by the reader.
 async function importFromPhotos(id, tool, args, ctx) {
   const imgs = Array.isArray(args.images) ? args.images : [];
   if (!imgs.length || imgs.length > 10) return textResult(id, 'Send 1 to 10 photos (images: [{url} or {base64, media_type}]).', true);
@@ -678,6 +678,7 @@ async function importFromPhotos(id, tool, args, ctx) {
         const res = await ctx.data.rpc('mcp_import_submit', { p_args: { import_id: r.import_id, stored } });
         if (res.error) throw res.error;
         importStatus = res.data?.import?.status || importStatus;
+        if (importStatus === 'received' && ctx.kickImport) await ctx.kickImport(r.import_id);
       } catch (err) {
         console.warn('[mcp-seller] import submit failed:', String(err.message || err).slice(0, 200));
       }
@@ -961,6 +962,12 @@ async function handle(event, deps = {}) {
         });
         return r.status === 202 || r.ok;
       } catch (e) { console.warn('[mcp-seller] photo job kick failed:', e.message); return false; }
+    }),
+    // Instagram listings Phase 3: start reading an import whose photos all arrived (the 10-minute sweep otherwise).
+    kickImport: deps.kickImport || (async (importId) => {
+      const L = require('../lib/listing-import');
+      if (!L.enabled()) return false;
+      return L.kickImportJob((process.env.DEPLOY_PRIME_URL || process.env.URL || SITE()).replace(/\/$/, ''), importId);
     }),
     // The buyer's email after an answer, as offer-notify-now does for the app (the 5-minute job sends it otherwise).
     notifyOffer: deps.notifyOffer || (async (offerId) => {

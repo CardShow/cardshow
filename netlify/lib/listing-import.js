@@ -72,6 +72,9 @@ function classifyListingIntent(caption) {
   return 'other';
 }
 
+// A price anywhere in the caption ("$80", "80 shipped", "asking 80").
+function captionHasPrice(caption) { return PRICE_RE.test(String(caption || '')); }
+
 // The dealer behind an Instagram username, if verified, opted in and not revoked; else null.
 async function listingAccountFor(db, username) {
   const user = String(username || '').trim();
@@ -115,5 +118,28 @@ async function createTagImport(db, { sellerId, item, permalink, postedAt, photos
   return { importId: data.import && data.import.id, already: !!data.already, images: data.already ? 0 : images.length };
 }
 
+// The import job (ig-listing-import-background.js) only answers this header: sha256 of a fixed label and the
+// service key, so nothing new has to be configured and the key itself never travels.
+const JOB_FN = 'ig-listing-import-background';
+function jobToken(key = process.env.SUPABASE_SERVICE_KEY || '') {
+  return require('crypto').createHash('sha256').update('ig-listing-import:' + key).digest('hex');
+}
+// Starts the import job (one import, or every import that's due). Background functions answer 202 at once.
+// Returns true when the request was accepted; the 10-minute sweep picks up anything a failed kick missed.
+async function kickImportJob(base, importId = null, fetchImpl = fetch) {
+  const key = process.env.SUPABASE_SERVICE_KEY;
+  if (!key || !base) return false;
+  try {
+    const r = await fetchImpl(`${base.replace(/\/$/, '')}/.netlify/functions/${JOB_FN}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cardshow-ig-import': jobToken(key) },
+      body: JSON.stringify(importId ? { import_id: importId } : {}), signal: AbortSignal.timeout(5000) });
+    return r.status === 202 || r.ok;
+  } catch (e) {
+    console.warn('[listing-import] job kick failed:', e.message);
+    return false;
+  }
+}
+
 module.exports = { enabled, extractVerifyCodes, tryVerifyFromCaption, CODE_RE,
-  classifyListingIntent, listingAccountFor, createTagImport, importImagePath, CAPTURE_BUCKET };
+  classifyListingIntent, captionHasPrice, listingAccountFor, createTagImport, importImagePath, CAPTURE_BUCKET,
+  jobToken, kickImportJob, JOB_FN };

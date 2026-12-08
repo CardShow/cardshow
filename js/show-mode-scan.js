@@ -22,8 +22,8 @@
 // scanBatches and scanPhotos). There is no server-side job, so nothing new
 // to deploy; the cards it creates are ordinary inventory rows.
 
-const SC_MATCH_MIN = 0.85;      // top candidate confidence for "matched"
-const SC_MATCH_GAP = 0.10;      // ...and its lead over the second candidate
+const SC_MATCH_MIN = CardMatch.MATCH_MIN;   // top candidate confidence for "matched" (js/card-match.js)
+const SC_MATCH_GAP = CardMatch.MATCH_GAP;   // ...and its lead over the second candidate
 const SC_PHOTO_EDGE = 2000;
 const SC_PHOTO_QUALITY = 0.8;
 const SC_MAX_ATTEMPTS = 5;      // server errors; waiting for signal doesn't count
@@ -87,103 +87,22 @@ function _scThumbFor(item, photo) {
 }
 
 // ── Pure helpers (exposed for tests) ────────────────────────────────────────
-const SC_CLAUDE_CONF = { high: 0.9, medium: 0.7, low: 0.4 };
-const SC_CS_CONF = { high: 0.9, medium: 0.75, low: 0.55 };
+// The matching itself lives in js/card-match.js, shared with the Instagram import job.
+const SC_CLAUDE_CONF = CardMatch.CLAUDE_CONF;
+const SC_CS_CONF = CardMatch.CS_CONF;
 
-// A bulk-scan card (lowercase strings) → the identification fields Show Mode uses.
-function scFromBulk(card) {
-  if (!card || typeof card !== 'object') return null;
-  const tc = typeof _titleCase === 'function' ? _titleCase : (s => s);
-  const grade = typeof _numericGrade === 'function' ? _numericGrade(card.grade) : String(card.grade || '');
-  const grader = _smNormGrader(card.grader);
-  return {
-    source: 'claude',
-    player: tc(String(card.player || '').trim()),
-    year: card.year ? String(card.year).slice(0, 9) : '',
-    cardSet: tc(String(card.set || '').trim()),
-    number: String(card.cardNumber || '').trim(),
-    parallel: /^base$/i.test(String(card.parallel || '').trim()) ? '' : tc(String(card.parallel || '').trim()),
-    grader: grader && grade ? grader : (grader || ''),
-    grade: grader ? grade : '',
-    cert: grader ? String(card.certNumber || '').replace(/\s+/g, '') : '',
-    confidence: ['high', 'medium', 'low'].includes(card.confidence) ? card.confidence : 'low',
-    notes: String(card.notes || '').trim(),
-    box: scValidBox(card.box),
-  };
-}
+function scFromBulk(card) { return CardMatch.fromBulk(card); }
+function scValidBox(b) { return CardMatch.validBox(b); }
+function _scFieldsOf(x) { return CardMatch.fieldsOf(x); }
+function _scYearsAgree(a, b) { return CardMatch.yearsAgree(a, b); }
+function scClassify(candidates) { return CardMatch.classify(candidates); }
 
-function scValidBox(b) {
-  if (!Array.isArray(b) || b.length !== 4) return null;
-  const v = b.map(Number);
-  if (v.some(n => !isFinite(n) || n < 0 || n > 1)) return null;
-  const [x, y, w, h] = v;
-  if (w < 0.03 || h < 0.03 || x + w > 1.02 || y + h > 1.02) return null;
-  return v;
-}
-
-function _scFieldsOf(x) {
-  return {
-    player: x.player || '', year: x.year || '', cardSet: x.cardSet || '', number: x.number || '',
-    parallel: x.parallel || '', grader: x.grader || '', grade: x.grade || '', cert: x.cert || '',
-  };
-}
-function _scYearsAgree(a, b) { return !a || !b || String(a).slice(0, 4) === String(b).slice(0, 4); }
-
-// Confidence rule: matched when the top candidate is at least SC_MATCH_MIN
-// and leads the next one by at least SC_MATCH_GAP; otherwise needs a look.
-// Nothing readable at all → failed.
-function scClassify(candidates) {
-  const top = candidates && candidates[0];
-  if (!top || !(top.fields.player || top.fields.cardSet)) return 'failed';
-  const second = candidates[1] ? candidates[1].confidence : 0;
-  const gap = Math.round((top.confidence - second) * 1000) / 1000;
-  return top.confidence >= SC_MATCH_MIN && gap >= SC_MATCH_GAP ? 'matched' : 'needs_review';
-}
-
-// Claude's cards (each with a box) paired with CardSight's detections by
-// player name + year. Agreement → 0.95 with catalog set/number/parallel.
-// CardSight detections nobody paired become low "Wrong card?" options on the
-// unpaired cards. If Claude found nothing, CardSight's detections stand alone.
+// Each card found in a photo → a review item (phone-side fields added here).
 function scBuildItems(claudeCards, detections) {
-  const cl = (claudeCards || []).map(scFromBulk).filter(Boolean);
-  const cs = (detections || []).map(raw => ({ n: _smFromCardSight(raw), raw }))
-    .filter(d => d.n && (d.n.player || d.n.cardSet));
-  const used = new Set();
-  const out = cl.map(c => {
-    const j = c.player ? cs.findIndex((d, i) => !used.has(i) && _smNamesAgree(c.player, d.n.player) && _scYearsAgree(c.year, d.n.year)) : -1;
-    let candidates;
-    if (j >= 0) {
-      used.add(j);
-      const merged = smMergeIdentification(c, cs[j].n, cs[j].raw.suggestions || []);
-      candidates = [{ fields: merged.fields, confidence: 0.95, catalogCardId: merged.catalogCardId || null, source: 'both' }]
-        .concat(merged.candidates.map(x => ({ fields: _scFieldsOf(x), confidence: 0.6, catalogCardId: x.catalogCardId || null, source: 'cardsight' })));
-    } else {
-      candidates = [{ fields: _scFieldsOf(c), confidence: SC_CLAUDE_CONF[c.confidence], catalogCardId: null, source: 'claude' }];
-    }
-    return { box: c.box, notes: c.notes, candidates, paired: j >= 0 };
-  });
-  const leftovers = cs.filter((_, i) => !used.has(i)).map(d => d.n);
-  if (!cl.length) {
-    leftovers.forEach(d => out.push({
-      box: null, notes: '', paired: false,
-      candidates: [{ fields: _scFieldsOf(d), confidence: SC_CS_CONF[d.confidence] || 0.55, catalogCardId: d.catalogCardId || null, source: 'cardsight' }],
-    }));
-  } else if (leftovers.length) {
-    out.filter(it => !it.paired).forEach(it => {
-      leftovers.forEach(d => it.candidates.push({
-        fields: Object.assign(_scFieldsOf(d), { grader: it.candidates[0].fields.grader || d.grader, grade: it.candidates[0].fields.grade || d.grade, cert: it.candidates[0].fields.cert || d.cert }),
-        confidence: 0.5, catalogCardId: d.catalogCardId || null, source: 'cardsight',
-      }));
-    });
-  }
-  return out.map(it => {
-    const state = scClassify(it.candidates);
-    return {
-      id: _smUuid(), box: it.box, candidates: it.candidates, selected: 0, state,
-      note: state === 'failed' ? (it.notes || 'Couldn\'t read this one') : it.notes,
-      price: '', market: null, include: true, existingId: null, inventoryId: null, captureId: null, crop: null,
-    };
-  });
+  return CardMatch.buildItems(claudeCards, detections).map(it => ({
+    id: _smUuid(), box: it.box, candidates: it.candidates, selected: 0, state: it.state, note: it.note,
+    price: '', market: null, include: true, existingId: null, inventoryId: null, captureId: null, crop: null,
+  }));
 }
 
 // Estimate of cards across a batch: real counts for processed photos, a
