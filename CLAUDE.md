@@ -142,6 +142,9 @@ netlify/functions/ig-import-now.js → POST {import_id} with a seller session: s
 netlify/lib/photo-fetch.js        → Safe fetch of a photo link (https, public hosts, 3.5 MB, redirects checked), shared by the MCP photo job and the import job
 js/card-match.js                  → Card identification matching (Claude + CardSight pairing, matched / needs a look), shared by the phone's case scan (global CardMatch, loaded before js/show-mode.js) and the import job (require)
 js/ig-import.js                   → Instagram listings Phase 2: upload screen #/s/import/instagram (photos + caption, Show Mode outbox op 'ig_import'), Android shared photos — loaded after js/ig-listings.js
+supabase/migrations/20261222120000_ig_listings_add.sql → Instagram listings Phase 4: ig_import_add_items() (duplicates, new cards, RC/Auto → Features, stock codes), _assign_stock_codes_for(), item flagged with its card
+netlify/functions/ig-import-add.js → POST {item_ids, overrides} with a seller session: add import items to inventory, then the GTCR check per new slab (addItems() for Phase 5's auto-list)
+netlify/lib/gtcr-agent.js        → GTCR stolen/lost check through gtcr-trust-check.js agent_check (seller MCP + Instagram import)
 supabase/migrations/20261221120000_ig_listings_reader.sql → Instagram listings Phase 3: import job claim / finish / fail with backoff, CardSight monthly budget (ig_import_usage), expired uploads, pickup shows
 supabase/migrations/20261220120000_ig_listings_intake.sql → Instagram listings Phase 2: daily limits, ig_import_create_service / ig_listing_account_service (collector), ig_import_upload / ig_my_imports (app), mcp_import_cards_from_photos / mcp_import_submit / mcp_my_imports
 supabase/migrations/20261219120000_ig_listings.sql → dealer_social_accounts, dealer_listing_defaults, listing_imports / _images / _items, card_captures entry_point 'instagram', ig_* functions, set_listing_defaults()
@@ -485,6 +488,8 @@ too, or run it again after them: without them it skips the MCP part with a NOTIC
 set up, and the collector sends dealers' listing posts through the sale pipeline as before (the account lookup fails quietly).
 Then `supabase/migrations/20261221120000_ig_listings_reader.sql` (Phase 3: reading posts into cards). Until it runs, imports stay
 "Waiting to be read" (the job's claim call fails and logs it); nothing else changes. Its check query returns 6.
+Then `supabase/migrations/20261222120000_ig_listings_add.sql` (Phase 4: adding read cards to inventory; after the cost tracking
+migration too, for stock codes). Nothing in the app calls it yet (Phase 5 does). Its check query returns 5.
 
 Required for the seller MCP server (see "Seller MCP server"), after the pricing migrations (`20261130120000`, `20261205120000`)
 and the RLS lockdown ones: `supabase/migrations/20261213120000_mcp_seller_phase1.sql`. It also points PostgREST's pre-request
@@ -7645,7 +7650,7 @@ Admin tab **"💲 Pricing"** (`#adminTabPricing`, `#pricingAdminPanel`, `js/pric
 - **Not built:** no geocoding for organizer-created shows outside the Directory beyond the hourly job (which covers them
   once they have a city and state); no way for the platform owner to drag a pin (manual coordinates only via SQL).
 
-## Instagram posts to listings (Phases 1–3 built, sessions 2026-12-04 to 2026-12-08)
+## Instagram posts to listings (Phases 1–4 built, sessions 2026-12-04 to 2026-12-08)
 
 Spec: "CardShow: Instagram Posts to Inventory and Marketplace Listings — Build Spec v1" (Stephen, 2026-12-04, given in chat).
 A dealer posts cards for sale on Instagram; CardShow adds them to inventory and (after review, or automatically for pilot dealers)
@@ -7653,7 +7658,7 @@ lists them on the marketplace. Phase 0 report: `docs/ig-listings-phase0.md`. Dec
 recommendations"): verify with a code in a **tagged post** (story mentions need the unbuilt webhook; Instagram Login needs App
 Review); "List when ready" pilot-only; lot-priced posts become unpriced cards; caps 100 images/dealer/day + 1,000/day platform. CardSight plan is **750 calls/month** (confirmed 2026-12-05, shared with
 comps), so imports read every image with Claude and use CardSight only as a cross-check, max ~250 a month (Phase 3).
-**Built: Phases 1, 2 and 3** (all on PR #112, at Stephen's request). Phases 4–7 not started.
+**Built: Phases 1–4** (all on PR #112, at Stephen's request; Phase 3 tested on the deploy preview 2026-12-08). Phases 5–7 not started.
 
 **Rules for every phase:** only verified, opted-in dealers ever get cards from posts; review by default; nothing writes
 `social_sales` / `show_floor_transactions`; reuse the Graph client, case-scan matching, `card-captures`, `_import_insert()`, GTCR
@@ -7812,8 +7817,57 @@ lot over 3 cards, DM for price, OBO / firm, pickup show + table, SOLD by rule an
 cards, overload retry, CardSight-only fallback, another dealer's folder never read, link photo, budget used up, stable capture ids,
 ig-import-now ownership, sweep). Re-run green: ig-intake, ig-verify, sw-share, mcp-seller-phase3 (SQL + server), ig-intake-mcp.
 
-**Not built here:** reading carousel videos (only their thumbnails arrive); the review inbox and adding to inventory (Phases 4–5);
-re-reading a post whose caption changed (Phase 6). Never run against the live Claude / CardSight APIs yet.
+**Not built here:** reading carousel videos (only their thumbnails arrive); the review inbox (Phase 5);
+re-reading a post whose caption changed (Phase 6). A caption's parallel ("Mojo") isn't used to correct the photo read yet.
+
+**Tested on the deploy preview (2026-12-08):** verification by tagged post, opt-in, one raw card, two cards with a price each, a PSA
+slab (grader, grade, cert from the label; CardSight agreed), a lot price over two cards, "accepting offers", a `SOLD` caption. After
+that test `offersFromText()` was added: Claude's offers answer only counts when the caption has words for it (OBO, offers, firm…).
+
+### Phase 4 — adding cards to inventory (session 2026-12-08)
+**Migration `20261222120000_ig_listings_add.sql`** (after Phase 3 and cost tracking; re-runnable):
+- **Stock codes for a job:** `_next_stock_code_for(owner, prefix)` / `_assign_stock_codes_for(seller, ids)` (definer, service role only)
+  hold the code; `next_stock_code()` / `assign_stock_codes()` are now definer wrappers for the signed-in dealer (same results:
+  cost-tracking, trade-logging 15/15 and show-log-import 38/38 unchanged with it loaded). Skipped with a NOTICE without cost tracking.
+- `_ig_split_parallel(text)`: RC / Rookie → Features `RC`; Auto / Autograph / Signed → `Auto`; "17/50" → serial 17, print run 50;
+  "/99" → print run 99; "Base" → none. ("Prospect Auto Green Lava /99" → parallel "Prospect Green Lava", Auto, 99.)
+- `_ig_raw_key(player, year, set, number, parallel)`: letters and digits only (so "BCP-1" = "BCP1"); null without player, year, set.
+- `_ig_inventory_insert(jsonb)`: inserts only columns the dashboard-made inventory has.
+- **`ig_import_add_items(p_item_ids uuid[], p_overrides jsonb)`** (definer; the items' dealer, or the service role on one dealer's
+  items, `multiple_sellers` otherwise; anon refused; ≤200 items):
+  - Edits (`overrides["<item id>"]`: player, year, set, card_number, parallel, grader, grade, cert_number, serial_number,
+    print_run_size, features, price_cents, title, new_copy; "" clears) are all checked before anything is written
+    (`bad_year` / `bad_grade` / `bad_price` / `bad_features` / `bad_field`) and recorded in `edited_fields`.
+  - Only `pending` / `needs_look` items of a read import; others come back in `skipped` (`not_found` for another dealer's,
+    `already_<status>`).
+  - **Duplicate** (unless `new_copy`): same cert (spaces ignored) + grader, or for raw cards the same raw key (parallel split
+    first, so "Refractor RC" = "Refractor"), on an unsold card of the dealer → the crop becomes its photo only when it has none,
+    the caption price replaces the asking price unless the card is reserved (held / ordered) or sold. Item `duplicate`.
+  - **New card:** Available, title "year set player parallel Auto RC 17/50", caption price (`caption_card` only; lot-priced and
+    unpriced cards get 0, the lots come back with the caption's lot price for Phase 5's "List as a bundle"), catalog id, Features /
+    serial / print run, crop as `primary_capture_id` (+ the capture attached), `identification_status 'unidentified'` for a
+    needs-look item, fingerprint GRADER-CERT for slabs, `source 'instagram'` when the column's check allows it, stock codes.
+    Item `added`, `decided_by` dealer / auto. No cost set.
+  - An import with nothing left to decide → `done`. Returns `{added: [{item_id, inventory_id, stock_code, needs_details, priced}],
+    duplicates, skipped, lots, gtcr_check_ids}`.
+- Trigger `inv_ig_item_flag`: when a card gets `trust_flag 'flagged'` (any check: the add, a publish, the daily recheck), its item
+  becomes `flagged` with reason "Stolen or lost report". `publish_listings()` already refuses flagged cards.
+
+**`ig-import-add.js`** (POST `{item_ids, overrides}`, seller session, needs `IG_LISTINGS_ENABLED=true` and `SUPABASE_ANON_KEY`): calls
+the function **with the dealer's own token** (so RLS and `auth.uid()` hold), then GTCR-checks each new slab through
+`netlify/lib/gtcr-agent.js` (`agent_check`, trigger `'instagram'`, 5 at a time, max 20; the rest and failed lookups are left to the
+daily recheck). A report → `added[].flagged` and a message. `addItems()` is exported for Phase 5's automatic listing (service role).
+`gtcr-trust-check.js` `agent_check` takes `trigger` 'agent' (default) / 'instagram'; mcp-seller.js now uses the same helper.
+**GTCR registration:** the app runs `gtcrScheduleReconcile()` after adding (Phase 5's screen), as for any new card; automatic
+listing leaves it to the dealer's next login (same gap as the seller MCP). A dealer calling the RPC directly skips the add-time
+check; the card is still checked on publish to a show and by the daily recheck.
+
+**Tests:** `ig-add.test.sh` (22 SQL checks: helpers, anon / other dealer, bad edit writes nothing, new raw card with RC + 17/50,
+crop attached, duplicate cert with spaces, held card keeps its price, raw duplicate, needs-look → unidentified, lot, stock codes,
+stolen 86234916 / lost TEST-LOST-001 → items flagged and not listable, re-add does nothing, new_copy + edits, service role),
+`ig-add.test.mjs` (11: endpoint auth, dealer token, GTCR trigger / owner / token, flagged result, 20-check cap, errors, helper).
+`mcp-seller-phase2.test.mjs` gives the same results as before (its check 16 already failed before this change: it expects the
+older tool list).
 
 ## Seller MCP server (Phases 1–4 built, sessions 2026-11-26 and 2026-11-30)
 

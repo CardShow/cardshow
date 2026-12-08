@@ -916,25 +916,9 @@ async function handle(event, deps = {}) {
     },
     // GTCR stolen/lost check after a cert/grader change or a publish, through gtcr-trust-check.js (the GTCR key
     // stays there). Never blocks the change; reports what happened.
-    gtcrCheck: deps.gtcrCheck ? (invId) => deps.gtcrCheck(invId, session.user_id) : async (invId) => {
-      try {
-        const key = process.env.SUPABASE_SERVICE_KEY || '';
-        if (!key) return { checked: false, note: 'GTCR check not set up' };
-        const base = (process.env.DEPLOY_PRIME_URL || process.env.URL || SITE()).replace(/\/$/, '');
-        const r = await fetch(`${base}/.netlify/functions/gtcr-trust-check`, {
-          method: 'POST', signal: AbortSignal.timeout(6000),
-          headers: { 'Content-Type': 'application/json',
-            'x-cardshow-agent': require('crypto').createHash('sha256').update('mcp-seller-gtcr:' + key).digest('hex') },
-          body: JSON.stringify({ action: 'agent_check', inventory_id: invId, owner_id: session.user_id }),
-        });
-        const j = await r.json().catch(() => ({}));
-        if (!j.success) return { checked: false, note: 'GTCR check couldn\'t run; it will run again in the daily recheck.' };
-        if (j.skipped) return { checked: false, note: 'Not a graded card with a cert number.' };
-        return { checked: true, flagged: !!j.matched, status: j.matched ? 'report_on_file' : 'clear', card_status: j.card_status || null };
-      } catch {
-        return { checked: false, note: 'GTCR check couldn\'t run; it will run again in the daily recheck.' };
-      }
-    },
+    gtcrCheck: deps.gtcrCheck ? (invId) => deps.gtcrCheck(invId, session.user_id) : (invId) =>
+      require('../lib/gtcr-agent').agentCheck({ base: (process.env.DEPLOY_PRIME_URL || process.env.URL || SITE()).replace(/\/$/, ''),
+        inventoryId: invId, ownerId: session.user_id }),
     // get_capture: short links to card photos in the private sale-photos bucket.
     signPhotos: deps.signPhotos || (async (paths) => {
       if (!svc || !paths.length) return [];
