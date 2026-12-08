@@ -7911,7 +7911,7 @@ marketplace opens."). `netlify/lib/ig-auto-list.js`: `listItems()`, and `autoLis
 is read when `IG_AUTO_LIST_ENABLED=true` and `MARKETPLACE_ENABLED=true`: items that are matched (`pending`, not needs a look), have
 their own caption price (`caption_card`) and, for slabs, a cert number are added (service role, GTCR trigger instagram) and listed;
 the rest stay in review. Then one summary email (Hold - Dealer template: "8 cards listed from your Instagram post", "2 cards need a
-look…", link `/app#/s/market/imports`), sent once (claimed in the database, released if Loops fails; not sent without Loops set up).
+look…", link `/app#/s/market/imports`), sent once (claimed in the database, released if Loops fails; not sent without Loops set up, and then the post can still email once it is set up; the job log says which variable is missing).
 
 **App** (`js/ig-review.js`, behind `igEnabled()`): route `#/s/import/review` (`#/s/market/imports` redirects there; the panel
 `#ss2Import` holds both `#igImportRoot` and `#igReviewRoot`). One card per post: the post photo, "Tagged post · Dec 7", what the

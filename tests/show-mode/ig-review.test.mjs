@@ -137,6 +137,17 @@ const quiet = { log() {}, warn() {} };
   ok('15 Loops fails: the claim is released', m.reason === 'send_failed' && db.calls.some(c => c.fn === 'ig_import_summary_release_service'));
 }
 {
+  const db = fakeDb({ ig_import_summary_claim_service: { import_id: IMP, email: 'a@example.com', listed: 1 } });
+  const m = await AL.sendSummary(db, IMP, { env: { ...ENV, LOOPS_HOLD_DEALER_ID: '' }, log: quiet, fetchImpl: async () => { throw new Error('should not send'); } });
+  ok('15b Loops not set up: the post\'s one email is not used up', m.reason === 'not_set_up'
+    && !db.calls.some(c => c.fn === 'ig_import_summary_claim_service'));
+}
+{
+  const db = fakeDb({ ig_import_summary_claim_service: { import_id: IMP, email: null, listed: 1 } });
+  const m = await AL.sendSummary(db, IMP, { env: ENV, log: quiet, fetchImpl: async () => { throw new Error('should not send'); } });
+  ok('15c dealer has no email: the claim is released', m.reason === 'no_email' && db.calls.some(c => c.fn === 'ig_import_summary_release_service'));
+}
+{
   const db = fakeDb({ ig_import_auto_list_ok_service: true }, [items[1], items[2]]);
   let called = false;
   const r = await AL.autoList(db, { id: IMP, seller_id: A }, { env: ENV, log: quiet, addItems: async () => { called = true; return {}; } });

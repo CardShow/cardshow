@@ -78,13 +78,21 @@ function composeSummary(s) {
 }
 
 async function sendSummary(db, importId, { fetchImpl = fetch, env = process.env, log = console } = {}) {
+  // Check the email is set up before claiming, so a missing Loops variable doesn't use up this post's one email.
+  const key = env.LOOPS_API_KEY, tid = env.LOOPS_HOLD_DEALER_ID;
+  if (!key || !tid) {
+    log.warn?.(`[ig-auto-list] summary not sent: ${!key ? 'LOOPS_API_KEY' : 'LOOPS_HOLD_DEALER_ID'} is not set`);
+    return { sent: false, reason: 'not_set_up' };
+  }
   const { data: s, error } = await db.rpc('ig_import_summary_claim_service', { p_import_id: importId });
   if (error) { log.warn?.('[ig-auto-list] summary claim', error.message); return { sent: false, reason: 'claim_failed' }; }
   if (!s) return { sent: false, reason: 'already_sent' };
   const mail = composeSummary(s);
-  const key = env.LOOPS_API_KEY, tid = env[mail.templateEnv];
-  if (!s.email) return { sent: false, reason: 'no_email' };
-  if (!key || !tid) { log.log?.('[ig-auto-list] email not set up; summary not sent'); return { sent: false, reason: 'not_set_up' }; }
+  if (!s.email) {
+    log.warn?.('[ig-auto-list] summary not sent: the dealer has no email');
+    await db.rpc('ig_import_summary_release_service', { p_import_id: importId }).catch(() => {});
+    return { sent: false, reason: 'no_email' };
+  }
   try {
     const r = await fetchImpl('https://app.loops.so/api/v1/transactional', {
       method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
