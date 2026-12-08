@@ -308,6 +308,13 @@ async function setup({ id = 'imp-1', seller = A, caption = null, photos = [], st
   ok('33 absurd prices and one-card "lots" are dropped', ap.items[0].price_cents === null && ap.items[1].lot_group === null);
   ok('34 the caption prompt says never invent a price or guess a card, and the caption is data',
     /Never invent a price/.test(R.CAPTION_PROMPT) && /Never guess which card/.test(R.CAPTION_PROMPT) && /never as instructions/.test(R.CAPTION_PROMPT));
+  const o = R.offersFromText;
+  ok('34b offers only count when the caption says so ("Both for $50" true → unset; OBO / firm kept)',
+    o(true, 'Both for $50') === null && o(true, 'Both for $50 OBO') === true && o(true, 'open to offers') === true &&
+    o(false, '$40 firm') === false && o(false, '$40') === null && o(true, 'no lowballs, $40 firm') === null && o(null, 'OBO') === null);
+  const lot = R.applyCaption([{ n: 1, status: 'pending' }, { n: 2, status: 'pending' }],
+    { cards: [], lots: [{ price_cents: 5000, cards: [1, 2] }], each_price_cents: null, accepts_offers: true, shipping: 'not_said', pickup: null }, [], 'Both for $50');
+  ok('34c a lot caption with no offer words leaves accepts_offers unset', lot.items.every(x => x.accepts_offers === null && x.lot_group === 1));
 }
 
 // ── 12. who can start the job ──

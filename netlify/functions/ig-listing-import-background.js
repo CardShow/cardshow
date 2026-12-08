@@ -170,7 +170,7 @@ async function processImport(db, imp, deps) {
     return { status: 'ignored', reason: 'sold' };
   }
   const shows = read && read.pickup ? await rpc(db, 'ig_dealer_pickup_shows_service', { p_seller: imp.seller_id }).catch(() => []) : [];
-  const applied = R.applyCaption(items, read, shows);
+  const applied = R.applyCaption(items, read, shows, imp.caption);
 
   // 4. Crops and items.
   await storeCrops(db, imp, applied.items);

@@ -216,10 +216,23 @@ function matchShow(place, shows) {
   return scored[0].show;
 }
 
+// Claude sometimes guesses offers from tone ("Both for $50" → true). An offers answer only counts when the
+// caption has words for it; otherwise it's left unset and the dealer's defaults apply.
+const OFFERS_YES_RE = /\bobo\b|\bbest\s+offer|\boffers?\b|\bnegotiable\b|\bneg\b|\bmake\s+(?:me\s+)?an?\s+offer/i;
+const OFFERS_NO_RE = /\bfirm\b|\bno\s+(?:low\s*-?\s*balls?|offers?|trades?\s+or\s+offers?)\b|\bnon[-\s]?negotiable\b/i;
+function offersFromText(answer, caption) {
+  if (typeof answer !== 'boolean') return null;
+  if (caption == null) return answer;                 // no caption text given (older callers)
+  const text = String(caption);
+  if (answer === false) return OFFERS_NO_RE.test(text) ? false : null;
+  return OFFERS_YES_RE.test(text) ? true : null;
+}
+
 // Applies the caption read to the items (each { n, ... }). Returns { items, post } where post is the
 // per-post summary stored as listing_imports.caption_read. Lot prices are never split: those cards get
 // price_source 'caption_lot', a lot_group and no price.
-function applyCaption(items, read, shows) {
+// caption = the post's own text, used to check Claude's offers answer.
+function applyCaption(items, read, shows, caption) {
   const r = read || {};
   const byCard = new Map();
   (Array.isArray(r.cards) ? r.cards : []).forEach(c => { if (Number.isInteger(c.card)) byCard.set(c.card, c); });
@@ -234,7 +247,7 @@ function applyCaption(items, read, shows) {
     cards.forEach(n => lotOf.set(n, group));
   });
   const each = okCents(r.each_price_cents);
-  const offers = typeof r.accepts_offers === 'boolean' ? r.accepts_offers : null;
+  const offers = offersFromText(r.accepts_offers, caption);
   const shipping = ['included', 'extra'].includes(r.shipping) ? r.shipping : null;
   const pickup = r.pickup && r.pickup.place ? { place: String(r.pickup.place).slice(0, 120), table: String(r.pickup.table || '').slice(0, 20) } : null;
   const show = pickup ? matchShow(pickup.place, shows) : null;
@@ -322,6 +335,7 @@ async function cropCard(sharp, photo, box) {
 }
 
 module.exports = {
+  offersFromText,
   MODEL, CARDS_PROMPT, CARDS_SCHEMA, CAPTION_PROMPT, CAPTION_SCHEMA,
   anthropicClient, retryableApiError, readCards, readCardSight, readCaption,
   okCents, showTokens, matchShow, applyCaption, itemFields, cardLabel, stableUuid,
