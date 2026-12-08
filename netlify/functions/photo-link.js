@@ -105,7 +105,7 @@ async function handle(event, deps = {}) {
       const up = await db.storage.from('card-captures').upload(objKey, buf, { contentType: type, upsert: false });
       if (up.error) return json(500, { error: 'upload_failed' });
       const { error: cErr } = await db.from('card_captures').insert({ id: captureId, seller_id: link.owner_id, entry_point: 'case_scan',
-        original_key: objKey, inventory_id: cardId, status: 'attached', uploaded_at: new Date().toISOString() });
+        original_key: objKey, crop_key: objKey, inventory_id: cardId, status: 'attached', uploaded_at: new Date().toISOString() });
       if (cErr) return json(500, { error: 'save_failed' });
       const { error: iErr } = await db.from('inventory').update({ primary_capture_id: captureId, image_source: 'seller' })
         .eq('id', cardId).eq('seller_id', link.owner_id);

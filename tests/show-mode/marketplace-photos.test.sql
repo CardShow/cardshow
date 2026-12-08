@@ -91,3 +91,21 @@ set session authorization authenticator; set role authenticated;
 set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001';
 select case when (public.publish_listings(array['a0000000-0000-0000-0000-000000000003']::uuid[]))->'published'
   @> '["a0000000-0000-0000-0000-000000000003"]' then 'PASS 9 lists once the upload finishes' else 'FAIL 9' end;
+
+-- 16. A photo saved only as the full photo (assistant photo link) counts, and the migration fills crop_key.
+reset role; reset session authorization;
+insert into card_captures (id, seller_id, entry_point, original_key, crop_key, uploaded_at) values
+  ('c0000000-0000-0000-0000-000000000004', 'aaaaaaaa-0000-0000-0000-000000000001', 'case_scan', 'k/4/original.jpg', null, now());
+insert into inventory (id, seller_id, card_title, price, status, item_type, primary_capture_id) values
+  ('a0000000-0000-0000-0000-000000000019', 'aaaaaaaa-0000-0000-0000-000000000001', 'full photo only', 40, 'Available', 'card', 'c0000000-0000-0000-0000-000000000004');
+\i ../../supabase/migrations/20261224120000_listing_photo_original.sql
+\i ../../supabase/migrations/20261224120000_listing_photo_original.sql
+select case when (select crop_key from card_captures where id = 'c0000000-0000-0000-0000-000000000004') = 'k/4/original.jpg'
+  then 'PASS 16 migration fills crop_key from the full photo' else 'FAIL 16' end;
+update card_captures set crop_key = null where id = 'c0000000-0000-0000-0000-000000000004';
+set session authorization authenticator; set role authenticated;
+set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001';
+select case when (public.publish_listings(array['a0000000-0000-0000-0000-000000000019']::uuid[]))->'published'
+  @> '["a0000000-0000-0000-0000-000000000019"]' then 'PASS 17 full photo without crop_key still lists' else 'FAIL 17' end;
+select case when (public.publish_listings(array['a0000000-0000-0000-0000-000000000004']::uuid[]))->'skipped'->0->>'reason' = 'no_photo'
+  then 'PASS 18 deleted photo still refused' else 'FAIL 18' end;

@@ -47,7 +47,7 @@ async function processImage(db, job, im, deps) {
   const vals = Object.values(conf).map(Number).filter(n => !Number.isNaN(n));
   const min = vals.length ? Math.min(...vals) : 0;
   const { error: cErr } = await db.from('card_captures').upsert({
-    id: im.capture_id, seller_id: job.owner_id, entry_point: 'case_scan', original_key: im.key,
+    id: im.capture_id, seller_id: job.owner_id, entry_point: 'case_scan', original_key: im.key, crop_key: im.key,
     cert_number: card.cert_number || null, grader: card.grading_company || null, grade: card.grade || null,
     confidence: min >= 0.85 ? 'high' : min >= 0.7 ? 'medium' : 'low', identification: { source: 'scan-card', card },
     status: 'unattached', uploaded_at: new Date().toISOString(),

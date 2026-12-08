@@ -99,6 +99,7 @@ docs/marketplace-plan-v3.md       → CardShow Marketplace strategy + build plan
 supabase/migrations/20261122120000_marketplace_listings.sql → Marketplace Phase 0: listing columns on inventory, listing_reservations, listing_events, publish/delist/reserve/release/mark_sold/expire functions + guard triggers
 supabase/migrations/20261123120000_marketplace_sold_on_insert.sql → Follow-up: cards created already sold are marked sold; backfills Sold cards still draft
 supabase/migrations/20261129120000_marketplace_listing_photos.sql → inventory.stock_image_id; publish_listings() requires an image (graded: slab photo; raw: photo or picked catalog image; sealed exempt)
+supabase/migrations/20261224120000_listing_photo_original.sql → listing photo rule also accepts a photo saved only as the full photo (assistant photo links); fills crop_key for those
 js/card-photo.js                  → Edit Card "Photo" section: take/replace a photo, or (raw cards) pick a CardSight catalog image — loaded after js/quick-bar.js; see "Card photos"
 netlify/functions/catalog-image-search.js → Serverless: POST {player, year, cardSet, cardNumber, parallel, title, features} → CardSight catalog exact matches (results) + same player/year non-matches (others) for "Use a catalog image"
 supabase/migrations/20261124120000_inventory_rls.sql → Inventory security: public read, sellers write only their own cards, GTCR trust fields locked (see "Inventory security")
@@ -7138,6 +7139,7 @@ card (not behind the marketplace switch).
   seller photo or `stock_image_id`. `stock_image_id` is only ever set by the seller's choice, unlike
   `catalog_card_id` (identification and comp checks fill that in).
 - `dbRowToCard()` reads `StockImageId`. `openCEM()` now scrolls the modal back to the top.
+- **Assistant photos refused as "No photo" (fixed 2026-12-08):** photos added through the seller MCP (photo link page, `add_cards_from_photos`) were saved with `original_key` only, and the rule required `crop_key`. `20261224120000_listing_photo_original.sql` copies `original_key` into `crop_key` for them and makes `_listing_photo_state()` accept either; `photo-link.js` and `mcp-photo-job-background.js` now set both. Check query returns 0. Tests: `marketplace-photos.test.sh` 16–18.
 - **Tests:** `marketplace-dealer.e2e.mjs` (photo add/replace, graded slab, catalog pick/remove, others group, no
   exact match, grader in the title, grader change, listing), `catalog-image-search.test.mjs` (CardSight stubbed;
   insert auto, auto with prefixed number, base vs insert, other years, AU 500, debug), `marketplace-photos.test.sh`
