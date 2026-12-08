@@ -96,6 +96,13 @@ await page.click('#mkBtn'); await wait(200);
 check('panel opens', await page.isVisible('#mkOverlay.open .mk-modal'));
 const listBtn = await page.textContent('#mkListBtn');
 check('List button counts only listable cards (c1, c2, sealed c11)', /List 3 cards/.test(listBtn), listBtn);
+check('"Ready to list · 3" names the cards the List button acts on (and not the blocked ones)', await page.evaluate(() => {
+  const sec = [...document.querySelectorAll('#mkOverlay .mk-section')].find(x => /Ready to list · 3/.test(x.textContent));
+  if (!sec) return false;
+  const names = [...sec.querySelectorAll('.mk-link')].map(b => b.textContent);
+  const t = id => inventory.find(c => c._dbId === id)['Card Title'];
+  return names.length === 3 && ['c1', 'c2', 'c11'].every(id => names.some(n => n.startsWith(t(id))))
+    && !names.some(n => n.startsWith(t('c7'))); }));
 check('panel uses the shared modal layout', await page.evaluate(() => {
   const m = document.querySelector('#mkOverlay .mk-modal');
   const pad = el => parseFloat(getComputedStyle(el).paddingLeft);
@@ -104,7 +111,8 @@ check('panel uses the shared modal layout', await page.evaluate(() => {
 const blocked = await page.textContent('#mkOverlay');
 check('blocked cards grouped by reason', /No asking price · 1/.test(blocked) && /Stolen \/ lost report · 1/.test(blocked) && /Needs details · 1/.test(blocked));
 check('cards without a photo are blocked, with the reason', /No photo · 3/.test(blocked) && /Photo Needed Card/.test(blocked) && /graded cards need a photo of the slab/.test(blocked));
-check('sealed product is not asked for a photo', !/Sealed Hobby Box/.test(blocked));
+check('sealed product is not asked for a photo', await page.evaluate(() =>
+  ![...document.querySelectorAll('#mkOverlay .mk-section')].some(x => /Can't list yet/.test(x.textContent) && /Sealed Hobby Box/.test(x.textContent))));
 check('sold card not shown as blocked', !/Prizm Luka/.test(blocked));
 check('take-off button hidden with nothing listed', await page.isDisabled('#mkDelistBtn') && !(await page.isVisible('#mkDelistBtn')));
 

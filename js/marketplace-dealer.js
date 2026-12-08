@@ -218,6 +218,18 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && document.getElementById('mkOverlay')?.classList.contains('open')) closeMarketplacePanel();
 });
 
+// Card names as links to Edit Card. Long lists show 8, then "Show all N" (kept open across redraws).
+const _mkShowAll = {};
+function _mkCardLinks(cards, key, limit = 8) {
+  const open = _mkShowAll[key] || cards.length <= limit;
+  const shown = open ? cards : cards.slice(0, limit);
+  return `<div class="mk-blocked-cards">${shown.map(c => {
+      const price = Number(c.Price) > 0 ? ' · $' + Number(c.Price).toLocaleString(undefined, { maximumFractionDigits: 2 }) : '';
+      return `<button type="button" class="mk-link" onclick="closeMarketplacePanel();openCEM(${inventory.indexOf(c)})">${_mkEsc(c['Card Title'] || c.Player || 'Card')}${_mkEsc(price)}</button>`;
+    }).join('')}
+    ${open ? '' : `<button type="button" class="mk-link mk-more" onclick="_mkShowAll['${key}']=true;_mkRenderPanel()">Show all ${cards.length}</button>`}</div>`;
+}
+
 function _mkRenderPanel(result) {
   const ov = document.getElementById('mkOverlay');
   if (!ov) return;
@@ -235,6 +247,24 @@ function _mkRenderPanel(result) {
   });
   const checkedCount = document.querySelectorAll('.card-check:checked').length;
   const d = mkDefaults();
+
+  // The cards "List N cards" and "Take N off" act on, by name.
+  const readyHTML = toList.length ? `
+    <div class="mk-section">
+      <div class="section-label">Ready to list · ${toList.length}</div>
+      <div class="mk-blocked">
+        <div class="mk-blocked-hint">"List ${toList.length} card${toList.length === 1 ? '' : 's'}" puts ${toList.length === 1 ? 'this card' : 'these cards'} on sale. Uncheck cards in the table to leave some out.</div>
+        ${_mkCardLinks(toList, 'ready')}
+      </div>
+    </div>` : '';
+  const listedHTML = toDelist.length ? `
+    <div class="mk-section">
+      <div class="section-label">Listed now · ${toDelist.length}</div>
+      <div class="mk-blocked">
+        <div class="mk-blocked-hint">"Take ${toDelist.length} off" removes ${toDelist.length === 1 ? 'this card' : 'these cards'} from the marketplace.</div>
+        ${_mkCardLinks(toDelist, 'listed')}
+      </div>
+    </div>` : '';
 
   const blockedHTML = Object.keys(blocked).length ? `
     <div class="mk-section">
@@ -307,6 +337,8 @@ function _mkRenderPanel(result) {
           <div class="cost-field-err" id="mkErr"></div>
         </div>
 
+        ${readyHTML}
+        ${listedHTML}
         ${blockedHTML}
         ${catalogHTML}
       </div>

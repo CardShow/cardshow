@@ -7077,6 +7077,9 @@ PostgREST, so the guard's session check is exercised. Also checked: `trade-loggi
 - **Tests:** `tests/show-mode/marketplace-dealer.e2e.mjs` (iPhone 13 + Pixel 7; layout padding, photo rule,
   sealed exemption, Add photo → upload → list). The mock gained `publish_listings` / `delist_listings` with the
   SQL's checks, including the photo rule. `marketplace-photos.test.sh` (Postgres, 9 checks).
+- **Which cards** (session 2026-12-08, seller feedback: "List 2 cards" didn't say which 2): the panel lists them by name under
+  **Ready to list · N** (what List acts on) and **Listed now · N** (what Take off acts on), with the price, each opening Edit Card;
+  over 8 shows "Show all N" (`_mkCardLinks()`), above "Can't list yet".
 - **Image requirement** (decided 2026-11-20 after a competitor review; refined the same day): see "Card photos" below.
   `mkImageOk()` mirrors the server rule; the blocked reason is "No photo" and Edit Card's Marketplace status
   points to the Photo section.
