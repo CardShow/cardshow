@@ -10,6 +10,7 @@ const J = require('../../netlify/functions/ig-listing-import-background.js')._te
 const L = require('../../netlify/lib/listing-import.js');
 const NOW = require('../../netlify/functions/ig-import-now.js')._test;
 const SWEEP = require('../../netlify/functions/ig-listing-import-sweep.js')._test;
+const AL = require('../../netlify/lib/ig-auto-list.js');
 
 let pass = 0, fail = 0;
 const ok = (name, cond) => { if (cond) { pass++; console.log('PASS', name); } else { fail++; console.log('FAIL', name); } };
@@ -33,6 +34,15 @@ const SCENES = {
     box: [(i % 3) / 3 + 0.02, Math.floor(i / 3) / 3 + 0.02, 0.28, 0.3] })),
   1100: [blank({ player: 'cooper flagg', year: '2025', set: 'bowman', grader: 'psa', grade: '9', certNumber: '', confidence: 'low', notes: 'glare on the slab label', box: [0.1, 0.1, 0.6, 0.8] })],
   1200: [],
+  // An Instagram story: one slab for sale with "$250 Firm" on the photo, other cards in a display case behind it.
+  1300: { photoText: '$250 Firm #/10 Pop 3', cards: [
+    blank({ player: 'cam ward', year: '2025', set: 'prizm', parallel: 'pandora', grader: 'psa', grade: '10', certNumber: '11111111', featured: false, priceCents: null, box: [0.0, 0.18, 0.2, 0.12] }),
+    blank({ player: 'amon-ra st. brown', year: '2024', set: 'prizm', cardNumber: '95', parallel: 'gold wave /10', grader: 'psa', grade: '10', certNumber: '120883011', featured: true, priceCents: 25000, box: [0.17, 0.2, 0.65, 0.62] }),
+    blank({ player: 'victor wembanyama', year: '2023', set: 'optic', featured: false, priceCents: null, box: [0.0, 0.4, 0.17, 0.2] }),
+    blank({ player: 'bo nix', year: '2024', set: 'prizm', featured: false, priceCents: null, box: [0.83, 0.4, 0.17, 0.2] }),
+  ] },
+  // Three cards on a table, one "$20" note: the price can't belong to all three.
+  1400: { photoText: '$20', cards: [1, 2, 3].map(i => blank({ player: `player ${i}`, year: '2023', set: 'topps', featured: true, priceCents: 2000, box: [(i - 1) / 3 + 0.02, 0.1, 0.28, 0.8] })) },
 };
 const CS = {
   800: [{ catalogCardId: 'cs-wemby', player: 'Victor Wembanyama', year: '2023', cardSet: 'Panini Prizm', number: '136', parallel: '', confidence: 'high', grader: 'PSA', grade: '10', certNumber: '' }],
@@ -47,7 +57,8 @@ function fakeClaude({ caption = null, failCards = null } = {}) {
       c.calls.push(meta.width);
       if (failCards) throw failCards;
       if (!params.output_config || params.output_config.format.type !== 'json_schema' || params.model !== 'claude-sonnet-4-6') throw new Error('bad request shape');
-      return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ cards: SCENES[meta.width] || [] }) }] };
+      const sc = SCENES[meta.width] || [];
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(Array.isArray(sc) ? { cards: sc, photoText: '' } : sc) }] };
     }
     c.captionCalls.push(params.messages[0].content);
     return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(caption || {
@@ -315,6 +326,54 @@ async function setup({ id = 'imp-1', seller = A, caption = null, photos = [], st
   const lot = R.applyCaption([{ n: 1, status: 'pending' }, { n: 2, status: 'pending' }],
     { cards: [], lots: [{ price_cents: 5000, cards: [1, 2] }], each_price_cents: null, accepts_offers: true, shipping: 'not_said', pickup: null }, [], 'Both for $50');
   ok('34c a lot caption with no offer words leaves accepts_offers unset', lot.items.every(x => x.accepts_offers === null && x.lot_group === 1));
+}
+
+// ── 11b. prices and background cards on the photo ──
+{
+  const s = await setup({ caption: null, photos: [[1300, 800]] });
+  const db = fakeDb(s);
+  const claude = fakeClaude();
+  await J.runJob(db, { deps: { db, sharp, claude, cardsightHandler: csHandler([]) } });
+  const f = db.finished[0];
+  const it = f.p_items[0];
+  ok('40 story photo: only the featured slab is kept, the 3 cards behind it are left out',
+    f.p_status === 'ready' && f.p_items.length === 1 && /Amon-Ra/i.test(it.player) && db.captures.length === 1);
+  ok('41 "$250" written on the photo prices the card (auto-list eligible), marked as from the photo',
+    it.price_cents === 25000 && it.price_source === 'caption_card' && it.caption_notes.price_from_photo === true && it.status === 'pending');
+  ok('42 "Firm" on the photo → no offers; print run kept in the parallel; no caption call',
+    it.accepts_offers === false && /10/.test(it.parallel) && claude.captionCalls.length === 0);
+  ok('43 post summary: photo text kept, 1 price from the photo, 3 background cards',
+    f.p_caption_read.photo_text[0] === '$250 Firm #/10 Pop 3' && f.p_caption_read.priced_from_photo === 1 && f.p_caption_read.background_cards === 3);
+  ok('44 the job\'s working fields never reach the item', !('photo_price_cents' in it) && !('photo_offers' in it));
+  ok('44b auto-list would take it', AL.autoEligible(it));
+}
+{
+  const s = await setup({ caption: 'Skenes $80', photos: [[1300, 800]] });
+  const db = fakeDb(s);
+  const claude = fakeClaude({ caption: { intent: 'listing', cards: [{ card: 1, price_cents: 22500, sold: false }], each_price_cents: null, lots: [],
+    accepts_offers: true, shipping: 'not_said', pickup: null } });
+  await J.runJob(db, { deps: { db, sharp, claude, cardsightHandler: csHandler([]) } });
+  const it = db.finished[0].p_items[0];
+  ok('45 a caption price wins over the photo; the caption says nothing about offers, so the photo\'s "Firm" counts',
+    it.price_cents === 22500 && !it.caption_notes?.price_from_photo && it.accepts_offers === false);
+}
+{
+  const s = await setup({ caption: null, photos: [[1400, 800]] });
+  const db = fakeDb(s);
+  await J.runJob(db, { deps: { db, sharp, claude: fakeClaude(), cardsightHandler: csHandler([]) } });
+  const items = db.finished[0].p_items;
+  ok('46 one "$20" on the photo handed to 3 cards: no card gets it', items.length === 3 && items.every(x => x.price_cents === null && x.price_source === 'none'));
+}
+{
+  const pc = R.photoCards([blank({ featured: false, priceCents: 500 }), blank({ featured: false })], '');
+  ok('47 every card marked background: nothing dropped', pc.cards.length === 2 && pc.dropped === 0 && pc.prices[0] === 500);
+  const two = R.photoCards([blank({ featured: true, priceCents: 2000 }), blank({ featured: true, priceCents: 2000 })], '$20 $20');
+  ok('48 two "$20" tags for two cards: both priced', two.prices.every(p => p === 2000));
+  ok('49 photo words: firm → no offers, OBO → offers, a price alone → unset',
+    R.offersFromPhotoText('$250 Firm') === false && R.offersFromPhotoText('$80 obo') === true && R.offersFromPhotoText('$80') === null && R.offersFromPhotoText('') === null);
+  ok('50 the photo prompt asks for featured cards, photo prices and the photo text, never a guess',
+    /featured/.test(R.CARDS_PROMPT) && /priceCents/.test(R.CARDS_PROMPT) && /photoText/.test(R.CARDS_PROMPT) && /Never invent a price/.test(R.CARDS_PROMPT)
+    && R.CARDS_SCHEMA.required.includes('photoText'));
 }
 
 // ── 12. who can start the job ──

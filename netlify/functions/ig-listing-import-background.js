@@ -97,13 +97,17 @@ async function readPhoto(db, imp, row, deps) {
   if (!claude.ok && !detections.length) {
     return { idx: row.idx, error: `Photo ${row.idx + 1}: ${claude.error === 'too_many_cards' ? 'too many cards in one photo' : 'couldn\'t read the cards'}`, items: [] };
   }
-  const built = CardMatch.buildItems(claude.ok ? claude.cards : [], detections);
+  // Cards in the background (a display case behind the card for sale) are left out; prices written on the photo
+  // stay with their card. buildItems keeps Claude's cards in order, so built[i] is kept[i].
+  const pc = claude.ok ? R.photoCards(claude.cards, claude.photoText) : { cards: [], prices: [], dropped: 0, offers: null };
+  const built = CardMatch.buildItems(pc.cards, detections);
   const items = [];
-  for (const b of built) {
+  for (let i = 0; i < built.length; i++) {
+    const b = built[i];
     const crop = await R.cropCard(deps.sharp, photo, b.box);
-    items.push({ built: b, crop, crossChecked: useCardSight });
+    items.push({ built: b, crop, crossChecked: useCardSight, photoPrice: i < pc.prices.length ? pc.prices[i] : null, photoOffers: pc.offers });
   }
-  return { idx: row.idx, items, cardsight: useCardSight };
+  return { idx: row.idx, items, cardsight: useCardSight, photoText: claude.ok ? claude.photoText : '', background: pc.dropped };
 }
 
 async function mapLimit(list, n, fn) {
@@ -151,7 +155,8 @@ async function processImport(db, imp, deps) {
   for (const p of photos) {
     for (const it of p.items) {
       n += 1;
-      items.push(Object.assign(R.itemFields(it.built, { imageIdx: p.idx, n, crossChecked: it.crossChecked }), { _crop: it.crop }));
+      items.push(Object.assign(R.itemFields(it.built, { imageIdx: p.idx, n, crossChecked: it.crossChecked }),
+        { _crop: it.crop, photo_price_cents: it.photoPrice, photo_offers: it.photoOffers }));
     }
   }
   const photoErrors = photos.filter(p => p.error).map(p => p.error);
@@ -179,10 +184,12 @@ async function processImport(db, imp, deps) {
   const post = Object.assign({}, applied.post, {
     cards: applied.items.length, photo_errors: photoErrors, caption_error: captionError,
     cross_checked: photos.some(p => p.cardsight),
+    photo_text: photos.map(p => p.photoText).filter(Boolean),
+    background_cards: photos.reduce((a, p) => a + (p.background || 0), 0),
   });
   const out = await rpc(db, 'ig_import_finish_service', { p_import_id: imp.id, p_status: 'ready',
     p_intent: read && read.intent === 'other' ? 'other' : 'listing',
-    p_items: applied.items.map(it => { const x = Object.assign({}, it); delete x._crop; delete x.n; return x; }),
+    p_items: applied.items.map(it => { const x = Object.assign({}, it); delete x._crop; delete x.n; delete x.photo_price_cents; delete x.photo_offers; return x; }),
     p_caption_read: post, p_error: photoErrors.length ? photoErrors.join(' · ').slice(0, 280) : null });
   if (out && out.error) throw new Error(`finish: ${out.error}`);
   return { status: 'ready', items: applied.items.length };

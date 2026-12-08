@@ -99,6 +99,8 @@ function igrCaptionSummary(cr) {
   if (r.pickup_show && r.pickup_show.name) bits.push(`pickup at ${r.pickup_show.name}`);
   else if (r.pickup && r.pickup.place) bits.push(`pickup at ${r.pickup.place}`);
   if (r.pickup && r.pickup.table) bits.push(`table ${r.pickup.table}`);
+  if (r.priced_from_photo) bits.push(`${r.priced_from_photo === 1 ? 'price' : r.priced_from_photo + ' prices'} written on the photo`);
+  if (r.background_cards) bits.push(`${r.background_cards} card${r.background_cards === 1 ? '' : 's'} in the background left out`);
   if (!bits.length) return r.priced ? '' : 'No prices in the caption';
   const s = bits.join(' · ');
   return s.charAt(0).toUpperCase() + s.slice(1);
@@ -219,7 +221,7 @@ function _igrItemHTML(imp, it, hidden) {
   const why = igrWhyNot(it, f);
   const cands = (it.candidates || []).filter(c => c && c.fields);
   const notes = it.caption_notes || {};
-  const capLine = [notes.each_price ? 'each price from the caption' : (it.price_source === 'caption_card' ? 'price from the caption' : ''),
+  const capLine = [notes.price_from_photo ? 'price from the photo' : notes.each_price ? 'each price from the caption' : (it.price_source === 'caption_card' ? 'price from the caption' : ''),
     notes.shipping === 'included' ? 'shipping included' : notes.shipping === 'extra' ? 'plus shipping' : '',
     it.accepts_offers === true ? 'offers OK' : it.accepts_offers === false ? 'firm' : '',
     notes.pickup_place ? `pickup at ${notes.pickup_place}` : ''].filter(Boolean).join(' · ');

@@ -7840,6 +7840,17 @@ re-reading a post whose caption changed (Phase 6). A caption's parallel ("Mojo")
 slab (grader, grade, cert from the label; CardSight agreed), a lot price over two cards, "accepting offers", a `SOLD` caption. After
 that test `offersFromText()` was added: Claude's offers answer only counts when the caption has words for it (OBO, offers, firm…).
 
+**Prices written on the photo and background cards** (session 2026-12-08, Stephen's request after a story with "$250 Firm" on the
+photo): the card read also returns, per card, `featured` (false for cards in a display case or binder behind the card for sale) and
+`priceCents` (a price written on the photo that clearly belongs to that card), plus `photoText` (all text added to the photo).
+`photoCards()` drops the non-featured cards (unless Claude marked every card that way) and drops a price handed to several cards
+when the photo shows fewer prices than that. `applyCaption()`: a caption price, lot or "each" price wins; otherwise the photo price
+is used with `price_source 'caption_card'` (the post's own price for the card, so review, auto-listing and the Phase 6 sync treat it
+like a caption price; no migration) and `caption_notes.price_from_photo`. "Firm" / "OBO" on the photo sets offers when the caption
+says nothing about them. A print run on the photo ("#/10") goes into the featured card's parallel. `caption_read` gains `photo_text`,
+`priced_from_photo`, `background_cards`; the review screen says "price from the photo" and "N cards in the background left out".
+Tests: `ig-reader.test.mjs` 40–50. Not yet tried on a real story screenshot.
+
 ### Phase 4 — adding cards to inventory (session 2026-12-08)
 **Migration `20261222120000_ig_listings_add.sql`** (after Phase 3 and cost tracking; re-runnable):
 - **Stock codes for a job:** `_next_stock_code_for(owner, prefix)` / `_assign_stock_codes_for(seller, ids)` (definer, service role only)
