@@ -68,6 +68,10 @@ await page.evaluate(() => {
   S.shows.push({ id: 'show_b', name: 'Fall Card Expo', date: 'Soon', location: 'Expo Hall, Reno, NV', status: 'upcoming', access_code: 'FAL', start_date: day(5), end_date: day(6) });
   S.shows.push({ id: 'show_c', name: 'Winter Classic', date: 'Later', location: 'Civic Center, Fresno, CA', status: 'upcoming', access_code: 'WIN', start_date: day(12), end_date: day(12) });
   S.show_sellers.push({ show_id: 'show_b', seller_id: 'u1', table_number: null, self_joined: true });
+  // A show that's over, with c4 still in it: it must not count as "at a show" or get a chip.
+  S.shows.push({ id: 'show_old', name: 'Last Month Show', date: 'Past', location: 'Hall, Fresno, CA', status: 'past', access_code: 'OLD', start_date: day(-20), end_date: day(-19) });
+  S.show_sellers.push({ show_id: 'show_old', seller_id: 'u1', table_number: 3, self_joined: false });
+  S.show_inventory.push({ show_id: 'show_old', card_id: 'c4' });
   localStorage.setItem('__srv', JSON.stringify(S));
 });
 
@@ -190,6 +194,7 @@ const viewText = await page.textContent('#ss2Views');
 check('view counts: All 5 · Available 4 · At a show 2 · Needs attention 1 · Sold 1',
   /All\s*5/.test(viewText) && /Available\s*4/.test(viewText) && /At a show\s*2/.test(viewText) && /Needs attention\s*1/.test(viewText) && /Sold\s*1/.test(viewText), viewText.replace(/\s+/g, ' '));
 check('no Listed online view with the switch off', !/Listed online/.test(viewText));
+check('past show: card still in the ended show, but no chip for it', await page.evaluate(() => { const i = inventory.findIndex(c => c._dbId === 'c4'); const t = document.getElementById('inv-row-' + i)?.textContent || ''; return inventory[i]._shows.has('show_old') && t.includes('Bobby Witt') && !t.includes('Last Month'); }));
 await page.click('#ss2Views .ss2-view:has-text("At a show")'); await wait(200);
 check('At a show view: 2 cards with a show chip', (await rowsShown()) === 2 && (await page.locator('#inventoryBody .ss2-chip-show').count()) === 2);
 await page.click('#ss2Views .ss2-view:has-text("Needs attention")'); await wait(200);
@@ -266,7 +271,7 @@ await page.click('#ss2BulkBar button:has-text("More")'); await wait(150);
 await page.click('#ss2Pop .ss2-pop-item:has-text("Take out of Monster Show")'); await wait(500);
 check('Take out of show: just that card', await page.evaluate(() => {
   const c = id => inventory.find(x => x._dbId === id);
-  return !c('c4')._shows.has('show_a') && c('c1')._shows.has('show_a') && !window.__srv.show_inventory.some(r => r.card_id === 'c4');
+  return !c('c4')._shows.has('show_a') && c('c1')._shows.has('show_a') && !window.__srv.show_inventory.some(r => r.card_id === 'c4' && r.show_id === 'show_a');
 }));
 if (phone && !(await page.evaluate(() => document.body.classList.contains('ss2-selecting')))) { await page.click('#ss2SelectBtn'); await wait(150); }
 await tickRow('c2');

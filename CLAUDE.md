@@ -6816,7 +6816,8 @@ part and `ss2Teardown()` at the start of `signOut()`, `loginAsAdmin()`, `enterAs
   CSV/Excel, Delete selected), Clear. Popover `#ss2Pop`. Header checkbox `#ss2SelAll` ticks every row in the view (the table
   isn't paged, so there's no "select all N" link).
 - Both `sellerRemoveFromShow()` and `assignStockCodesBulk()` gained an optional cards argument (omitted = old behavior).
-- "Where it's for sale" chips under each card title (`_ss2AddWhereChips()`): one per show (date · name), NO PHOTO (switch on),
+- "Where it's for sale" chips under each card title (`_ss2AddWhereChips()`): one per show that isn't over (date · name; ended shows
+  are left out, 2026-12-08, `_ss2CardOpenShows()`, and the At a show view counts the same way), NO PHOTO (switch on),
   NOT FOR SALE YET; LISTED / ON HOLD / ORDERED still come from `mkChipHTML()`.
 - Card thumbnail left of the title (`_ss2AddThumb()`, 44×62, tap → Edit Card), from Show Mode's `smCardImage()`: the seller's
   photo on this phone, else their photo from another device (signed URL, `_smLoadRemoteThumbs()`), else the catalog image

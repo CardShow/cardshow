@@ -92,6 +92,18 @@ function _ss2ShowRange(s) {
   const start = s.startDate || (typeof _showDateISO === 'function' ? _showDateISO(s) : null);
   return start ? { start, end: s.endDate || start } : null;
 }
+// A show whose last day is before today (no dates: its stored status says past).
+function _ss2ShowOver(s) {
+  const r = _ss2ShowRange(s);
+  if (!r) return s.status === 'past';
+  return r.end < (typeof _todayISO === 'function' ? _todayISO() : new Date().toLocaleDateString('en-CA'));
+}
+// Shows a card is in that aren't over yet (cards stay in show_inventory after a show ends).
+function _ss2CardOpenShows(c) {
+  const out = [];
+  if (c._shows instanceof Set) for (const id of c._shows) { const s = shows[id]; if (s && !_ss2ShowOver(s)) out.push(s); }
+  return out;
+}
 // Nearest joined show that isn't over, if it starts within 7 days.
 function ss2NextShowSoon() {
   const today = typeof _todayISO === 'function' ? _todayISO() : new Date().toLocaleDateString('en-CA');
@@ -670,7 +682,7 @@ function ss2OpenHelp(e) {
 const SS2_VIEWS = [
   { id: 'all', label: 'All', test: () => true },
   { id: 'available', label: 'Available', test: c => c.Status !== 'Sold' },
-  { id: 'atshow', label: 'At a show', test: c => c.Status !== 'Sold' && c._shows instanceof Set && c._shows.size > 0 },
+  { id: 'atshow', label: 'At a show', test: c => c.Status !== 'Sold' && _ss2CardOpenShows(c).length > 0 },
   { id: 'listed', label: 'Listed online', mk: true, test: c => _ss2Listed(c) },
   { id: 'attention', label: 'Needs attention', test: c => c.Status !== 'Sold' && !!ss2AttentionReason(c) },
   { id: 'sold', label: 'Sold', test: c => c.Status === 'Sold' },
@@ -867,8 +879,7 @@ function _ss2AddWhereChips(c) {
   const cell = tr && tr.children[1];
   if (!cell || cell.querySelector('.ss2-where') || c.Status === 'Sold') return;
   const chips = [];
-  if (c._shows instanceof Set) for (const id of c._shows) {
-    const s = shows[id]; if (!s) continue;
+  for (const s of _ss2CardOpenShows(c)) {
     const r = _ss2ShowRange(s);
     const day = r ? new Date(r.start + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
     chips.push(`<span class="ss2-chip-show" title="${_ss2Esc(s.name || '')}">${_ss2Esc([day, (s.name || 'Show').slice(0, 18)].filter(Boolean).join(' · '))}</span>`);
