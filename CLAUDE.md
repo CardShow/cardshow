@@ -7933,6 +7933,12 @@ Pixel 7, Desktop Chrome: switch off, Home row, badge, Market box, email link, ca
 card?, Skip, Add & list payload + toast, Add to inventory only, Not a card, 44px, no sideways scroll, migration not run).
 `ig-add`, `ig-reader`, `ig-intake`, `ig-import.e2e`, `seller-v2.e2e`, `seller-v2-market.e2e` unchanged.
 
+**Tested on the deploy preview (2026-12-08):** a tagged post with a PSA slab and its own caption price went to Listed online with no
+review. Automatic listing needs `IG_AUTO_LIST_ENABLED=true` and `MARKETPLACE_ENABLED=true` in the Deploy Previews context (redeploy after
+adding them), the pilot switch and the dealer's box, all in place **before** the post is read (it runs once per post). Testing gotcha:
+production's 3-hourly tag collector uses the same database, so before PR #112 is merged it can store a new test post first as an
+ordinary sale post; the preview's `collect` test then reports `fetched: 0`. Delete that `social_posts` row (by `ig_media_id`) and collect again.
+
 **Not built here:** "List as a bundle" for lot-priced cards (they're added unpriced; the caption's lot price is shown); editing
 Features / serial / print run in review (the parallel split handles RC / Auto / 17/50); a review of cards added automatically.
 
