@@ -44,7 +44,7 @@ let _ss2Wrapped = false;
 let _ss2Routing = false;       // set while the router itself calls switchSellerTab()
 let _ss2Moved = [];            // [{ el, parent, next }] for teardown
 const SS2_HASH_RE = /^#\/s\/([a-z]+)(?:\/([a-z]+))?(?:\/([A-Za-z0-9_-]+))?\/?(?:\?(.*))?$/;
-const SS2_ROUTES = ['home', 'inventory', 'shows', 'market', 'sales', 'qr'];
+const SS2_ROUTES = ['home', 'inventory', 'shows', 'market', 'sales', 'qr', 'import'];
 
 function _ss2Mk() { return typeof mkEnabled === 'function' && mkEnabled(); }
 function _ss2Esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -79,7 +79,9 @@ function ss2MarketCounts() {
   const soon = Date.now() + 24 * 3600 * 1000;
   const holds = typeof mhActive === 'function'
     ? mhActive().filter(h => h.expires_at && new Date(h.expires_at).getTime() <= soon).length : 0;
-  return { toConfirm, toShip, offers, holds, total: toConfirm + toShip + offers + holds };
+  // Cards from Instagram posts waiting for review (js/ig-review.js): in the Market badge, not in the buyer tabs.
+  const instagram = typeof igReviewCount === 'function' ? igReviewCount() : 0;
+  return { toConfirm, toShip, offers, holds, instagram, total: toConfirm + toShip + offers + holds };
 }
 
 function _ss2MyShows() {
@@ -89,6 +91,18 @@ function _ss2MyShows() {
 function _ss2ShowRange(s) {
   const start = s.startDate || (typeof _showDateISO === 'function' ? _showDateISO(s) : null);
   return start ? { start, end: s.endDate || start } : null;
+}
+// A show whose last day is before today (no dates: its stored status says past).
+function _ss2ShowOver(s) {
+  const r = _ss2ShowRange(s);
+  if (!r) return s.status === 'past';
+  return r.end < (typeof _todayISO === 'function' ? _todayISO() : new Date().toLocaleDateString('en-CA'));
+}
+// Shows a card is in that aren't over yet (cards stay in show_inventory after a show ends).
+function _ss2CardOpenShows(c) {
+  const out = [];
+  if (c._shows instanceof Set) for (const id of c._shows) { const s = shows[id]; if (s && !_ss2ShowOver(s)) out.push(s); }
+  return out;
 }
 // Nearest joined show that isn't over, if it starts within 7 days.
 function ss2NextShowSoon() {
@@ -208,6 +222,7 @@ function _ss2Build() {
     <div class="ss2-head ss2-head-row ss2-shows-head">
       <h1 class="ss2-title">Marketplace</h1>
       <div class="ss2-shows-actions">
+        <button type="button" class="btn btn-ghost ss2-cta" id="ss2MkIgBtn" style="display:none" onclick="ss2Go('import/instagram')">From an Instagram post</button>
         <button type="button" class="btn btn-ghost ss2-cta" aria-haspopup="menu" aria-expanded="false" onclick="ss2Menu(event,'mksettings')">Selling settings ▾</button>
       </div>
     </div>
@@ -216,6 +231,8 @@ function _ss2Build() {
       <a role="tab" href="#/s/market" class="ss2-seg-btn" data-mkseg="">Listings</a>
     </div>
     <div class="ss2-mk-listings">
+      <div class="ss2-card ss2-rows" id="ss2MkIg" style="display:none"></div>
+      <div class="ss2-card ss2-mk-box ss2-mk-store" id="ss2MkStore" style="display:none"></div>
       <div class="ss2-card-title ss2-mk-h">Decide what to list</div>
       <div class="ss2-mk-decide" id="ss2MkDecide"></div>
       <div class="ss2-card ss2-mk-comps" id="ss2MkComps"></div>
@@ -228,6 +245,8 @@ function _ss2Build() {
       <div id="ss2MkSlotHolds" class="ss2-mk-slot" data-tab="holds"></div>
     </div>`);
   panel('ss2Qr', `<div class="ss2-head"><h1 class="ss2-title">Table QR &amp; storefront</h1></div><div class="ss2-card" id="ss2QrBody"></div>`);
+  // #/s/import/instagram (js/ig-import.js) and #/s/import/review (js/ig-review.js)
+  panel('ss2Import', `<div id="igImportRoot"></div><div id="igReviewRoot" style="display:none"></div>`);
   panel('ss2SalesHead', `
     <div class="ss2-head ss2-head-row">
       <a class="ss2-back" href="#/s/home" aria-label="Back to Home">${SS2_ICON.chev}</a>
@@ -424,6 +443,7 @@ function ss2Init() {
 }
 
 function ss2Teardown() {
+  if (typeof igReviewReset === 'function') igReviewReset();
   if (!_ss2Built) return;
   _ss2ThumbIndexLoaded = false;
   _ss2Pl = null; _ss2PlAt = 0;
@@ -461,7 +481,10 @@ function _ss2Last() {
     return _ss2Valid(v.split('/')[0]) ? v : 'home';
   } catch (_) { return 'home'; }
 }
-function _ss2Valid(r) { return SS2_ROUTES.includes(r) && (r !== 'market' || _ss2Mk()); }
+function _ss2Valid(r) {
+  return SS2_ROUTES.includes(r) && (r !== 'market' || _ss2Mk())
+    && (r !== 'import' || (typeof igEnabled === 'function' && igEnabled()));   // Instagram imports (js/ig-import.js)
+}
 function _ss2Replace(path) {
   history.replaceState(null, '', location.pathname + location.search + '#/s/' + path);
   ss2Route();
@@ -475,6 +498,7 @@ function ss2Route() {
   const m = location.hash.match(SS2_HASH_RE);
   if (!m) return;
   const route = m[1], sub = m[2] || '', third = m[3] || '', query = m[4] || '';
+  if (route === 'market' && sub === 'imports') { _ss2Replace('import/review'); return; }   // link in the auto-list email
   if (!_ss2Valid(route)) { _ss2Replace('home'); return; }
   if (route === 'market' && query) {
     const tab = new URLSearchParams(query).get('tab');
@@ -513,6 +537,7 @@ function _ss2Show(path) {
   show('ss2Shows', _ss2Route === 'shows');
   show('ss2Market', _ss2Route === 'market');
   show('ss2Qr', _ss2Route === 'qr');
+  show('ss2Import', _ss2Route === 'import');
   show('ss2SalesHead', _ss2Route === 'sales');
   const invPanel = document.getElementById('adminInventoryPanel');
   const usesInv = _ss2Route === 'inventory' || _ss2Route === 'sales';
@@ -537,6 +562,15 @@ function _ss2Show(path) {
     if (_ss2Route === 'inventory' && typeof applyInventoryFilters === 'function') applyInventoryFilters();   // current view + filters
   }
   if (_ss2Route === 'qr' && typeof buildSellerQrPanel === 'function') buildSellerQrPanel();
+  if (_ss2Route === 'import') {
+    const review = sub === 'review';
+    const a = document.getElementById('igImportRoot'), b = document.getElementById('igReviewRoot');
+    if (a) a.style.display = review ? 'none' : '';
+    if (b) b.style.display = review ? '' : 'none';
+    if (review && typeof igReviewRender === 'function') igReviewRender();
+    else if (typeof igImportRender === 'function') igImportRender();
+  }
+  if (!(_ss2Route === 'import' && sub === 'review') && typeof igReviewLeave === 'function') igReviewLeave();
   if (_ss2Route === 'sales' && typeof shRenderBaseline === 'function') {
     shRenderBaseline();
     const strip = document.getElementById('baselineStrip'), none = document.getElementById('ss2BaselineNone');
@@ -584,13 +618,15 @@ function ss2Refresh() {
   if (chip) { chip.textContent = soon ? soon.label : ''; chip.style.display = soon ? '' : 'none'; }
   const dot = document.getElementById('ss2ShowModeDot');
   if (dot) dot.style.display = ss2ShowToday() ? '' : 'none';
+  if (typeof igImportSyncEntry === 'function') igImportSyncEntry();
   const smBtn = document.getElementById('ss2ShowModeBtn');
   if (smBtn) smBtn.style.display = (typeof smIsEnabled === 'function' && smIsEnabled()) ? '' : 'none';
 
   const c = ss2MarketCounts();
   const setBadge = (id, n) => { const b = document.getElementById(id); if (b) { b.textContent = n > 99 ? '99+' : String(n); b.style.display = mk && n ? '' : 'none'; } };
-  setBadge('ss2MarketBadge', c.total);
-  setBadge('ss2TabMarketBadge', c.total);
+  setBadge('ss2MarketBadge', c.total + c.instagram);
+  setBadge('ss2TabMarketBadge', c.total + c.instagram);
+  if (typeof igReviewStart === 'function') igReviewStart();   // keeps igReviewCount fresh (js/ig-review.js)
   const tm = document.getElementById('ss2TabMarket');
   if (tm) tm.setAttribute('aria-label', 'Market' + (c.total ? ', ' + c.total + ' need you' : ''));
 
@@ -647,7 +683,7 @@ function ss2OpenHelp(e) {
 const SS2_VIEWS = [
   { id: 'all', label: 'All', test: () => true },
   { id: 'available', label: 'Available', test: c => c.Status !== 'Sold' },
-  { id: 'atshow', label: 'At a show', test: c => c.Status !== 'Sold' && c._shows instanceof Set && c._shows.size > 0 },
+  { id: 'atshow', label: 'At a show', test: c => c.Status !== 'Sold' && _ss2CardOpenShows(c).length > 0 },
   { id: 'listed', label: 'Listed online', mk: true, test: c => _ss2Listed(c) },
   { id: 'attention', label: 'Needs attention', test: c => c.Status !== 'Sold' && !!ss2AttentionReason(c) },
   { id: 'sold', label: 'Sold', test: c => c.Status === 'Sold' },
@@ -844,8 +880,7 @@ function _ss2AddWhereChips(c) {
   const cell = tr && tr.children[1];
   if (!cell || cell.querySelector('.ss2-where') || c.Status === 'Sold') return;
   const chips = [];
-  if (c._shows instanceof Set) for (const id of c._shows) {
-    const s = shows[id]; if (!s) continue;
+  for (const s of _ss2CardOpenShows(c)) {
     const r = _ss2ShowRange(s);
     const day = r ? new Date(r.start + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
     chips.push(`<span class="ss2-chip-show" title="${_ss2Esc(s.name || '')}">${_ss2Esc([day, (s.name || 'Show').slice(0, 18)].filter(Boolean).join(' · '))}</span>`);
@@ -1072,6 +1107,7 @@ function ss2Menu(e, kind) {
   } else if (kind === 'io') {
     html = item('Upload a spreadsheet', "ss2ClosePopAnd(()=>document.querySelector('#uploadZone input[type=file]').click())")
       + `<a role="menuitem" class="tc-dropdown-item ss2-pop-item" href="/downloads/CardShow_Inventory_Template.xlsx" download onclick="_ss2ClosePop()">Download the template</a>`
+      + (typeof igEnabled === 'function' && igEnabled() ? item('Add cards from an Instagram post', "ss2ClosePopAnd(()=>ss2Go('import/instagram'))") : '')
       + item('Export inventory (CSV)', 'ss2ClosePopAnd(exportInventoryCSV)')
       + item('Export inventory (Excel)', 'ss2ClosePopAnd(exportInventoryXLSX)');
   }
@@ -1210,6 +1246,9 @@ function _ss2RenderNeeds(c, mk) {
     if (c.holds) row(c.holds, plural(c.holds, 'hold') + ' ending in 24 hours', 'Sold to them or release', 'openHoldsPanel()');
     if (c.toShip) row(c.toShip, plural(c.toShip, 'order') + ' to ship', 'Add tracking', 'openOrdersPanel()');
   }
+  const igN = typeof igReviewCount === 'function' ? igReviewCount() : 0;
+  if (igN) row(igN, `${igN} card${igN === 1 ? '' : 's'} from Instagram to review`, 'Check them, then add and list', "ss2Go('import/review')");
+  if (typeof igSyncNeedsRows === 'function') igSyncNeedsRows().forEach(r => row(r.n, _ss2Esc(r.title), _ss2Esc(r.meta), r.js));
   const snap = typeof ssNeedsDetails === 'function' ? ssNeedsDetails().length : 0;
   if (snap) row(snap, plural(snap, 'Snap &amp; Log capture') + ' need card details', 'Add the cards', 'ss2OpenSnapNeeds()');
   const counts = {};
@@ -1753,6 +1792,8 @@ function ss2RenderMarket(counts) {
   const box = document.getElementById('ss2MkDecide');
   if (!box || !_ss2Mk() || typeof mkCantList !== 'function') return;
   const c = counts || ss2MarketCounts();
+  const igBox = document.getElementById('ss2MkIg');   // "From Instagram" (js/ig-review.js)
+  if (igBox) { const h = typeof igReviewMarketHTML === 'function' ? igReviewMarketHTML() : ''; igBox.innerHTML = h; igBox.style.display = h ? '' : 'none'; }
   const g = _ss2MkGroups();
   const money = cards => _ss2Money(cards.reduce((n, x) => n + (Number(x.Price) || 0), 0));
   const blockedRows = Object.entries(g.blocked).sort((a, b) => b[1].length - a[1].length);
@@ -1779,6 +1820,7 @@ function ss2RenderMarket(counts) {
       <div class="ss2-mk-acts"><button type="button" class="btn btn-ghost ss2-cta" onclick="ss2InvOpen('listed')">See listed cards</button></div>
     </div>`;
   ss2RenderMkComps(g);
+  ss2RenderStorefront();
 
   const tabs = document.getElementById('ss2MkTabs');
   const n = { all: c.total, orders: c.toConfirm + c.toShip, offers: c.offers, holds: c.holds };
@@ -1788,6 +1830,14 @@ function ss2RenderMarket(counts) {
   const segN = document.getElementById('ss2MkSegN');
   if (segN) segN.textContent = c.total ? '\u00a0· ' + c.total : '';
   if (_ss2Route === 'market') _ss2MkEmbed();
+}
+
+// "Your storefront" card (js/storefront.js): the seller's /d/<handle> link, Copy / Share / Open / QR.
+function ss2RenderStorefront() {
+  const box = document.getElementById('ss2MkStore');
+  if (!box) return;
+  const h = _ss2Mk() && typeof sfStorefrontCardHTML === 'function' ? sfStorefrontCardHTML() : '';
+  box.innerHTML = h; box.style.display = h ? '' : 'none';
 }
 
 // ── Price vs market (comps on the Marketplace page) ──

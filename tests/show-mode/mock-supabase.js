@@ -66,7 +66,7 @@
             if (h) { h.status = 'broken'; h.end_reason = 'sold_elsewhere'; }
             r.reservation_id = null; r.listing_status = 'sold';
           }
-          Object.assign(r, payload); }); }
+          Object.assign(r, payload); }); out.data = T.filter(match).map(r => Object.assign({}, r)); }
         else if (op === 'delete') { S[table] = T.filter(r => !match(r)); }
         save();
         return Promise.resolve(out).then(res, rej);
@@ -507,7 +507,8 @@
       upload: async (key)=>{ if (offline()) return { error:{ message:'Failed to fetch' } }; S.storage.push(key); save(); return { error:null }; },
       createSignedUrl: async ()=>({ data:{ signedUrl:'' } }),
       createSignedUrls: async (keys)=>({ data: keys.map(k=>({ path:k, signedUrl: location.origin + '/__signed/' + k, error:null })), error:null }),
-      getPublicUrl: ()=>({ data:{ publicUrl:'' } }),
+      getPublicUrl: (key)=>({ data:{ publicUrl: key ? location.origin + '/__public/' + key : '' } }),
+      remove: async (keys)=>{ S.storage = S.storage.filter(k => !(keys||[]).includes(k)); save(); return { data:[], error:null }; },
     }; } },
     auth: {
       async getSession(){ const s=localStorage.getItem('mock_session'); return { data:{ session: s? JSON.parse(s):null } }; },

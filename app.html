@@ -1897,6 +1897,21 @@
   .dir-badge.listed { color: #22c55e; border-color: rgba(34,197,94,0.4); }
   .dir-badge.req { color: var(--accent); border-color: var(--accent); }
   .dir-badge.csf { color: var(--text); }
+  /* Instagram pilot metrics (js/ig-pilot-admin.js) */
+  .ip-gate-row { margin-top: 0.6rem; font-size: 0.82rem; color: var(--text); }
+  .ip-gate-top { display: flex; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.25rem; }
+  .ip-gate-top span:last-child { color: var(--muted); font-family: 'DM Mono', monospace; font-size: 0.74rem; }
+  .ip-bar { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+  .ip-bar > div { height: 100%; background: var(--accent); }
+  .ip-gate-row.ok .ip-bar > div { background: #22c55e; }
+  .ip-gate-row.ok .ip-gate-top span:first-child { color: #22c55e; }
+  .ip-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 0.4rem; }
+  .ip-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; color: var(--text); }
+  .ip-table th { text-align: left; font-family: 'DM Mono', monospace; font-size: 0.64rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  .ip-table td { padding: 0.55rem 0.6rem; border-bottom: 1px solid var(--border); vertical-align: top; white-space: nowrap; }
+  .ip-table tr:last-child td { border-bottom: none; }
+  .ip-warn { color: #f59e0b; }
+  .ip-excluded td { opacity: 0.7; }
   /* Show Directory → Show feed (js/show-feed-admin.js) */
   .sf-box { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 0.8rem 0.9rem; margin: 0 0 0.8rem; }
   .sf-head { display: flex; gap: 0.8rem; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; }
@@ -2722,6 +2737,7 @@
   .mk-blocked-cards { display: flex; flex-wrap: wrap; gap: 0.3rem 0.6rem; margin-top: 0.2rem; }
   .mk-link { background: none; border: none; color: var(--accent); font-size: 0.78rem; padding: 0.2rem 0; cursor: pointer; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
   .mk-more { font-size: 0.75rem; color: var(--muted); }
+  .mk-link.mk-more { color: var(--accent); text-decoration: underline; }
   .mk-result { background: var(--surface); border: 1px solid var(--accent); border-radius: 8px; padding: 0.6rem 0.75rem; font-size: 0.84rem; color: var(--text); margin-bottom: 0.8rem; }
   .mk-result--bad { border-color: var(--danger); }
   .mk-actions { flex-wrap: wrap; }
@@ -3711,6 +3727,107 @@
   }
 
   /* Connected assistants (js/connected-assistants.js) */
+  /* Instagram listings (Profile) */
+  .ig-body { display: grid; gap: 0.5rem; font-size: 0.82rem; line-height: 1.45; }
+  .ig-status { font-weight: 600; color: var(--text); }
+  .ig-status.ig-ok { color: #22c55e; }
+  .ig-muted { color: var(--muted-text, #9aa3c2); font-size: 0.78rem; }
+  .ig-sub { display: block; }
+  .ig-code { font-family: 'DM Mono', monospace; font-size: 1.4rem; letter-spacing: 0.08em; color: var(--accent);
+    background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 0.5rem 0.8rem; justify-self: start; }
+  .ig-steps { margin: 0; padding-left: 1.2rem; color: var(--text); }
+  .ig-btn { min-height: 44px; justify-self: start; }
+  .ig-opt { align-items: flex-start; gap: 0.55rem; min-height: 44px; }
+  .ig-opt input { margin-top: 0.2rem; }
+  .ig-links { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+  .ig-link { background: none; border: 0; color: var(--accent); text-decoration: underline; cursor: pointer;
+    font: inherit; font-size: 0.8rem; min-height: 44px; padding: 0 0.2rem; }
+  .ig-link.ig-danger { color: #f87171; }
+  .ig-warn { color: #f59e0b; font-size: 0.78rem; }
+  /* Instagram imports: #/s/import/instagram (js/ig-import.js) */
+  .igi-form { display: grid; gap: 0.55rem; }
+  .igi-label { font-size: 0.8rem; font-weight: 600; color: var(--text); margin-top: 0.3rem; }
+  .igi-muted { color: var(--muted-text, #9aa3c2); font-size: 0.78rem; font-weight: 400; }
+  .igi-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 0.5rem; }
+  .igi-thumb { position: relative; aspect-ratio: 1; border-radius: 8px; overflow: hidden; background: var(--card); border: 1px solid var(--border); }
+  .igi-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .igi-x { position: absolute; top: 2px; right: 2px; width: 44px; height: 44px; border: 0; border-radius: 50%;
+    background: rgba(7,8,12,0.55); color: #fff; font-size: 0.95rem; cursor: pointer; }
+  .igi-add { aspect-ratio: 1; min-height: 84px; border: 1px dashed var(--border); border-radius: 8px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 0.2rem; color: var(--accent); cursor: pointer; font-size: 0.78rem; text-align: center; }
+  .igi-add span[aria-hidden] { font-size: 1.4rem; line-height: 1; }
+  .igi-input { width: 100%; box-sizing: border-box; background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+    color: var(--text); padding: 0.6rem 0.7rem; font: inherit; font-size: 0.9rem; min-height: 44px; }
+  textarea.igi-input { resize: vertical; }
+  .igi-opt { align-items: flex-start; gap: 0.55rem; min-height: 44px; }
+  .igi-opt input { margin-top: 0.2rem; }
+  .igi-opt .igi-muted { display: block; }
+  .igi-save { min-height: 48px; margin-top: 0.4rem; }
+  .igi-err { color: #f87171; font-size: 0.82rem; }
+  .igi-note { color: #f59e0b; font-size: 0.82rem; }
+  .igi-lim { margin-top: 0.1rem; }
+  .igi-recent { display: grid; gap: 0.2rem; margin-top: 1rem; }
+  .igi-row { padding: 0.6rem 0; border-top: 1px solid var(--border); display: grid; gap: 0.2rem; min-width: 0; }
+  .igi-row-main { display: flex; flex-wrap: wrap; gap: 0.2rem 0.6rem; align-items: baseline; }
+  .igi-row-status { font-weight: 600; font-size: 0.85rem; color: var(--text); }
+  .igi-row-bad .igi-row-status { color: #f87171; }
+  .igi-row-cap { color: var(--muted-text, #9aa3c2); font-size: 0.8rem; overflow-wrap: anywhere; }
+  .igi-link { color: var(--accent); font-size: 0.8rem; display: inline-flex; align-items: center; min-height: 44px; }
+  .ig-err { color: #f87171; font-size: 0.78rem; }
+  /* Instagram review inbox: #/s/import/review (js/ig-review.js) */
+  .igr-import { display: grid; gap: 0.7rem; margin-bottom: 1rem; min-width: 0; }
+  .igs-section { margin-bottom: 1.2rem; }
+  .igs-notice { display: grid; gap: 0.5rem; margin-bottom: 0.7rem; min-width: 0; border-left: 3px solid var(--accent); }
+  .igs-title { font-weight: 700; font-size: 0.95rem; }
+  .igs-cards { display: grid; gap: 0.35rem; min-width: 0; }
+  .igs-card { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; min-width: 0; font-size: 0.85rem; }
+  .igs-card-title { min-width: 0; overflow-wrap: anywhere; }
+  .igs-card-right { flex: none; color: var(--muted-text, var(--muted)); font-size: 0.8rem; }
+  .igs-code { font-family: 'DM Mono', monospace; font-size: 0.75rem; color: var(--accent); }
+  .igs-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .igs-btn { min-height: 44px; text-decoration: none; display: inline-flex; align-items: center; }
+  .igs-price-note { margin-top: 0.35rem; font-size: 0.78rem; color: var(--accent); }
+  .igr-post { display: flex; gap: 0.8rem; align-items: flex-start; min-width: 0; }
+  .igr-post-img { width: 84px; height: 84px; flex: none; border-radius: 8px; object-fit: cover; background: var(--card); border: 1px solid var(--border); }
+  .igr-post-main { display: grid; gap: 0.25rem; min-width: 0; }
+  .igr-post-title { font-weight: 700; font-size: 0.9rem; }
+  .igr-post-sum { font-size: 0.85rem; color: var(--text); overflow-wrap: anywhere; }
+  .igr-cap { font-size: 0.8rem; color: var(--muted-text, #9aa3c2); overflow-wrap: anywhere; }
+  .igr-cap summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--accent); }
+  .igr-cap div { white-space: pre-wrap; }
+  .igr-items { display: grid; gap: 0.7rem; }
+  .igr-item { border: 1px solid var(--border); border-radius: 10px; padding: 0.7rem; display: grid; gap: 0.5rem; background: var(--surface); min-width: 0; }
+  .igr-item.igr-off { opacity: 0.55; }
+  .igr-hide { display: none; }
+  .igr-item-top { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+  .igr-inc { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 44px; min-width: 44px; font-size: 0.85rem; cursor: pointer; }
+  .igr-inc input { width: 20px; height: 20px; }
+  .igr-conf { font-family: 'DM Mono', monospace; font-size: 0.7rem; padding: 0.2rem 0.5rem; border-radius: 999px; border: 1px solid; }
+  .igr-conf-high { color: #4ade80; border-color: rgba(74,222,128,0.5); }
+  .igr-conf-mid { color: #f59e0b; border-color: rgba(245,158,11,0.5); }
+  .igr-conf-low { color: #f87171; border-color: rgba(248,113,113,0.5); }
+  .igr-item-body { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 0.7rem; align-items: start; }
+  .igr-crop { width: 110px; aspect-ratio: 5 / 7; object-fit: contain; border-radius: 6px; background: var(--card); border: 1px solid var(--border); }
+  .igr-blank { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 0.75rem; }
+  .igr-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0.4rem 0.5rem; min-width: 0; }
+  .igr-f { display: grid; gap: 0.15rem; font-size: 0.72rem; color: var(--muted-text, #9aa3c2); min-width: 0; }
+  .igr-f .igi-input { padding: 0.45rem 0.55rem; }
+  .igr-why { font-size: 0.82rem; color: #f59e0b; }
+  .igr-why.igr-ok { color: #4ade80; }
+  .igr-cands summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--accent); font-size: 0.85rem; }
+  .igr-cand { display: block; width: 100%; text-align: left; min-height: 44px; margin-top: 0.3rem; padding: 0.4rem 0.6rem; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--card); color: var(--text); font: inherit; font-size: 0.82rem; cursor: pointer; overflow-wrap: anywhere; }
+  .igr-cand.on { border-color: var(--accent); }
+  .igr-item-acts, .igr-acts { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .igr-btn { min-height: 44px; }
+  .igr-pager { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; font-size: 0.85rem; }
+  .igr-pager .btn { min-height: 44px; }
+  @media (max-width: 767px) {
+    .igr-item-body { grid-template-columns: 1fr; }
+    .igr-crop { width: 100%; max-width: 220px; justify-self: center; }
+    .igr-fields { grid-template-columns: 1fr 1fr; }
+    .igr-acts .igr-btn { flex: 1 1 100%; }
+  }
   .ca-list { display: grid; gap: 0.5rem; margin-bottom: 0.4rem; }
   .ca-row { display: flex; gap: 0.6rem; align-items: center; justify-content: space-between;
     background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 0.7rem; }
@@ -3731,6 +3848,20 @@
     letter-spacing: 0.1em; text-transform: uppercase;
     color: var(--muted); margin-bottom: 0.3rem;
   }
+  /* Dealer storefront (js/storefront.js) */
+  #sfProfileSection .sf-label { display:block; font-size:0.72rem; color:var(--muted-text, #9aa3c2); margin:0.6rem 0 0.3rem; }
+  #sfProfileSection .sf-link { color: var(--accent); overflow-wrap:anywhere; }
+  .sf-bio { width:100%; resize:vertical; min-height:4.2rem; font-family:inherit; }
+  .sf-logo-row { display:flex; gap:0.75rem; align-items:center; flex-wrap:wrap; }
+  .sf-logo-box { width:88px; height:88px; border:1px solid var(--border); border-radius:10px; background:var(--card);
+    display:flex; align-items:center; justify-content:center; overflow:hidden; font-size:0.72rem; color:var(--muted); }
+  .sf-logo-box img { width:100%; height:100%; object-fit:contain; }
+  .sf-logo-acts { display:flex; gap:0.5rem; flex-wrap:wrap; }
+  .sf-btn { min-height:44px; }
+  .sf-url { font-family:'DM Mono',monospace; font-size:0.85rem; padding:0.55rem 0.7rem; margin:0.2rem 0 0.6rem;
+    border:1px solid var(--border); border-radius:8px; background:var(--surface); overflow-wrap:anywhere; }
+  .sf-acts { flex-wrap:wrap; }
+  .sf-acts .ss2-cta { min-height:44px; display:inline-flex; align-items:center; justify-content:center; text-decoration:none; }
   .profile-field-hint {
     font-size: 0.68rem; color: var(--muted);
     margin-top: 0.22rem; line-height: 1.4;
@@ -6186,6 +6317,9 @@
           <button class="admin-tab" id="adminTabPricing" onclick="switchAdminTab('pricing')" style="display:none">
             💲 Pricing <span id="paTabBadge" class="dir-tab-badge" style="display:none"></span>
           </button>
+          <button class="admin-tab" id="adminTabIgPilot" onclick="switchAdminTab('igpilot')" style="display:none">
+            📸 Instagram
+          </button>
           <button class="admin-tab" id="adminTabSocial" onclick="switchAdminTab('social')">
             📥 Social Sales
           </button>
@@ -6229,6 +6363,24 @@
         <div class="dir-filters" id="paFilters"></div>
         <input class="show-input" id="paSearch" type="search" placeholder="Search by player, set or title" oninput="paRender()" autocomplete="off">
         <div id="paList" class="dir-list"></div>
+      </div>
+
+      <!-- Platform owner: Instagram listings pilot (js/ig-pilot-admin.js, see "Phase 7" under "Instagram posts to listings") -->
+      <div id="igPilotPanel" style="display:none">
+        <div class="dir-head">
+          <div style="min-width:0">
+            <h2 class="dir-title">Instagram pilot</h2>
+            <div class="dir-sub">How dealers' Instagram posts are turning into listings, and when automatic listing can open up.</div>
+          </div>
+          <div class="dir-head-actions">
+            <select class="show-input" id="ipRange" style="width:auto;margin:0" onchange="ipSetDays(this.value)" aria-label="Date range">
+              <option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option>
+              <option value="90">Last 90 days</option><option value="all">All time</option>
+            </select>
+            <button class="btn btn-ghost" onclick="ipLoad()">↻ Refresh</button>
+          </div>
+        </div>
+        <div id="ipBody"></div>
       </div>
 
       <!-- ═══════════════════════════════════════════════
@@ -6868,7 +7020,7 @@
           <input class="profile-input" id="prof_wa" type="tel"
             placeholder="+1 (555) 000-0000">
           <div class="profile-field-hint privacy">
-            🔒 Only shown to buyers at shows you're part of — never public
+            Shown to buyers on your marketplace listings and storefront so they can message you
           </div>
         </div>
 
@@ -6907,6 +7059,13 @@
             <span id="gtcrConsentCopy" style="font-size:0.78rem;line-height:1.45"></span>
           </label>
           <div class="profile-field-hint" id="gtcrConsentStatus"></div>
+        </div>
+
+        <!-- Instagram listings (js/ig-listings.js): verify the dealer's Instagram account and opt in to
+             cards being added from their posts. Hidden until IG_LISTINGS_UI_LAUNCHED (test with ?ig_listings=1). -->
+        <div id="igListingsSection" style="display:none">
+          <div class="profile-field-label">Instagram listings</div>
+          <div id="igListingsBody" class="ig-body" aria-live="polite"></div>
         </div>
 
         <!-- Connected assistants (seller MCP server). Filled by js/connected-assistants.js; hidden until
@@ -7748,6 +7907,10 @@
       <button class="qa-choice" onclick="qaShow('photo')">
         <span class="qa-choice-icon" aria-hidden="true">🖼️</span>
         <span class="qa-choice-text"><strong>Use a photo I already have</strong><span>Pick one from your phone or computer</span></span>
+      </button>
+      <button class="qa-choice" id="qaIgImport" style="display:none" onclick="qaGo('igImport')">
+        <span class="qa-choice-icon" aria-hidden="true">📥</span>
+        <span class="qa-choice-text"><strong>From an Instagram post</strong><span>The photos and caption of a post you made</span></span>
       </button>
       <button class="qa-choice" onclick="qaGo('upload')">
         <span class="qa-choice-icon" aria-hidden="true">📊</span>
@@ -8718,8 +8881,9 @@
 </div>
 
 <!-- Show Mode v2 (flag show_mode_v2). Bump ?v= when it changes: the service worker caches by URL. -->
-<script src="/js/show-mode.js?v=20261129a"></script>
-<script src="/js/show-mode-scan.js?v=20261031a"></script>
+<script src="/js/card-match.js?v=20261208a"></script>
+<script src="/js/show-mode.js?v=20261208a"></script>
+<script src="/js/show-mode-scan.js?v=20261208a"></script>
 <script src="/js/cost-tracking.js?v=20261125a"></script>
 <script src="/js/snap-sell.js?v=20261129a"></script>
 <script src="/js/show-home.js?v=20261121a"></script>
@@ -8727,15 +8891,21 @@
 <script src="/js/trade-log.js?v=20261129a"></script>
 <script src="/js/quick-bar.js?v=20261129a"></script>
 <script src="/js/card-photo.js?v=20261122a"></script>
-<script src="/js/marketplace-dealer.js?v=20261201a"></script>
+<script src="/js/marketplace-dealer.js?v=20261208a"></script>
 <script src="/js/show-feed-admin.js?v=20261124b"></script>
 <script src="/js/marketplace-holds.js?v=20261209a"></script>
 <script src="/js/marketplace-offers.js?v=20261211a"></script>
 <script src="/js/offer-rules.js?v=20261211a"></script>
 <script src="/js/marketplace-orders.js?v=20261212c"></script>
 <script src="/js/pricing-admin.js?v=20261123a"></script>
+<script src="/js/ig-pilot-admin.js?v=20261209b"></script>
 <script src="/js/connected-assistants.js?v=20261130p4"></script>
-<script src="/js/seller-shell.js?v=20261201b"></script>
+<script src="/js/ig-listings.js?v=20261205a"></script>
+<script src="/js/ig-import.js?v=20261208b"></script>
+<script src="/js/ig-review.js?v=20261208d"></script>
+<script src="/js/ig-sync.js?v=20261208a"></script>
+<script src="/js/storefront.js?v=20261209a"></script>
+<script src="/js/seller-shell.js?v=20261209a"></script>
 <script>
 // ── STATE ──
 let inventory = [];
@@ -15176,6 +15346,7 @@ async function signOut() {
   if (typeof mhReset === 'function') mhReset();
   if (typeof moReset === 'function') moReset();
   if (typeof ordReset === 'function') ordReset();
+  if (typeof sfReset === 'function') sfReset();
   const conflictEl = document.getElementById('smConflictOverlay'); if (conflictEl) { conflictEl.remove(); _smConflict = null; }
   await db.auth.signOut().catch(() => {});
   currentRole          = null;
@@ -15204,6 +15375,9 @@ async function signOut() {
   const paTabOut = document.getElementById('adminTabPricing');
   if (paTabOut) paTabOut.style.display = 'none';
   if (typeof paReset === 'function') paReset();
+  const ipTabOut = document.getElementById('adminTabIgPilot');
+  if (ipTabOut) ipTabOut.style.display = 'none';
+  if (typeof ipReset === 'function') ipReset();
 
   document.getElementById('navTabSeller').style.display = '';
   document.getElementById('navTabSeller').textContent   = '⬡ Seller';
@@ -19518,6 +19692,10 @@ function switchAdminTab(tab) {
   const paPanel = document.getElementById('pricingAdminPanel');
   if (paTab) paTab.classList.remove('active');
   if (paPanel) paPanel.style.display = 'none';
+  const ipTab   = document.getElementById('adminTabIgPilot');
+  const ipPanel = document.getElementById('igPilotPanel');
+  if (ipTab) ipTab.classList.remove('active');
+  if (ipPanel) ipPanel.style.display = 'none';
 
   if (tab === 'directory') {
     dirTab && dirTab.classList.add('active');
@@ -19527,6 +19705,10 @@ function switchAdminTab(tab) {
     paTab && paTab.classList.add('active');
     if (paPanel) paPanel.style.display = 'block';
     paLoad();
+  } else if (tab === 'igpilot' && _isPlatformAdmin) {
+    ipTab && ipTab.classList.add('active');
+    if (ipPanel) ipPanel.style.display = 'block';
+    ipLoad();
   } else if (tab === 'social') {
     socialTab && socialTab.classList.add('active');
     if (socialPanel) socialPanel.style.display = 'block';
@@ -19594,6 +19776,8 @@ async function checkPlatformAdmin() {
   if (tab) tab.style.display = 'none';
   const paTab0 = document.getElementById('adminTabPricing');
   if (paTab0) paTab0.style.display = 'none';
+  const ipTab0 = document.getElementById('adminTabIgPilot');
+  if (ipTab0) ipTab0.style.display = 'none';
   if (typeof db === 'undefined') return;
   try {
     const { data, error } = await db.rpc('is_platform_admin');
@@ -19604,6 +19788,8 @@ async function checkPlatformAdmin() {
     const paTab = document.getElementById('adminTabPricing');
     if (paTab) paTab.style.display = '';
     if (typeof paRefreshBadge === 'function') paRefreshBadge();
+    const ipTab = document.getElementById('adminTabIgPilot');
+    if (ipTab) ipTab.style.display = '';
   } catch (_) { /* migration not run: no directory */ }
 }
 
@@ -22091,6 +22277,8 @@ function openProfile() {
   _gtcrRenderConsent();
   if (GTCR_CONSENT_UI_ENABLED) gtcrLoadConsentState().then(_gtcrRenderConsent);
   if (typeof caOpenInProfile === 'function') caOpenInProfile();
+  if (typeof igOpenInProfile === 'function') igOpenInProfile();
+  if (typeof sfOpenInProfile === 'function') sfOpenInProfile();
 
   document.getElementById('profileOverlay').classList.add('open');
 }
@@ -22334,6 +22522,7 @@ function qaGo(kind) {
   else if (kind === 'photoCase') document.getElementById('bulkScanLibraryInput')?.click();
   else if (kind === 'upload') document.querySelector('#uploadZone input[type="file"]')?.click();
   else if (kind === 'type') openAddCard();
+  else if (kind === 'igImport' && typeof igImportOpen === 'function') igImportOpen();   // js/ig-import.js
   closeQuickActions();
 }
 
@@ -22708,6 +22897,7 @@ const FEATURE_GUIDE = [
     { icon: '📸', name: 'Bulk scan a showcase', desc: 'One photo of a case or tray finds every card in it. Check them over, then add them together.', action: () => document.getElementById('bulkScanInput')?.click() },
     { icon: '🖼️', name: 'Use a photo you already have', desc: 'Pick a photo from your phone or computer: one card fills in Add Card, a whole case finds every card in it.', action: () => openQuickActions('photo') },
     { icon: '📊', name: 'Upload a spreadsheet', desc: 'CSV or Excel. Columns are matched automatically, including Shopify, Ludex and Flipwise exports.', action: () => document.querySelector('#uploadZone input[type="file"]')?.click() },
+    { icon: '📥', name: 'Add cards from an Instagram post', desc: 'Pick the photos from a post you made and paste its caption. CardShow finds the cards and reads your prices; you review them before anything is listed. On Android, install CardShow (Add to Home Screen) and share a post\'s photos to it. On iPhone, use this screen: sharing to CardShow isn\'t supported there.', action: () => igImportOpen(), show: () => typeof igEnabled === 'function' && igEnabled() },
   ]},
   { group: 'At the show', items: [
     { icon: '🎪', name: 'Join a show', desc: 'Add yourself to a show you\'re vending at. It then appears under My Shows, and you can open Show Mode for it.', action: () => openJoinShow() },
@@ -22780,6 +22970,7 @@ function closeProfile() {
 function saveProfile() {
   const handle = currentSeller;
   if (!handle) return;
+  if (typeof sfSaveBio === 'function') sfSaveBio();   // storefront bio (js/storefront.js)
 
   const { displayName: name, whatsapp: waRaw, instagram: ig } = _normalizeProfileContact(
     document.getElementById('prof_name').value,

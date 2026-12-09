@@ -5,6 +5,9 @@ import ListingTile from '../../components/ListingTile.astro';
 import BundleBar from '../../components/BundleBar.astro';
 import { rpc } from '../../lib/api.js';
 import { PAGE_SIZE, SORTS, CATEGORIES, fromQuery } from '../../lib/search.js';
+import { env } from '../../lib/env.js';
+import { logoUrl, dateRange, place } from '../../lib/format.js';
+import CsfCredit from '../../components/CsfCredit.astro';
 
 const handle = String(Astro.params.handle || '').slice(0, 40);
 // Filters from the URL (same names as /search): q, category, graded, min, max, sort, page. The dealer is fixed.
@@ -41,6 +44,13 @@ const qs = (extra: Record<string, string | number> = {}) => {
   return `/d/${handle}${s ? '?' + s : ''}`;
 };
 const href = (n: number) => qs({ page: n });
+const logo = found ? logoUrl(env.supabaseUrl(), store.logo_path) : null;
+const storeShows: any[] = found && Array.isArray(store.shows) ? store.shows : [];
+const pageUrl = found ? `${env.siteUrl()}${store.url}` : '';
+const waUrl = found && store.whatsapp
+  ? `https://wa.me/${store.whatsapp}?text=${encodeURIComponent(`Hi ${store.display_name}, I saw your cards on CardShow: ${pageUrl}`)}` : null;
+const igUrl = found && store.instagram ? `https://instagram.com/${encodeURIComponent(store.instagram.replace(/^@/, ''))}` : null;
+const todayIso = new Date().toISOString().slice(0, 10);
 ---
 <Base title={found ? `${store.display_name}'s cards` : 'Dealer not found'} canonical={found ? store.url : undefined}
       description={found ? `${store.listings} cards for sale from ${store.display_name} on CardShow.` : undefined} noindex={!found || page > 1 || filtered}>
@@ -53,12 +63,37 @@ const href = (n: number) => qs({ page: n });
   {found && (
     <>
       <div class="store-head">
-        <div>
+        {logo && <img class="store-logo" src={logo} alt={`${store.display_name} logo`} width="96" height="96" loading="eager" />}
+        <div class="store-id">
           <h1>{store.display_name}</h1>
-          <p class="muted">@{store.handle} · {store.listings} {store.listings === 1 ? 'card' : 'cards'} listed
-            {store.instagram && <> · <a href={`https://instagram.com/${encodeURIComponent(store.instagram.replace(/^@/, ''))}`} rel="nofollow noopener" target="_blank">Instagram</a></>}</p>
+          <p class="muted">@{store.handle} · {store.listings} {store.listings === 1 ? 'card' : 'cards'} listed</p>
+          {store.bio && <p class="store-bio">{store.bio}</p>}
+          {(waUrl || igUrl) && (
+            <div class="store-contact">
+              {waUrl && <a class="btn btn-primary" href={waUrl} rel="nofollow noopener" target="_blank">Message on WhatsApp</a>}
+              {igUrl && <a class="btn" href={igUrl} rel="nofollow noopener" target="_blank">Instagram</a>}
+            </div>
+          )}
         </div>
       </div>
+      {storeShows.length > 0 && (
+        <section class="store-shows" aria-labelledby="storeShowsH">
+          <h2 id="storeShowsH">Find me at</h2>
+          <ul>
+            {storeShows.map((s: any) => (
+              <li>
+                <a href={s.url}>
+                  <span class="ss-date">{s.start_date ? dateRange(s.start_date, s.end_date) : ''}{s.start_date && s.start_date <= todayIso ? ' · Today' : ''}</span>
+                  <b>{s.name}</b>
+                  <span class="muted">{[s.venue, place(s)].filter(Boolean).join(' · ')}</span>
+                  <span class="ss-table">{s.table_number ? `Table ${s.table_number}` : 'Table to be announced'}{s.cards ? ` · ${s.cards} ${s.cards === 1 ? 'card' : 'cards'} at the show` : ''}</span>
+                </a>
+                <CsfCredit show={s} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <form method="get" class="store-filters" id="storeFilters" action={`/d/${handle}`}>
         <label class="field grow">Search their cards<input name="q" value={form.q || ''} placeholder="Player, set, card…" /></label>
         <label class="field">Category
@@ -97,10 +132,22 @@ const href = (n: number) => qs({ page: n });
 </Base>
 <style>
   .gone { text-align: center; padding: 48px 0; }
-  .store-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+  .store-head { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
+  .store-logo { width: 96px; height: 96px; object-fit: contain; border-radius: 12px; background: var(--card, #131828);
+    border: 1px solid var(--border, #1e2640); flex: 0 0 auto; }
+  .store-id { min-width: 0; }
   .store-head h1 { overflow-wrap: anywhere; }
   .store-head p { margin: 0; }
-  .store-head a { color: var(--accent); }
+  .store-bio { margin-top: 8px !important; max-width: 60ch; overflow-wrap: anywhere; }
+  .store-contact { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .store-contact .btn { min-height: 44px; display: inline-flex; align-items: center; }
+  .store-shows { margin: 0 0 20px; }
+  .store-shows h2 { font-size: 1.1rem; margin: 0 0 8px; }
+  .store-shows ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+  .store-shows li { border: 1px solid var(--border, #1e2640); border-radius: 10px; padding: 10px 12px; }
+  .store-shows li a { display: flex; flex-direction: column; gap: 2px; color: inherit; text-decoration: none; }
+  .store-shows .ss-date, .store-shows .ss-table { font-size: 0.85rem; color: var(--accent); }
+  .store-shows li > :global(.csf-credit) { font-size: 0.8rem; }
   .store-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 0 0 12px; }
   .store-filters .field { min-width: 130px; }
   .store-filters .money { min-width: 0; width: 100px; }
@@ -109,6 +156,7 @@ const href = (n: number) => qs({ page: n });
   .results-line { margin: 0 0 12px; }
   .results-line a { color: var(--accent); }
   @media (max-width: 640px) {
+    .store-logo { width: 72px; height: 72px; }
     .store-filters .field { flex: 1 1 calc(50% - 10px); min-width: 0; width: auto; }
     .store-filters .grow { flex-basis: 100%; }
     .store-filters .btn { flex: 1 1 100%; }

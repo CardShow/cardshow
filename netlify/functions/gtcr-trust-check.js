@@ -344,7 +344,8 @@ function cronAuthorized(event) {
 
 // The seller MCP server (mcp-seller.js) asks for a check after an assistant changes a card's cert/grader or
 // publishes it to a show. Header x-cardshow-agent = sha256('mcp-seller-gtcr:' + SUPABASE_SERVICE_KEY);
-// body { inventory_id, owner_id }: the card must belong to owner_id (the signed-in dealer the server verified).
+// body { inventory_id, owner_id, trigger? 'agent' | 'instagram' }: the card must belong to owner_id (the signed-in
+// dealer the server verified). Also used by the Instagram import (netlify/lib/gtcr-agent.js).
 function agentToken() {
   const key = process.env.SUPABASE_SERVICE_KEY || '';
   return key ? require('crypto').createHash('sha256').update('mcp-seller-gtcr:' + key).digest('hex') : '';
@@ -370,7 +371,9 @@ async function handleAgentCheck(db, event, input) {
   } catch (err) {
     return json(200, { success: false, error: 'lookup_failed', reason: err.reason || (err.name === 'AbortError' ? 'timeout' : 'network_error') });
   }
-  const trustFlag = await applyCheckResult(db, row, certNumber, gradingCompany, result, 'agent');
+  // Who asked: the seller MCP server ('agent', default) or the Instagram import ('instagram').
+  const trigger = ['agent', 'instagram'].includes(input.trigger) ? input.trigger : 'agent';
+  const trustFlag = await applyCheckResult(db, row, certNumber, gradingCompany, result, trigger);
   return json(200, { success: true, matched: result.matched, card_status: result.card_status, trust_flag: trustFlag || null,
     has_stolen_report: result.has_stolen_report, has_lost_report: result.has_lost_report, has_dispute_report: result.has_dispute_report });
 }

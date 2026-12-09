@@ -147,7 +147,8 @@ const smStore = {
 // client_sale_id). Ops: capture_row, capture_update, sale, void, add_item,
 // attach_capture, plus the cost/stock-code writes from js/cost-tracking.js
 // (cost_upsert, sale_cost, sale_cost_delete, stock_codes, stock_code_set) and
-// Snap & Log's from js/snap-sell.js (snap_sale, snap_void, snap_resolve, snap_link).
+// Snap & Log's from js/snap-sell.js (snap_sale, snap_void, snap_resolve, snap_link), and
+// Instagram imports from js/ig-import.js (ig_import: photos + the post's caption).
 // Photo uploads run separately (_smUploadCaptures) since they're large.
 // ════════════════════════════════════════════════════════════════════════════
 let _smDraining = false;
@@ -236,6 +237,7 @@ async function _smRunOp(op) {
       case 'inv_snapshot':   return typeof shRunOp === 'function' ? await shRunOp(op) : 'retry';
       case 'trade_save':
       case 'trade_delete':   return typeof tlRunOp === 'function' ? await tlRunOp(op) : 'retry';
+      case 'ig_import':      return typeof igRunOp === 'function' ? await igRunOp(op) : 'retry';
       default:               return 'done';
     }
   } catch (e) {
@@ -1116,20 +1118,10 @@ async function _smImagesFromFile(file) {
 // identify.js) run in parallel; agreement raises confidence, disagreement
 // turns into "Wrong card?" candidates.
 // ════════════════════════════════════════════════════════════════════════════
-function _smNormGrader(g) {
-  const v = String(g || '').trim();
-  if (!v || /^(raw|none|ungraded|null)$/i.test(v)) return '';
-  const known = (typeof VALID_GRADERS !== 'undefined' ? VALID_GRADERS : []).find(x => x.toLowerCase() === v.toLowerCase());
-  return known || v.toUpperCase();
-}
-function _smNameTokens(s) {
-  return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
-}
-function _smNamesAgree(a, b) {
-  const ta = _smNameTokens(a), tb = _smNameTokens(b);
-  if (!ta.length || !tb.length) return false;
-  return ta[ta.length - 1] === tb[tb.length - 1];
-}
+// Shared with the server through js/card-match.js (loaded before this file).
+function _smNormGrader(g) { return CardMatch.normGrader(g); }
+function _smNameTokens(s) { return CardMatch.nameTokens(s); }
+function _smNamesAgree(a, b) { return CardMatch.namesAgree(a, b); }
 // "#12" for display; card numbers stored with their own "#" don't get a second one.
 function _smCardNum(n) { const v = String(n ?? '').trim().replace(/^#+\s*/, ''); return v ? '#' + v : ''; }
 function _smNormNumber(n) { return String(n || '').replace(/^#/, '').replace(/^0+(?=\d)/, '').trim().toLowerCase(); }
@@ -1166,64 +1158,12 @@ function _smFromClaude(card) {
     confidence: min >= 0.85 ? 'high' : min >= 0.6 ? 'medium' : 'low',
   };
 }
-function _smFromCardSight(det) {
-  if (!det) return null;
-  return {
-    source: 'cardsight',
-    catalogCardId: det.catalogCardId || null,
-    player: det.player || '',
-    year: det.year ? String(det.year) : '',
-    cardSet: det.cardSet || '',
-    number: det.number || '',
-    parallel: det.parallel || '',
-    grader: _smNormGrader(det.grader),
-    grade: det.grade ? String(det.grade) : '',
-    cert: det.certNumber || '',
-    confidence: det.confidence || 'low',
-  };
-}
+function _smFromCardSight(det) { return CardMatch.fromCardSight(det); }
 
 // Pure merge (exported for tests via window). Returns
 // { fields, confidence, catalogCardId, candidates[], sources{} }.
 function smMergeIdentification(claude, cardsight, cardsightSuggestions) {
-  const c = claude, s = cardsight;
-  const sources = { claude: !!c, cardsight: !!s };
-  const pick = (a, b) => (a !== undefined && a !== null && a !== '' ? a : b || '');
-  let fields, confidence, catalogCardId = null, candidates = [];
-  if (c && s && _smNamesAgree(c.player, s.player) &&
-      (!c.year || !s.year || c.year.slice(0, 4) === s.year.slice(0, 4))) {
-    // Agreement: catalog names for set/number/parallel, Claude for the slab label.
-    fields = {
-      player: pick(s.player, c.player), year: pick(s.year, c.year), cardSet: pick(s.cardSet, c.cardSet),
-      number: pick(s.number, c.number), parallel: pick(s.parallel, c.parallel),
-      grader: pick(c.grader, s.grader), grade: pick(c.grade, s.grade), cert: pick(c.cert, s.cert),
-    };
-    confidence = 'high';
-    catalogCardId = s.catalogCardId;
-  } else if (c && s) {
-    const rank = { high: 3, medium: 2, low: 1 };
-    const primary = (rank[s.confidence] || 0) > (rank[c.confidence] || 0) ? s : c;
-    const other = primary === s ? c : s;
-    fields = Object.assign({}, primary);
-    // The slab label read is independent of which catalog match wins.
-    fields.grader = pick(c.grader, s.grader); fields.grade = pick(c.grade, s.grade); fields.cert = pick(c.cert, s.cert);
-    confidence = primary.confidence === 'high' ? 'medium' : 'low';
-    catalogCardId = primary === s ? s.catalogCardId : null;
-    candidates = [other];
-  } else if (c || s) {
-    fields = Object.assign({}, c || s);
-    confidence = (c || s).confidence;
-    catalogCardId = s ? s.catalogCardId : null;
-  } else {
-    return { fields: null, confidence: 'none', catalogCardId: null, candidates: [], sources };
-  }
-  (cardsightSuggestions || []).forEach(sg => {
-    const n = _smFromCardSight(sg);
-    if (n && n.player) candidates.push(Object.assign(n, { grader: fields.grader, grade: fields.grade, cert: fields.cert }));
-  });
-  ['source', 'confidence', 'catalogCardId'].forEach(k => delete fields[k]);
-  candidates = candidates.map(x => { const y = Object.assign({}, x); delete y.confidence; return y; });
-  return { fields, confidence, catalogCardId, candidates, sources };
+  return CardMatch.mergeIdentification(claude, cardsight, cardsightSuggestions);
 }
 
 async function smIdentify(cropBlob) {

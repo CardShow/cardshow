@@ -77,19 +77,73 @@ function mkUpdateEntry(tab) {
   const onInventory = tab ? tab === 'inventory'
     : !document.getElementById('sellerTabInventory') || document.getElementById('sellerTabInventory').classList.contains('active');
   btn.style.display = (mkEnabled() && currentRole === 'seller' && onInventory) ? '' : 'none';
+  if (mkEnabled() && currentRole === 'seller') mkLoadServerDefaults();
   if (typeof _mhRenderStrip === 'function') _mhRenderStrip(onInventory ? 'inventory' : (tab || 'other'));
   if (typeof _moRenderStrip === 'function') _moRenderStrip(onInventory ? 'inventory' : (tab || 'other'));
   if (typeof _ordRenderStrip === 'function') _ordRenderStrip(onInventory ? 'inventory' : (tab || 'other'));
 }
 
-// ── Defaults for cards listed from the panel (per seller, on this device) ──
+// ── Defaults for cards listed from the panel ──
+// Saved on the account (dealer_listing_defaults, set_listing_defaults()) so background jobs (Instagram
+// listings) use them too, and kept on this device as a fallback (mkDefaults:<handle>) until the server
+// copy has loaded or if the table isn't there yet.
 function _mkDefaultsKey() { return 'mkDefaults:' + (currentSeller || ''); }
+let _mkServerDef = null;      // { seller, opts } once loaded; opts null = no row on the server
+let _mkServerDefLoading = null;
 function mkDefaults() {
   const d = { acceptsOffers: true, ship: true, pickup: false, shipPrice: '', pickupShow: '' };
   try { Object.assign(d, JSON.parse(localStorage.getItem(_mkDefaultsKey()) || '{}')); } catch (_) {}
+  if (_mkServerDef?.seller === currentSeller && _mkServerDef.opts) Object.assign(d, _mkServerDef.opts);
   return d;
 }
-function _mkSaveDefaults(d) { try { localStorage.setItem(_mkDefaultsKey(), JSON.stringify(d)); } catch (_) {} }
+function _mkDefFromRow(r) {
+  return { acceptsOffers: r.accepts_offers !== false, ship: !!r.ship, pickup: !!r.pickup,
+    shipPrice: r.flat_shipping_cents == null ? '' : String(r.flat_shipping_cents / 100), pickupShow: r.pickup_show_id || '' };
+}
+function _mkSaveDefaults(d) {
+  try { localStorage.setItem(_mkDefaultsKey(), JSON.stringify(d)); } catch (_) {}
+  _mkSaveServerDefaults(d);
+}
+async function _mkSaveServerDefaults(d) {
+  if (typeof db === 'undefined' || !currentSeller) return;
+  const seller = currentSeller;
+  const cents = _mkShipCents(d.shipPrice);
+  const args = { p_accepts_offers: d.acceptsOffers !== false, p_ship: !!d.ship,
+    p_flat_shipping_cents: Number.isNaN(cents) ? null : cents, p_pickup: !!d.pickup, p_pickup_show_id: d.pickupShow || null };
+  try {
+    let { data, error } = await db.rpc('set_listing_defaults', args);
+    // A pickup show the dealer has since left: keep the rest ("the next show I'm at").
+    if (!error && data?.error === 'pickup_show_not_joined') ({ data, error } = await db.rpc('set_listing_defaults', { ...args, p_pickup_show_id: null }));
+    if (error) throw error;
+    if (data?.ok && seller === currentSeller) _mkServerDef = { seller, opts: _mkDefFromRow(data.defaults || {}) };
+  } catch (e) { console.warn('[marketplace] listing defaults not saved on the account:', e?.message || e); }
+}
+// Once per sign-in. With no row yet, this device's saved defaults are copied up.
+function mkLoadServerDefaults() {
+  if (typeof db === 'undefined' || !currentSeller) return Promise.resolve(false);
+  if (_mkServerDef?.seller === currentSeller) return Promise.resolve(false);
+  if (_mkServerDefLoading) return _mkServerDefLoading;
+  const seller = currentSeller;
+  _mkServerDefLoading = (async () => {
+    try {
+      const { data, error } = await db.from('dealer_listing_defaults')
+        .select('accepts_offers, ship, flat_shipping_cents, pickup, pickup_show_id').maybeSingle();
+      if (error) throw error;
+      if (seller !== currentSeller) return false;
+      _mkServerDef = { seller, opts: data ? _mkDefFromRow(data) : null };
+      if (!data) {
+        let local = null;
+        try { local = JSON.parse(localStorage.getItem(_mkDefaultsKey()) || 'null'); } catch (_) {}
+        if (local) _mkSaveServerDefaults(mkDefaults());
+      }
+      return !!data;
+    } catch (e) {
+      _mkServerDef = { seller, opts: null };   // table missing (migration not run): local only
+      return false;
+    } finally { _mkServerDefLoading = null; }
+  })();
+  return _mkServerDefLoading;
+}
 
 // Cards the panel acts on: checked rows, else every unsold card (same rule as Check Comps).
 function _mkScope() {
@@ -151,6 +205,10 @@ function openMarketplacePanel() {
   }
   _mkRenderPanel();
   ov.classList.add('open');
+  // First open this sign-in: redraw with the account's defaults once they arrive.
+  mkLoadServerDefaults().then(changed => {
+    if (changed && !_mkBusy && document.getElementById('mkOverlay')?.classList.contains('open')) _mkRenderPanel();
+  });
 }
 function closeMarketplacePanel() {
   const ov = document.getElementById('mkOverlay');
@@ -159,6 +217,18 @@ function closeMarketplacePanel() {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && document.getElementById('mkOverlay')?.classList.contains('open')) closeMarketplacePanel();
 });
+
+// Card names as links to Edit Card. Long lists show 8, then "Show all N" (kept open across redraws).
+const _mkShowAll = {};
+function _mkCardLinks(cards, key, limit = 8) {
+  const open = _mkShowAll[key] || cards.length <= limit;
+  const shown = open ? cards : cards.slice(0, limit);
+  return `<div class="mk-blocked-cards">${shown.map(c => {
+      const price = Number(c.Price) > 0 ? ' · $' + Number(c.Price).toLocaleString(undefined, { maximumFractionDigits: 2 }) : '';
+      return `<button type="button" class="mk-link" onclick="closeMarketplacePanel();openCEM(${inventory.indexOf(c)})">${_mkEsc(c['Card Title'] || c.Player || 'Card')}${_mkEsc(price)}</button>`;
+    }).join('')}
+    ${open ? '' : `<button type="button" class="mk-link mk-more" onclick="_mkShowAll['${key}']=true;_mkRenderPanel()">Show all ${cards.length}</button>`}</div>`;
+}
 
 function _mkRenderPanel(result) {
   const ov = document.getElementById('mkOverlay');
@@ -177,6 +247,24 @@ function _mkRenderPanel(result) {
   });
   const checkedCount = document.querySelectorAll('.card-check:checked').length;
   const d = mkDefaults();
+
+  // The cards "List N cards" and "Take N off" act on, by name.
+  const readyHTML = toList.length ? `
+    <div class="mk-section">
+      <div class="section-label">Ready to list · ${toList.length}</div>
+      <div class="mk-blocked">
+        <div class="mk-blocked-hint">"List ${toList.length} card${toList.length === 1 ? '' : 's'}" puts ${toList.length === 1 ? 'this card' : 'these cards'} on sale. Uncheck cards in the table to leave some out.</div>
+        ${_mkCardLinks(toList, 'ready')}
+      </div>
+    </div>` : '';
+  const listedHTML = toDelist.length ? `
+    <div class="mk-section">
+      <div class="section-label">Listed now · ${toDelist.length}</div>
+      <div class="mk-blocked">
+        <div class="mk-blocked-hint">"Take ${toDelist.length} off" removes ${toDelist.length === 1 ? 'this card' : 'these cards'} from the marketplace.</div>
+        ${_mkCardLinks(toDelist, 'listed')}
+      </div>
+    </div>` : '';
 
   const blockedHTML = Object.keys(blocked).length ? `
     <div class="mk-section">
@@ -249,6 +337,8 @@ function _mkRenderPanel(result) {
           <div class="cost-field-err" id="mkErr"></div>
         </div>
 
+        ${readyHTML}
+        ${listedHTML}
         ${blockedHTML}
         ${catalogHTML}
       </div>

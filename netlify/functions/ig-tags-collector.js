@@ -14,6 +14,10 @@
 //    extracts, and nothing writes a sale (approval is Phase 2).
 // 4. One integration_health row per run ('ig_tags_collector').
 //
+// Instagram listings (IG_LISTINGS_ENABLED=true): a dealer's verification code post only verifies their
+// account (Phase 1); a verified, opted-in dealer's "for sale" post becomes a listing_imports row with its
+// photos in the dealer's folder of card-captures (Phase 2), and never reaches the sale pipeline.
+//
 // A post with no downloadable image (media_url missing, or a video without a
 // thumbnail) is still queued; the v2 pipeline reads it from the caption alone.
 //
@@ -21,6 +25,7 @@
 
 const P = require('../lib/social-pipeline');
 const G = require('../lib/meta-graph');
+const L = require('../lib/listing-import');
 
 const INTEGRATION = 'ig_tags_collector';
 const FIELDS = 'id,caption,permalink,timestamp,username,media_type,media_url,thumbnail_url,'
@@ -52,7 +57,7 @@ async function runCollector({ budgetMs = TIME_BUDGET_MS, maxPages = null, trigge
   }
 
   const started = Date.now();
-  const summary = { trigger, fetched: 0, pages: 0, inserted: 0, caption_only: 0, images: 0, linked_existing: 0, duplicate: 0, failed: 0, deferred: 0 };
+  const summary = { trigger, fetched: 0, pages: 0, inserted: 0, caption_only: 0, images: 0, linked_existing: 0, duplicate: 0, verified: 0, listing_import: 0, failed: 0, deferred: 0 };
   try {
     const result = await collect(db, igUserId, started, summary, { budgetMs, maxPages });
     Object.assign(summary, result);
@@ -75,6 +80,10 @@ async function runCollector({ budgetMs = TIME_BUDGET_MS, maxPages = null, trigge
           : !base ? 'no site URL (URL / DEPLOY_PRIME_URL) available'
           : `kick request failed (${P.lastKickError() || 'unknown'})`;
       }
+    }
+    // New listing imports: start reading them now (the 10-minute sweep is the fallback).
+    if (summary.listing_import) {
+      summary.import_job_kicked = await L.kickImportJob(baseOverride || P.siteBase());
     }
     await G.recordHealth(db, 'ok', { new: summary.inserted, ...summary }, INTEGRATION);
     console.log('[ig-tags]', JSON.stringify(summary));
@@ -169,6 +178,33 @@ async function ingestItem(db, item) {
     poster_consented: true,
   };
 
+  // Instagram listings, Phase 1: a dealer's verification post (a CS-XXXXX code in the caption of a
+  // post tagging @cardshow.io). It verifies their account and is never read as a sale or a listing.
+  // Uses the raw caption: cleanCaption() is not involved. A code that doesn't match falls through
+  // to the normal pipeline.
+  if (L.enabled() && item.caption) {
+    let v = null;
+    try { v = await L.tryVerifyFromCaption(db, item.username, item.caption); }
+    catch (err) { console.warn(`[ig-tags] media ${item.id}: verification check failed:`, G.scrub(err.message)); }
+    if (v?.verified) {
+      const { error: vErr } = await db.from('social_posts').insert({
+        post_key: postKey, platform: 'instagram', post_url: permalink, ingest_method: 'ig_tag',
+        caption_clean: null, posted_at: postedAt, status: 'filtered_out', filter_stage: 1,
+        filter_reason: 'ig_verification', purge_after: new Date().toISOString(), ...igFields,
+      });
+      if (vErr && vErr.code !== '23505') console.warn(`[ig-tags] media ${item.id}: verification row:`, vErr.message);
+      return { result: 'verified' };
+    }
+  }
+
+  // Instagram listings, Phase 2: a verified, opted-in dealer's "for sale" post becomes a listing
+  // import (cards added for the dealer to review), never a sale record. Sale posts and anything else
+  // from them, and every post from anyone else, go through the sale pipeline exactly as before.
+  if (L.enabled()) {
+    const routed = await routeListing(db, item, { postKey, postedAt, permalink, igFields });
+    if (routed) return routed;
+  }
+
   // Draft first: no pipeline stage claims a draft, so extraction can't start
   // before the images are stored. A run that dies here leaves a draft that the
   // hourly sweep deletes, and the next run collects the post again.
@@ -211,6 +247,38 @@ async function ingestItem(db, item) {
   return { result: 'inserted', images: stored };
 }
 
+// Returns { result: 'listing_import', images } when the post became a listing import, else null.
+async function routeListing(db, item, { postKey, postedAt, permalink, igFields }) {
+  const acct = await L.listingAccountFor(db, item.username);
+  if (!acct) return null;
+  const intent = L.classifyListingIntent(item.caption);
+  if (intent !== 'listing') return null;
+  const photos = [];
+  for (const url of mediaCandidates(item)) {
+    if (photos.length >= MAX_IMAGES) break;
+    try {
+      const p = await downloadImage(url);
+      if (p) photos.push(p);
+    } catch (err) {
+      console.warn(`[ig-tags] media ${item.id}: image skipped:`, G.scrub(err.message));
+    }
+  }
+  if (!photos.length) return null;   // nothing to read cards from: the sale pipeline handles it as before
+  const imp = await L.createTagImport(db, { sellerId: acct.sellerId, item, permalink, postedAt, photos });
+  // Keep a social_posts row so later runs know this post (dedup by ig_media_id). Nothing in the
+  // sale pipeline reads it: it is filtered out, holds no caption and no images.
+  const { data: post, error } = await db.from('social_posts').insert({
+    post_key: postKey, platform: 'instagram', post_url: permalink, ingest_method: 'ig_tag',
+    caption_clean: null, posted_at: postedAt, status: 'filtered_out', filter_stage: 0,
+    filter_reason: 'listing_import', purge_after: new Date().toISOString(), ...igFields,
+  }).select('id').single();
+  if (error && error.code !== '23505') console.warn(`[ig-tags] media ${item.id}: listing post row:`, error.message);
+  if (post && post.id && imp.importId && !imp.already) {
+    await db.from('listing_imports').update({ social_post_id: post.id }).eq('id', imp.importId);
+  }
+  return { result: 'listing_import', images: imp.images };
+}
+
 // Image URLs for a post: each image (a video contributes its thumbnail).
 function mediaCandidates(item) {
   const one = (m) => (m?.media_type === 'VIDEO' ? m.thumbnail_url : m?.media_url) || null;
@@ -228,13 +296,12 @@ function sniffImageType(buf) {
   return null;
 }
 
-// Download one image and store it as social_post_media row `index`.
-// Returns false when it was skipped (bad host/type/size, or an image already
-// stored for another post).
-async function storeImage(db, postId, index, url) {
+// Download one Instagram image. Returns { buf, mediaType } or null when it was skipped
+// (bad host, type or size).
+async function downloadImage(url) {
   let host;
-  try { host = new URL(url).hostname; } catch (_) { return false; }
-  if (!MEDIA_HOST_RE.test(host)) { console.warn(`[ig-tags] unexpected media host ${host}, skipped`); return false; }
+  try { host = new URL(url).hostname; } catch (_) { return null; }
+  if (!MEDIA_HOST_RE.test(host)) { console.warn(`[ig-tags] unexpected media host ${host}, skipped`); return null; }
 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), DOWNLOAD_TIMEOUT_MS);
@@ -243,14 +310,23 @@ async function storeImage(db, postId, index, url) {
     const res = await fetch(url, { signal: ctrl.signal });
     if (!res.ok) throw new Error(`download HTTP ${res.status}`);
     const len = Number(res.headers.get('content-length'));
-    if (len && len > MAX_IMAGE_BYTES) return false;
+    if (len && len > MAX_IMAGE_BYTES) return null;
     buf = Buffer.from(await res.arrayBuffer());
   } finally {
     clearTimeout(timer);
   }
-  if (buf.length > MAX_IMAGE_BYTES) return false;
+  if (buf.length > MAX_IMAGE_BYTES) return null;
   const mediaType = sniffImageType(buf);
-  if (!mediaType) return false;
+  return mediaType ? { buf, mediaType } : null;
+}
+
+// Download one image and store it as social_post_media row `index`.
+// Returns false when it was skipped (bad host/type/size, or an image already
+// stored for another post).
+async function storeImage(db, postId, index, url) {
+  const img = await downloadImage(url);
+  if (!img) return false;
+  const { buf, mediaType } = img;
 
   const hash = P.sha256(buf);
   const { data: seen } = await db.from('social_post_media').select('post_id').eq('sha256', hash).maybeSingle();
@@ -273,4 +349,4 @@ async function storeImage(db, postId, index, url) {
 
 // Exported for tests.
 exports.runCollector = runCollector;
-exports._internal = { ingestItem, mediaCandidates, sniffImageType, collect, FIELDS };
+exports._internal = { ingestItem, routeListing, downloadImage, mediaCandidates, sniffImageType, collect, FIELDS };

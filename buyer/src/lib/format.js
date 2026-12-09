@@ -24,6 +24,12 @@ export function photoUrl(supabaseUrl, path) {
   return path && supabaseUrl ? `${supabaseUrl}/storage/v1/object/public/listing-photos/${path}` : null;
 }
 
+// A dealer's storefront logo (public store-logos bucket, path <seller id>/logo-<time>.jpg|png).
+export function logoUrl(supabaseUrl, path) {
+  return path && supabaseUrl && /^[0-9a-f-]{36}\/[\w.-]{1,80}$/.test(path)
+    ? `${supabaseUrl}/storage/v1/object/public/store-logos/${path}` : null;
+}
+
 // A resized copy of a dealer photo from Netlify's image service (/.netlify/images). Both Netlify sites allow
 // the listing-photos bucket as a remote image source (netlify.toml [images]); the copy is cached at the CDN.
 export function thumbUrl(url, width) {
