@@ -55,7 +55,7 @@ await page.evaluate(([inH20, inH5, ago]) => {
 }, [inH(20), inH(5), inH(-2)]);
 
 // ── switch off ──
-await signIn('/app.html');
+await signIn('/app.html?marketplace=0');
 check('switch off: no holds strip', !(await page.isVisible('#mhStrip')));
 await page.evaluate(() => signOut()); await wait(500);
 
