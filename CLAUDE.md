@@ -506,7 +506,7 @@ screen says it's being set up and nothing is counted. Its check query returns 6.
 Then `supabase/migrations/20261225120000_ig_listings_sync.sql` (Phase 6: keeping listings in sync with the post). Until it runs,
 the daily check fails with a console error and no post updates show. Its check query returns 6.
 Then `supabase/migrations/20261227120000_ig_pilot_metrics.sql` (Phase 7: pilot metrics, Admin → 📸 Instagram). Until it runs,
-that tab says it's being set up. Its check query returns 4.
+that tab says it's being set up. Its check query returns 5 (4 if run before the Leave out switch was added on 2026-12-09: run it again).
 
 Required for the seller MCP server (see "Seller MCP server"), after the pricing migrations (`20261130120000`, `20261205120000`)
 and the RLS lockdown ones: `supabase/migrations/20261213120000_mcp_seller_phase1.sql`. It also points PostgREST's pre-request
@@ -8007,7 +8007,7 @@ the caption said sold but the dealer didn't sell; anything for uploads and share
 The pilot (2–3 dealers, Tito and Shane, automatic listing off) is setup, not code: `IG_LISTINGS_ENABLED=true`, dealers open the app
 with `?ig_listings=1`, verify and opt in. Built here: the platform owner's view of how it's going, and the gate.
 
-**Migration `20261227120000_ig_pilot_metrics.sql`** (after Phase 6 and the Show Directory migration; re-runnable; check query returns 4):
+**Migration `20261227120000_ig_pilot_metrics.sql`** (after Phase 6 and the Show Directory migration; re-runnable; check query returns 5):
 - `listing_import_items.cert_check` ('ok' / 'wrong') + `cert_checked_at`. Settings `ig_auto_list_gate_reviewed` (200), `ig_auto_list_gate_pct` (0.95).
 - `_ig_pilot_items()` (not callable from the app), per item:
   - **matched** = the reader's clear match (`identification.state = 'matched'`) and, for a slab, a cert read; otherwise it counts as needed a look;
@@ -8022,6 +8022,9 @@ with `?ig_listings=1`, verify and opt in. Built here: the platform owner's view 
   one row per dealer with an Instagram account or an import (account state, the same numbers, photos today vs the per-dealer cap, last
   post), usage (CardSight checks this month vs cap, Claude photos this month, photos today vs the platform cap, imports waiting for the
   daily limit), the gate, the cert list (all time), the last 30 posts, and whether the pilot switch is on. Netlify flags aren't visible here.
+- `ig_pilot_exclude_seller(seller, exclude)`: leaves a dealer (a test account) out of every number, the cert list and the gate
+  (`marketplace_settings.ig_pilot_excluded_sellers`, a list of seller ids). Usage numbers stay platform-wide. The dealer table shows them
+  as "Left out" with **Count again**; every other row has **Leave out**.
 - `ig_pilot_cert_check(item, 'ok'|'wrong'|null)` returns the new gate. `ig_pilot_set_auto_list(on)`: on only when the gate is met
   (`gate_not_met` otherwise); off always works and also clears every dealer's `auto_list`.
 
@@ -8031,7 +8034,7 @@ rows and **Turn on automatic listing for pilot dealers** (disabled until met; it
 box) / **Turn off**. Stat tiles, usage (amber at 80%), dealer table (scrolls inside its box on phones; amber at the daily photo limit),
 cert checks (**The listing was right** / **Wrong cert** / Undo), recent posts with why they failed. Before the migration: "being set up".
 
-**Tests:** `ig-pilot.test.sh` (13 SQL checks on top of the Phase 5 database: access, item rules, cert suspect, timing, gate, switch refused
+**Tests:** `ig-pilot.test.sh` (15 SQL checks on top of the Phase 5 database: access, item rules, cert suspect, timing, gate, switch refused
 then allowed, wrong cert closes it, off clears dealers, day range), `ig-pilot-admin.e2e.mjs` (iPhone 13 + Desktop Chrome, RPCs faked in-page).
 `pricing-admin.e2e.mjs` and `show-directory.e2e.mjs` unchanged.
 

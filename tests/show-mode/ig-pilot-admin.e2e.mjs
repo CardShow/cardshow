@@ -11,7 +11,7 @@ const check = (label, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ?
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 const FAKE = () => {
-  const st = window.__ip = { calls: [], certCheck: null, on: false, met: false };
+  const st = window.__ip = { calls: [], certCheck: null, on: false, met: false, excluded: false };
   const gate = () => ({ reviewed: st.met ? 210 : 120, reviewed_needed: 200, unchanged: 0, unchanged_pct: st.met ? 0.97 : 0.9,
     pct_needed: 0.95, wrong_cert: st.certCheck === 'wrong' ? 1 : 0, cert_to_check: st.certCheck ? 0 : 1, met: st.met && st.certCheck === 'ok' });
   const metrics = days => ({ ok: true, days, generated_at: new Date().toISOString(), pilot_switch: st.on, gate: gate(),
@@ -20,7 +20,7 @@ const FAKE = () => {
     usage: { month: '2026-12-01', cardsight_calls: 210, cardsight_cap: 250, claude_images: 80, images_today: 30,
       platform_daily_cap: 1000, dealer_daily_cap: 100, waiting_for_limit: 1 },
     dealers: [{ seller_id: 's1', handle: 'titocollects', display_name: 'Tito', instagram: 'titocollects', verified_at: '2026-12-05', opt_in: true,
-      auto_list: false, imports: 10, failed: 2, items: 50, matched: 40, needs_look: 10, priced: 35, reviewed: 40, unchanged: 37, listed: 30,
+      auto_list: false, excluded: st.excluded, imports: 10, failed: 2, items: 50, matched: 40, needs_look: 10, priced: 35, reviewed: 40, unchanged: 37, listed: 30,
       open: 3, median_post_to_list_minutes: 95, images_today: 100, last_import_at: new Date().toISOString() }],
     cert_checks: [{ item_id: 'it1', cert_check: st.certCheck, handle: 'titocollects', title: '2024 Topps Chrome Skenes', grader: 'PSA',
       grade: '10', cert_read: '12345678', cert_now: '12345679', listed_at: new Date().toISOString(), permalink: 'https://www.instagram.com/p/x/' }],
@@ -33,6 +33,7 @@ const FAKE = () => {
     let data;
     if (name === 'ig_pilot_metrics') data = metrics(a.p_days);
     if (name === 'ig_pilot_cert_check') { st.certCheck = a.p_result; data = { ok: true, gate: gate() }; }
+    if (name === 'ig_pilot_exclude_seller') { st.excluded = a.p_exclude; data = { ok: true }; }
     if (name === 'ig_pilot_set_auto_list') {
       if (a.p_on && !gate().met) data = { error: 'gate_not_met' }; else { st.on = a.p_on; data = { ok: true, on: a.p_on, dealers_turned_off: a.p_on ? 0 : 2 }; }
     }
@@ -108,6 +109,13 @@ check('turning on calls the switch and shows Turn off', (await page.evaluate(() 
   && await page.isVisible('button:has-text("Turn off automatic listing")'));
 await page.click('button:has-text("Turn off automatic listing")'); await wait(300);
 check('turning off works', (await page.evaluate(() => window.__ip.on)) === false);
+
+await page.click('.ip-table button:has-text("Leave out")'); await wait(300);
+check('Leave out marks the dealer left out', (await page.evaluate(() => window.__ip.excluded)) === true
+  && /Left out of the pilot numbers/.test(await page.textContent('.ip-table')));
+await page.click('.ip-table button:has-text("Count again")'); await wait(300);
+check('Count again brings them back', (await page.evaluate(() => window.__ip.excluded)) === false
+  && await page.isVisible('.ip-table button:has-text("Leave out")'));
 
 const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
 check('no sideways scroll (the dealer table scrolls inside its box)', !sideways);

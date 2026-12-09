@@ -123,8 +123,13 @@ function ipDealersHTML(d) {
   const cap = Number(d.usage?.dealer_daily_cap || 100);
   return `<div class="sf-section">Dealers</div><div class="ip-table-wrap"><table class="ip-table">
     <thead><tr><th>Dealer</th><th>Account</th><th>Posts</th><th>Cards</th><th>Needed a look</th><th>Price read</th>
-      <th>Unchanged</th><th>Listed</th><th>Post → listing</th><th>Photos today</th><th>Last post</th></tr></thead><tbody>
+      <th>Unchanged</th><th>Listed</th><th>Post → listing</th><th>Photos today</th><th>Last post</th><th></th></tr></thead><tbody>
     ${rows.map(r => {
+      if (r.excluded) return `<tr class="ip-excluded">
+        <td><b>${_escHtml(r.display_name || r.handle || '')}</b><div class="dir-row-meta">@${_escHtml(r.handle || '')}</div></td>
+        <td>${r.instagram ? '@' + _escHtml(r.instagram) : '—'}</td>
+        <td colspan="9" class="dir-row-meta">Left out of the pilot numbers and the gate</td>
+        <td><button class="btn btn-ghost dir-btn" onclick="ipExclude('${r.seller_id}', false, this)">Count again</button></td></tr>`;
       const acct = r.instagram
         ? `@${_escHtml(r.instagram)} · ${r.revoked ? 'stopped' : r.verified_at ? 'verified' : 'not verified'}${r.opt_in ? ' · opted in' : ''}${r.auto_list ? ' · <b>auto</b>' : ''}`
         : '—';
@@ -139,7 +144,8 @@ function ipDealersHTML(d) {
         <td>${ipNum(r.listed)}</td>
         <td>${ipMinutes(r.median_post_to_list_minutes)}</td>
         <td${r.images_today >= cap ? ' class="ip-warn"' : ''}>${ipNum(r.images_today)} / ${ipNum(cap)}</td>
-        <td>${ipWhen(r.last_import_at)}</td></tr>`;
+        <td>${ipWhen(r.last_import_at)}</td>
+        <td><button class="btn btn-ghost dir-btn" onclick="ipExclude('${r.seller_id}', true, this)" title="For test accounts">Leave out</button></td></tr>`;
     }).join('')}
   </tbody></table></div>`;
 }
@@ -202,6 +208,19 @@ async function ipCertCheck(itemId, result, btn) {
     showToast(result === 'wrong' ? 'Marked as a wrong cert. The gate stays closed.' : result === 'ok' ? 'Marked as right' : 'Undone');
   } catch (e) {
     showToast('Couldn\'t save: ' + (e?.message || 'try again'), '#ef4444');
+  }
+  ipLoad();
+}
+
+async function ipExclude(sellerId, exclude, btn) {
+  if (exclude && !confirm('Leave this dealer out of the pilot numbers and the gate? Use it for test accounts. Their posts still work as usual.')) return;
+  if (btn) btn.disabled = true;
+  try {
+    const { data, error } = await db.rpc('ig_pilot_exclude_seller', { p_seller: sellerId, p_exclude: exclude });
+    if (error || data?.error) throw new Error(error?.message || data.error);
+    showToast(exclude ? 'Left out of the pilot numbers' : 'Counted in the pilot numbers again');
+  } catch (e) {
+    showToast('Couldn\'t change it: ' + (e?.message || 'try again'), '#ef4444');
   }
   ipLoad();
 }

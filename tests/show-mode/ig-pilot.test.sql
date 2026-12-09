@@ -126,3 +126,30 @@ select ig_pilot_metrics() as mall \gset
 reset role; reset session authorization;
 select pg_temp.ok('13 days filter: a 10-day-old import drops out of 7 days, stays in all time',
   ((:'mall'::jsonb)->'totals'->>'items')::int - ((:'m7'::jsonb)->'totals'->>'items')::int = 6);
+
+-- Leave dealer A out: their items drop out of every number; counting again brings them back.
+set session authorization authenticator; set role authenticated; set request.jwt.claim.sub = 'cccccccc-0000-0000-0000-000000000003';
+select ig_pilot_metrics() as before_x \gset
+select ig_pilot_exclude_seller('aaaaaaaa-0000-0000-0000-000000000001', true) as x1 \gset
+select ig_pilot_exclude_seller('aaaaaaaa-0000-0000-0000-000000000001', true) as x1b \gset
+select ig_pilot_metrics() as after_x \gset
+select ig_pilot_exclude_seller('aaaaaaaa-0000-0000-0000-0000000000ff', true) as x2 \gset
+reset role; reset session authorization;
+select pg_temp.ok('14 leaving a dealer out removes their posts and cards; listed once; unknown seller refused',
+  (:'x1'::jsonb)->>'ok' = 'true' and ((:'before_x'::jsonb)->'totals'->>'items')::int > 0
+  and ((:'after_x'::jsonb)->'totals'->>'items')::int = 0
+  and ((:'after_x'::jsonb)->'totals'->>'imports')::int = (select count(*) from listing_imports where seller_id <> 'aaaaaaaa-0000-0000-0000-000000000001')
+  and jsonb_array_length((:'after_x'::jsonb)->'cert_checks') = 0
+  and exists (select 1 from jsonb_array_elements((:'after_x'::jsonb)->'dealers') d
+               where d->>'seller_id' = 'aaaaaaaa-0000-0000-0000-000000000001' and (d->>'excluded')::boolean)
+  and jsonb_array_length(public._listing_setting('ig_pilot_excluded_sellers', '[]'::jsonb)) = 1
+  and (:'x2'::jsonb)->>'error' = 'not_found');
+set session authorization authenticator; set role authenticated; set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001';
+select ig_pilot_exclude_seller('aaaaaaaa-0000-0000-0000-000000000001', false) as x3 \gset
+set request.jwt.claim.sub = 'cccccccc-0000-0000-0000-000000000003';
+select ig_pilot_exclude_seller('aaaaaaaa-0000-0000-0000-000000000001', false) as x4 \gset
+select ig_pilot_metrics() as back_x \gset
+reset role; reset session authorization;
+select pg_temp.ok('15 a dealer can''t change it; the platform owner counts them again',
+  (:'x3'::jsonb)->>'error' = 'platform_owner_only'
+  and ((:'back_x'::jsonb)->'totals'->>'items')::int = ((:'before_x'::jsonb)->'totals'->>'items')::int);

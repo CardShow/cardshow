@@ -14,7 +14,9 @@
 -- 4. ig_pilot_cert_check(item, 'ok' | 'wrong' | null).
 -- 5. ig_pilot_set_auto_list(on): turns the pilot switch (marketplace_settings.ig_auto_list_enabled) on only
 --    when the gate is met; off always works. Turning it off also turns off every dealer's auto_list.
--- All four functions are platform owner only.
+-- 6. ig_pilot_exclude_seller(seller, exclude): leaves a dealer (a test account) out of every pilot number and the gate.
+--    Stored in marketplace_settings.ig_pilot_excluded_sellers (a list of seller ids). Usage numbers stay platform-wide.
+-- All of these are platform owner only. Added 2026-12-09 after the first run; re-running the file is safe.
 
 alter table public.listing_import_items
   add column if not exists cert_check text check (cert_check in ('ok', 'wrong')),
@@ -24,6 +26,14 @@ insert into public.marketplace_settings (key, value) values
   ('ig_auto_list_gate_reviewed', '200'::jsonb),
   ('ig_auto_list_gate_pct', '0.95'::jsonb)
 on conflict (key) do nothing;
+insert into public.marketplace_settings (key, value) values ('ig_pilot_excluded_sellers', '[]'::jsonb)
+on conflict (key) do nothing;
+
+create or replace function public._ig_pilot_excluded(p_seller uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(public._listing_setting('ig_pilot_excluded_sellers', '[]'::jsonb) ? p_seller::text, false)
+$$;
+revoke all on function public._ig_pilot_excluded(uuid) from public, anon, authenticated;
 
 create or replace function public._ig_cert_norm(p text) returns text
 language sql immutable as $$ select nullif(upper(regexp_replace(coalesce(p, ''), '[^A-Za-z0-9]', '', 'g')), '') $$;
@@ -65,6 +75,7 @@ language sql stable security definer set search_path = public as $$
                                and not (nullif(btrim(coalesce(it.grader, '')), '') is not null
                                         and lower(it.grader) <> 'raw'
                                         and public._ig_cert_norm(it.cert_number) is null) as matched) m
+   where not public._ig_pilot_excluded(it.seller_id)
 $$;
 revoke all on function public._ig_pilot_items() from public, anon, authenticated;
 
@@ -100,9 +111,11 @@ begin
   if not public.is_platform_admin() then return jsonb_build_object('error', 'platform_owner_only'); end if;
 
   -- Imports in range.
+  perform set_config('client_min_messages', 'warning', true);
   drop table if exists _igp_imp; drop table if exists _igp_it;
   create temp table _igp_imp on commit drop as
-    select * from public.listing_imports where v_since is null or created_at >= v_since;
+    select * from public.listing_imports
+     where (v_since is null or created_at >= v_since) and not public._ig_pilot_excluded(seller_id);
   create temp table _igp_it on commit drop as
     select p.* from public._ig_pilot_items() p join _igp_imp i on i.id = p.import_id;
 
@@ -132,11 +145,12 @@ begin
                                            where status = 'failed' group by 1 order by 2 desc limit 5) f), '[]'))
     into v_totals;
 
-  select coalesce(jsonb_agg(d order by (d->>'imports')::int desc, d->>'handle'), '[]') into v_dealers from (
+  select coalesce(jsonb_agg(d order by (d->>'excluded')::boolean, (d->>'imports')::int desc, d->>'handle'), '[]') into v_dealers from (
     select jsonb_build_object(
       'seller_id', s.id, 'handle', s.handle, 'display_name', s.display_name,
       'instagram', a.username, 'verified_at', a.verified_at, 'opt_in', coalesce(a.listing_opt_in, false),
       'auto_list', coalesce(a.auto_list, false), 'revoked', a.revoked_at is not null,
+      'excluded', public._ig_pilot_excluded(s.id),
       'imports', (select count(*) from _igp_imp i where i.seller_id = s.id),
       'images', coalesce((select sum(image_count) from _igp_imp i where i.seller_id = s.id), 0),
       'images_today', coalesce((select sum(image_count) from public.listing_imports i
@@ -236,5 +250,23 @@ end $$;
 revoke all on function public.ig_pilot_set_auto_list(boolean) from public, anon;
 grant execute on function public.ig_pilot_set_auto_list(boolean) to authenticated;
 
--- Check: returns 4.
--- select count(*) from pg_proc where proname in ('ig_pilot_metrics', 'ig_pilot_cert_check', 'ig_pilot_set_auto_list', '_ig_pilot_gate');
+create or replace function public.ig_pilot_exclude_seller(p_seller uuid, p_exclude boolean) returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare v jsonb;
+begin
+  if not public.is_platform_admin() then return jsonb_build_object('error', 'platform_owner_only'); end if;
+  if not exists (select 1 from public.sellers where id = p_seller) then return jsonb_build_object('error', 'not_found'); end if;
+  select coalesce(jsonb_agg(x), '[]') into v from (
+    select x from jsonb_array_elements_text(public._listing_setting('ig_pilot_excluded_sellers', '[]'::jsonb)) x
+     where x <> p_seller::text
+    union all select p_seller::text where p_exclude) q;
+  insert into public.marketplace_settings (key, value, updated_at) values ('ig_pilot_excluded_sellers', v, now())
+  on conflict (key) do update set value = excluded.value, updated_at = now();
+  return jsonb_build_object('ok', true, 'excluded', p_exclude, 'gate', public._ig_pilot_gate());
+end $$;
+revoke all on function public.ig_pilot_exclude_seller(uuid, boolean) from public, anon;
+grant execute on function public.ig_pilot_exclude_seller(uuid, boolean) to authenticated;
+
+-- Check: returns 5.
+-- select count(*) from pg_proc where proname in ('ig_pilot_metrics', 'ig_pilot_cert_check', 'ig_pilot_set_auto_list',
+--   '_ig_pilot_gate', 'ig_pilot_exclude_seller');
