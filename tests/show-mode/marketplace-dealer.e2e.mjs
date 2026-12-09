@@ -80,7 +80,7 @@ await page.evaluate(() => {
 });
 
 // ── Switch off ──
-await signIn('/app.html');
+await signIn('/app.html?marketplace=0');
 check('switch off: no Marketplace button', !(await page.isVisible('#mkBtn')));
 await page.evaluate(id => openCEM(inventory.findIndex(c => c._dbId === id)), 'c1'); await wait(200);
 check('switch off: no Marketplace section in Edit Card', !(await page.isVisible('#cem_mk_details')));
