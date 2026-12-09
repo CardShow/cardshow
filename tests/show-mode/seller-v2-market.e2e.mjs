@@ -163,6 +163,32 @@ check('tapping a row opens Edit Card', await page.evaluate(() => document.getEle
 await page.evaluate(() => closeCEM()); await wait(200);
 check('comps: no sideways scroll', await noSideScroll());
 
+// ── Your storefront ──
+await page.evaluate(() => { location.hash = '#/s/market'; }); await wait(400);
+const store = (await page.textContent('#ss2MkStore')).replace(/\s+/g, ' ');
+check('storefront card: link to /d/<handle> and the listed count', await vis('#ss2MkStore') && /(getcardshow\.com|localhost:8765)\/d\/tester/.test(store) && /3 cards for sale/.test(store), store);
+check('storefront card: Open goes to the storefront', /^(https:\/\/getcardshow\.com|http:\/\/localhost:8765)\/d\/tester$/.test(await page.getAttribute('#ss2MkStore a:has-text("Open")', 'href')));
+const dl = page.waitForEvent('download', { timeout: 8000 }).catch(() => null);
+await page.click('#ss2MkStore button:has-text("QR code")');
+const file = await dl;
+check('storefront card: QR code downloads a PNG', !!file && /cardshow-storefront-tester\.png$/.test(file.suggestedFilename()));
+check('storefront card: buttons ≥44px', await page.$$eval('#ss2MkStore .ss2-cta', bs => bs.every(b => b.getBoundingClientRect().height >= 43.5)));
+await page.click('#ss2MkStore button:has-text("Bio")'); await wait(500);
+check('Bio & logo opens Profile with the storefront section', await page.evaluate(() => document.getElementById('profileOverlay').classList.contains('open')) && await vis('#sf_bio'));
+await page.fill('#sf_bio', 'Vintage baseball slabs. Pickup at NorCal shows.');
+check('bio counter', /153 characters left/.test(await page.textContent('#sf_bio_count')), await page.textContent('#sf_bio_count'));
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+await page.setInputFiles('#sf_logo_input', { name: 'logo.png', mimeType: 'image/png', buffer: png }); await wait(1200);
+let me = (await srv()).sellers.find(r => r.handle === 'tester');
+check('logo uploads to the seller\'s own folder and is saved', /^[\w-]+\/logo-\d+\.png$/.test(me.store_logo_path || '') && me.store_logo_path.startsWith(me.id + '/')
+  && (await srv()).storage.includes(me.store_logo_path), JSON.stringify(me));
+const sfHtml = await page.innerHTML('#sfProfileSection');
+check('logo shows in Profile with Replace / Remove', /id="sf_logo_img"/.test(sfHtml) && /Replace logo/.test(sfHtml), sfHtml.slice(0, 600));
+await page.evaluate(() => saveProfile()); await wait(500);
+me = (await srv()).sellers.find(r => r.handle === 'tester');
+check('Save Profile saves the bio', me.store_bio === 'Vintage baseball slabs. Pickup at NorCal shows.', JSON.stringify(me));
+check('Profile: no sideways scroll', await noSideScroll());
+
 // Selling settings menu
 await page.evaluate(() => { location.hash = '#/s/market'; }); await wait(400);
 await page.click('#ss2Market button:has-text("Selling settings")'); await wait(200);

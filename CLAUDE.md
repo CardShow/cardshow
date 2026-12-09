@@ -151,6 +151,8 @@ supabase/migrations/20261223120000_ig_listings_review.sql → Instagram listings
 supabase/migrations/20261225120000_ig_listings_sync.sql → Instagram listings Phase 6: _delist_listings_as() (delist_listings is a wrapper), listing_import_notices, ig_sync_* (deleted post, caption changes, notices, re-list)
 netlify/functions/ig-listing-source-check.js → Scheduled (daily 10:37 UTC, needs IG_LISTINGS_ENABLED=true): are dealers' tagged posts still up, did their captions change
 js/ig-sync.js                     → Instagram listings Phase 6: post updates on Home (Needs you), the review screen and Edit Card — loaded after js/ig-review.js
+js/storefront.js                  → Dealer storefront: Profile bio + logo, Marketplace page "Your storefront" card (link, Copy, Share, Open, QR) — loaded after js/ig-sync.js; see "Dealer storefront"
+supabase/migrations/20261226120000_dealer_storefront.sql → sellers.store_bio / store_logo_path, public store-logos bucket (own-folder writes), get_dealer_storefront() + bio, logo, WhatsApp, upcoming shows
 netlify/lib/gtcr-agent.js        → GTCR stolen/lost check through gtcr-trust-check.js agent_check (seller MCP + Instagram import)
 supabase/migrations/20261221120000_ig_listings_reader.sql → Instagram listings Phase 3: import job claim / finish / fail with backoff, CardSight monthly budget (ig_import_usage), expired uploads, pickup shows
 supabase/migrations/20261220120000_ig_listings_intake.sql → Instagram listings Phase 2: daily limits, ig_import_create_service / ig_listing_account_service (collector), ig_import_upload / ig_my_imports (app), mcp_import_cards_from_photos / mcp_import_submit / mcp_my_imports
@@ -7995,6 +7997,39 @@ SOLD rule / per-card / each price / Claude reads a sale / Claude busy / token er
 
 **Not built here:** re-reading a changed caption's pickup / offers / shipping onto listings (only sold and prices); a "Re-list" for cards
 the caption said sold but the dealer didn't sell; anything for uploads and shares (no post).
+
+## Dealer storefront (session 2026-12-09)
+Every seller has a public page of their listed cards at **getcardshow.com/d/<handle>** (the buyer site's storefront,
+already proxied by `_redirects`). Stephen's choices (2026-12-09): the link lives on a Marketplace page card; the page adds
+the shows the dealer is at, a short bio + contact buttons, and a logo.
+- **Migration `20261226120000_dealer_storefront.sql`** (after sellers security, show pages, CSF; re-runnable; check query
+  returns 4): `sellers.store_bio` (≤200, CHECK) and `store_logo_path` (CHECK: `<own id>/<file>`), granted to anon and
+  authenticated (sellers security revoked table-wide SELECT). Public bucket `store-logos`: public read; signed-in users
+  insert/update/delete only in their own folder (`storage.foldername(name)[1] = auth.uid()`).
+  `get_dealer_storefront(handle)` now reads the row with `to_jsonb` (never email) and adds `bio`, `logo_path`, `whatsapp`
+  (digits), Instagram without @, and `shows`: up to 10 joined shows that are listed, not merged, not taken off the CSF feed and
+  not over, soonest first, each with venue/city/state, `table_number`, `cards` (the dealer's public listings published to
+  it), `url` `/s/<key>` and the CSF credit fields (`_show_feed`).
+- **App (`js/storefront.js`, sf*):** Profile → **Your storefront** (`#sfProfileSection`, inserted after the Instagram field by
+  `sfOpenInProfile()` from `openProfile()`): the link, Short bio with a character count (saved by `saveProfile()` via
+  `sfSaveBio()`, only when changed), Logo: Add / Replace / Remove. A picked image is resized to 600px (PNG stays PNG, else JPEG),
+  uploaded to `store-logos/<uid>/logo-<time>.<ext>`, then saved on the row; the old file is deleted. Before the migration the
+  section says "Bio and logo are being set up". `sfReset()` on sign-out. The WhatsApp hint in Profile now says it's shown on
+  listings and the storefront (it already was, on listing pages).
+- **Marketplace page** (seller shell, marketplace switch): **Your storefront** card (`#ss2MkStore`, `ss2RenderStorefront()`)
+  above "Decide what to list": the link, N cards for sale, Copy link (clipboard, else `showUrlPrompt`), Share (Web Share API,
+  when available), Open, **QR code** (a branded PNG via `_downloadBrandedQrPng`, `cardshow-storefront-<handle>.png`), Bio & logo
+  (opens Profile). Says the page is empty when nothing is listed. On localhost the link uses the local origin (like show links).
+- **Buyer site `/d/<handle>`:** logo (96px, 72 on phones; `logoUrl()` in `format.js` only accepts `<uuid>/<file>` paths), bio,
+  **Message on WhatsApp** (prefilled with the storefront link) and Instagram buttons, and **Find me at**: show cards with dates
+  (· Today), venue, "Table 12" (or "Table to be announced"), cards at the show, link to the show page, CSF credit.
+- **Tests:** `dealer-storefront.test.sh` (15 SQL checks: own bio/logo, 200 limit, another seller's folder/path refused, other
+  row untouched, storage own folder, storefront JSON, shows filter + order, table/slug/count, no email, empty dealer, unknown,
+  anon column reads, email still hidden), `buyer/test/site.e2e.mjs` (+4), `seller-v2-market.e2e.mjs` (+10: card, Open, QR
+  download, 44px, Profile section, bio count, logo upload, bio save). The shared mock now returns rows from `update()` like
+  Supabase does.
+- **Not built:** a custom storefront name (the handle is the link; handles can't change), a Profile/Table QR placement of the
+  link, a banner separate from the logo, storefront visit counts.
 
 ## Seller MCP server (Phases 1–4 built, sessions 2026-11-26 and 2026-11-30)
 

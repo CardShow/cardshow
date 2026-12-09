@@ -3833,6 +3833,20 @@
     letter-spacing: 0.1em; text-transform: uppercase;
     color: var(--muted); margin-bottom: 0.3rem;
   }
+  /* Dealer storefront (js/storefront.js) */
+  #sfProfileSection .sf-label { display:block; font-size:0.72rem; color:var(--muted-text, #9aa3c2); margin:0.6rem 0 0.3rem; }
+  #sfProfileSection .sf-link { color: var(--accent); overflow-wrap:anywhere; }
+  .sf-bio { width:100%; resize:vertical; min-height:4.2rem; font-family:inherit; }
+  .sf-logo-row { display:flex; gap:0.75rem; align-items:center; flex-wrap:wrap; }
+  .sf-logo-box { width:88px; height:88px; border:1px solid var(--border); border-radius:10px; background:var(--card);
+    display:flex; align-items:center; justify-content:center; overflow:hidden; font-size:0.72rem; color:var(--muted); }
+  .sf-logo-box img { width:100%; height:100%; object-fit:contain; }
+  .sf-logo-acts { display:flex; gap:0.5rem; flex-wrap:wrap; }
+  .sf-btn { min-height:44px; }
+  .sf-url { font-family:'DM Mono',monospace; font-size:0.85rem; padding:0.55rem 0.7rem; margin:0.2rem 0 0.6rem;
+    border:1px solid var(--border); border-radius:8px; background:var(--surface); overflow-wrap:anywhere; }
+  .sf-acts { flex-wrap:wrap; }
+  .sf-acts .ss2-cta { min-height:44px; display:inline-flex; align-items:center; justify-content:center; text-decoration:none; }
   .profile-field-hint {
     font-size: 0.68rem; color: var(--muted);
     margin-top: 0.22rem; line-height: 1.4;
@@ -6970,7 +6984,7 @@
           <input class="profile-input" id="prof_wa" type="tel"
             placeholder="+1 (555) 000-0000">
           <div class="profile-field-hint privacy">
-            🔒 Only shown to buyers at shows you're part of — never public
+            Shown to buyers on your marketplace listings and storefront so they can message you
           </div>
         </div>
 
@@ -8853,7 +8867,8 @@
 <script src="/js/ig-import.js?v=20261208b"></script>
 <script src="/js/ig-review.js?v=20261208d"></script>
 <script src="/js/ig-sync.js?v=20261208a"></script>
-<script src="/js/seller-shell.js?v=20261208c"></script>
+<script src="/js/storefront.js?v=20261209a"></script>
+<script src="/js/seller-shell.js?v=20261209a"></script>
 <script>
 // ── STATE ──
 let inventory = [];
@@ -15294,6 +15309,7 @@ async function signOut() {
   if (typeof mhReset === 'function') mhReset();
   if (typeof moReset === 'function') moReset();
   if (typeof ordReset === 'function') ordReset();
+  if (typeof sfReset === 'function') sfReset();
   const conflictEl = document.getElementById('smConflictOverlay'); if (conflictEl) { conflictEl.remove(); _smConflict = null; }
   await db.auth.signOut().catch(() => {});
   currentRole          = null;
@@ -22210,6 +22226,7 @@ function openProfile() {
   if (GTCR_CONSENT_UI_ENABLED) gtcrLoadConsentState().then(_gtcrRenderConsent);
   if (typeof caOpenInProfile === 'function') caOpenInProfile();
   if (typeof igOpenInProfile === 'function') igOpenInProfile();
+  if (typeof sfOpenInProfile === 'function') sfOpenInProfile();
 
   document.getElementById('profileOverlay').classList.add('open');
 }
@@ -22901,6 +22918,7 @@ function closeProfile() {
 function saveProfile() {
   const handle = currentSeller;
   if (!handle) return;
+  if (typeof sfSaveBio === 'function') sfSaveBio();   // storefront bio (js/storefront.js)
 
   const { displayName: name, whatsapp: waRaw, instagram: ig } = _normalizeProfileContact(
     document.getElementById('prof_name').value,

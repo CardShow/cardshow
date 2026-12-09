@@ -147,6 +147,19 @@ try {
   res = await page.goto(BASE + '/d/dealer_a');
   check('storefront: name, count, Instagram, their cards', res.status() === 200 && /Dealer A/.test(await page.textContent('h1'))
     && /1 card listed/.test(await page.textContent('.store-head')) && (await tiles()) === 1);
+  check('storefront: logo, bio, contact buttons', (await page.getAttribute('.store-logo', 'src') || '').endsWith('/storage/v1/object/public/store-logos/aaaaaaaa-0000-4000-8000-000000000001/logo-1.png')
+    && /Vintage baseball & Pokemon slabs/.test(await page.textContent('.store-bio'))
+    && /^https:\/\/wa\.me\/15550102000\?text=/.test(await page.getAttribute('.store-contact a >> nth=0', 'href'))
+    && decodeURIComponent(await page.getAttribute('.store-contact a >> nth=0', 'href')).includes('/d/dealer_a')
+    && (await page.getAttribute('.store-contact a >> nth=1', 'href')) === 'https://instagram.com/dealer_a');
+  check('storefront: Find me at shows with table and link', /Find me at/.test(await page.textContent('#storeShowsH'))
+    && (await page.locator('.store-shows li').count()) === 1 && /Table 12/.test(await page.textContent('.store-shows li'))
+    && (await page.getAttribute('.store-shows li a', 'href')) === '/s/monster-show-2026');
+  check('storefront: no sideways scroll', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await page.goto(BASE + '/d/dealer_b');
+  check('storefront: dealer without bio, logo or shows', (await page.locator('.store-logo').count()) === 0
+    && (await page.locator('.store-bio').count()) === 0 && (await page.locator('.store-shows').count()) === 0
+    && (await page.locator('.store-contact').count()) === 0);
   await page.goto(BASE + '/d/DEALER_A');
   check('storefront: handle case → canonical', page.url() === BASE + '/d/dealer_a');
   res = await page.goto(BASE + '/d/nobody');

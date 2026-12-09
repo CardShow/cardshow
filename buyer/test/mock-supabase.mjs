@@ -93,7 +93,11 @@ export async function start({ port = 0 } = {}) {
       }
       if (name === 'get_dealer_storefront') {
         const h = String(j.p_handle || '').toLowerCase();
-        if (h === 'dealer_a') return send(200, { handle: 'dealer_a', display_name: 'Dealer A', instagram: 'dealer_a', listings: 1, url: '/d/dealer_a' });
+        if (h === 'dealer_a') return send(200, { handle: 'dealer_a', display_name: 'Dealer A', instagram: 'dealer_a', listings: 1, url: '/d/dealer_a',
+          bio: 'Vintage baseball & Pokemon slabs. Pickup at NorCal shows.', whatsapp: '15550102000',
+          logo_path: 'aaaaaaaa-0000-4000-8000-000000000001/logo-1.png',
+          shows: [{ id: 'show_monster', name: 'Monster Show', start_date: '2030-10-09', end_date: '2030-10-11', venue: 'Cal Expo',
+                    city: 'Sacramento', state: 'CA', table_number: '12', cards: 1, url: '/s/monster-show-2026', source: 'cardshow' }] });
         if (h === 'dealer_b') return send(200, { handle: 'dealer_b', display_name: 'Dealer B', listings: 1, url: '/d/dealer_b' });
         return send(200, { error: 'not_found' });
       }

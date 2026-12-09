@@ -232,6 +232,7 @@ function _ss2Build() {
     </div>
     <div class="ss2-mk-listings">
       <div class="ss2-card ss2-rows" id="ss2MkIg" style="display:none"></div>
+      <div class="ss2-card ss2-mk-box ss2-mk-store" id="ss2MkStore" style="display:none"></div>
       <div class="ss2-card-title ss2-mk-h">Decide what to list</div>
       <div class="ss2-mk-decide" id="ss2MkDecide"></div>
       <div class="ss2-card ss2-mk-comps" id="ss2MkComps"></div>
@@ -1819,6 +1820,7 @@ function ss2RenderMarket(counts) {
       <div class="ss2-mk-acts"><button type="button" class="btn btn-ghost ss2-cta" onclick="ss2InvOpen('listed')">See listed cards</button></div>
     </div>`;
   ss2RenderMkComps(g);
+  ss2RenderStorefront();
 
   const tabs = document.getElementById('ss2MkTabs');
   const n = { all: c.total, orders: c.toConfirm + c.toShip, offers: c.offers, holds: c.holds };
@@ -1828,6 +1830,14 @@ function ss2RenderMarket(counts) {
   const segN = document.getElementById('ss2MkSegN');
   if (segN) segN.textContent = c.total ? '\u00a0· ' + c.total : '';
   if (_ss2Route === 'market') _ss2MkEmbed();
+}
+
+// "Your storefront" card (js/storefront.js): the seller's /d/<handle> link, Copy / Share / Open / QR.
+function ss2RenderStorefront() {
+  const box = document.getElementById('ss2MkStore');
+  if (!box) return;
+  const h = _ss2Mk() && typeof sfStorefrontCardHTML === 'function' ? sfStorefrontCardHTML() : '';
+  box.innerHTML = h; box.style.display = h ? '' : 'none';
 }
 
 // ── Price vs market (comps on the Marketplace page) ──
