@@ -134,7 +134,7 @@ netlify/functions/oauth-protected-resource.js / oauth-authorization-server.js �
 netlify/lib/oauth-guard.js        → refuseOAuthClient(): every other function that takes a dealer's sign-in refuses assistant (OAuth) tokens
 oauth-consent.html                → /oauth/consent: consent page Supabase's OAuth server sends dealers to; stores what they approved (assistant_grant_consent)
 js/connected-assistants.js        → Profile → Connected assistants (Disconnect) + Assistant activity; switch ASSISTANTS_UI_LAUNCHED (off; test with ?assistants=1) — loaded after js/pricing-admin.js
-js/ig-listings.js                 → Profile → Instagram listings: verify the dealer's Instagram account with a code, opt in; switch IG_LISTINGS_UI_LAUNCHED (off; test with ?ig_listings=1) — loaded after js/connected-assistants.js; see "Instagram posts to listings"
+js/ig-listings.js                 → Profile → Instagram listings: verify the dealer's Instagram account with a code, opt in; switch IG_LISTINGS_UI_LAUNCHED (on for every seller since 2026-12-09; ?ig_listings=0 hides it on one browser) — loaded after js/connected-assistants.js; see "Instagram posts to listings"
 netlify/lib/listing-import.js     → Instagram listings: verification codes in captions, post intent (listing / sale / other), tag imports (tag collector), kickImportJob()
 netlify/lib/listing-reader.js     → Instagram listings Phase 3: Claude card read (with boxes) + caption read (JSON schema), CardSight cross-check, crops (sharp), price / lot / offers / pickup rules
 netlify/functions/ig-listing-import-background.js → Instagram listings Phase 3: the import job (claims due imports, reads photos + caption, stores crops + listing_import_items); x-cardshow-ig-import header
@@ -7686,7 +7686,7 @@ metrics view (2026-12-09). The pilot itself (turning it on for Tito and Shane) i
 **Rules for every phase:** only verified, opted-in dealers ever get cards from posts; review by default; nothing writes
 `social_sales` / `show_floor_transactions`; reuse the Graph client, case-scan matching, `card-captures`, `_import_insert()`, GTCR
 `agent_check`, the listing functions (Phase 0 §6: add `_publish_listings_as()` / `_delist_listings_as()`); flags
-`IG_LISTINGS_ENABLED`, `IG_AUTO_LIST_ENABLED`, client `IG_LISTINGS_UI_LAUNCHED` (`?ig_listings=1`).
+`IG_LISTINGS_ENABLED`, `IG_AUTO_LIST_ENABLED`, client `IG_LISTINGS_UI_LAUNCHED` (on for every seller since 2026-12-09; per browser `?ig_listings=0` / `=1` / `=default`).
 
 **Migration `20261219120000_ig_listings.sql`** (re-runnable):
 - `dealer_social_accounts`: one active row per dealer per platform; a verified Instagram username belongs to one dealer (unique
@@ -7725,7 +7725,7 @@ caption has `CS-XXXXX` codes is checked against the poster's username. A match v
 Chrome). `marketplace-dealer.e2e.mjs`, `seller-v2-market.e2e.mjs` and `seller-v2.e2e.mjs` (they need `python3 -m http.server 8765`)
 were re-run in the Phase 2 session with Phases 1 + 2 in place: all pass.
 
-**To switch on (pilot):** run the migration; `IG_LISTINGS_ENABLED=true` in Netlify; dealers open the app with `?ig_listings=1`.
+**To switch on:** run the migrations; `IG_LISTINGS_ENABLED=true` in Netlify. The app screens are on for every seller since 2026-12-09 (`IG_LISTINGS_UI_LAUNCHED = true`; rollback: set it to `false` and bump `ig-listings.js?v=`).
 
 ### Phase 2 — getting posts in (session 2026-12-05)
 **Migration `20261220120000_ig_listings_intake.sql`** (after Phase 1; re-runnable):
@@ -8005,7 +8005,7 @@ the caption said sold but the dealer didn't sell; anything for uploads and share
 
 ### Phase 7 — pilot metrics and the automatic-listing gate (session 2026-12-09)
 The pilot (2–3 dealers, Tito and Shane, automatic listing off) is setup, not code: `IG_LISTINGS_ENABLED=true`, dealers open the app
-with `?ig_listings=1`, verify and opt in. Built here: the platform owner's view of how it's going, and the gate.
+(no link needed since 2026-12-09), verify and opt in. Built here: the platform owner's view of how it's going, and the gate.
 
 **Migration `20261227120000_ig_pilot_metrics.sql`** (after Phase 6 and the Show Directory migration; re-runnable; check query returns 5):
 - `listing_import_items.cert_check` ('ok' / 'wrong') + `cert_checked_at`. Settings `ig_auto_list_gate_reviewed` (200), `ig_auto_list_gate_pct` (0.95).

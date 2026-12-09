@@ -3,18 +3,23 @@
 // post that tags @cardshow.io, and opt in to cards being added from their posts. The import itself
 // is Phase 2+. Loaded after js/connected-assistants.js.
 
-// Off until the pilot. Test on one browser with ?ig_listings=1 (?ig_listings=0 clears).
-const IG_LISTINGS_UI_LAUNCHED = false;
+// On for every seller since 2026-12-09. One browser can still be switched: ?ig_listings=0 hides it,
+// ?ig_listings=1 shows it, ?ig_listings=default follows the constant again (localStorage igListingsTest).
+const IG_LISTINGS_UI_LAUNCHED = true;
 
 function igEnabled() {
-  if (IG_LISTINGS_UI_LAUNCHED) return true;
-  try { return localStorage.getItem('igListingsTest') === '1'; } catch (_) { return false; }
+  try {
+    const t = localStorage.getItem('igListingsTest');
+    if (t === '1') return true;
+    if (t === '0') return false;
+  } catch (_) {}
+  return IG_LISTINGS_UI_LAUNCHED;
 }
 (function igReadTestSwitch() {
   try {
     const v = new URLSearchParams(location.search).get('ig_listings');
-    if (v === '1') localStorage.setItem('igListingsTest', '1');
-    if (v === '0') localStorage.removeItem('igListingsTest');
+    if (v === '1' || v === '0') localStorage.setItem('igListingsTest', v);
+    if (v === 'default') localStorage.removeItem('igListingsTest');
   } catch (_) {}
 })();
 

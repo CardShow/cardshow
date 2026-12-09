@@ -102,7 +102,7 @@ const text = sel => page.textContent(sel).then(t => t.replace(/\s+/g, ' ').trim(
 const phone = deviceName !== 'Desktop Chrome';
 
 // ── switch off: nothing shows ──
-await signIn('/app.html');
+await signIn('/app.html?ig_listings=0');
 await page.evaluate(() => { location.hash = '#/s/import/review'; }); await wait(400);
 check('switch off: the review route goes Home', await page.evaluate(() => location.hash === '#/s/home'));
 check('switch off: no Instagram row on Home', !/from Instagram to review/.test(await text('#ss2Home')));

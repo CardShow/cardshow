@@ -72,7 +72,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAEklEQVR
 const pngs = n => Array.from({ length: n }, (_, i) => ({ name: `p${i}.png`, mimeType: 'image/png', buffer: PNG }));
 
 // ── switch off ──
-await signIn('/app.html');
+await signIn('/app.html?ig_listings=0');
 await page.evaluate(() => { location.hash = '#/s/import/instagram'; }); await wait(400);
 check('switch off: the import route goes Home', await page.evaluate(() => location.hash === '#/s/home'));
 await page.evaluate(() => openQuickActions('add')); await wait(300);

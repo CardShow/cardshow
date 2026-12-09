@@ -73,7 +73,7 @@ const log = op => page.evaluate(op => window.__mockLog.filter(l => l.op === op).
 const text = sel => page.textContent(sel).then(t => t.replace(/\s+/g, ' ').trim());
 
 // ── switch off: nothing loaded ──
-await signIn('/app.html');
+await signIn('/app.html?ig_listings=0');
 check('switch off: notices not loaded', (await log('ig_sync_notices')).length === 0);
 check('switch off: no post rows on Home', !/Instagram post/.test(await text('#ss2Home')));
 await page.evaluate(() => signOut()); await wait(500);

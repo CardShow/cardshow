@@ -79,7 +79,7 @@ const rpcs = (n) => page.evaluate((n) => window.__mockLog.filter(l => l.op === n
 const ig = (fn) => page.evaluate(fn);
 
 // ── switch off ──
-await signIn('/app.html');
+await signIn('/app.html?ig_listings=0');
 await page.evaluate(() => openProfile()); await page.waitForTimeout(400);
 check('switch off: no Instagram listings section', !(await page.isVisible('#igListingsSection')));
 await page.evaluate(() => { closeProfile(); signOut(); }); await page.waitForTimeout(500);
