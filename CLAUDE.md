@@ -2945,7 +2945,9 @@ an `<h2>`, no scroll hint); every section below is unchanged.
 - **Mobile sticky bar** shows once the marketplace section is off screen, hidden while the old hero or final CTA is on screen.
 - Copy rules for this section: no em dashes, no emoji, no "repacker", no fees / pricing / pilot / launch dates.
 - **Tests:** `tests/show-mode/marketplace-waitlist.test.mjs` (18 checks, Loops stubbed).
-- When the marketplace opens, replace the badge and form with a link to `/search`.
+- **Opened 2026-12-09:** the badge reads "Now open" and the form is a card search (GET `/search?q=…`) with links to `/search`
+  ("Browse every card for sale") and `/shows`. The waitlist script was removed from the page; `marketplace-waitlist.js` and its
+  test stay (nothing calls it now). Title / description no longer say "Coming soon".
 
 ## Landing Page CTA Streamlining (session 2026-10-16)
 Mobile feedback: the top of `index.html` showed four competing buttons. Open Demo and Start for

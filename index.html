@@ -15,16 +15,16 @@
 </script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>CardShow Marketplace | Coming Soon</title>
-<meta name="description" content="Every table at the show, searchable from your phone. Make offers on singles, slabs and lots. Ship it home or pick it up at the table. Coming soon.">
+<title>CardShow Marketplace | Cards from every table</title>
+<meta name="description" content="Every table at the show, searchable from your phone. Make offers on singles, slabs and lots. Ship it home or pick it up at the table.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://getcardshow.com/">
 <meta property="og:site_name" content="CardShow">
-<meta property="og:title" content="CardShow Marketplace | Coming Soon">
-<meta property="og:description" content="Every table at the show, searchable from your phone. Make offers on singles, slabs and lots. Ship it home or pick it up at the table. Coming soon.">
+<meta property="og:title" content="CardShow Marketplace | Cards from every table">
+<meta property="og:description" content="Every table at the show, searchable from your phone. Make offers on singles, slabs and lots. Ship it home or pick it up at the table.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="CardShow Marketplace | Coming Soon">
-<meta name="twitter:description" content="Every table at the show, searchable from your phone. Make offers on singles, slabs and lots. Ship it home or pick it up at the table. Coming soon.">
+<meta name="twitter:title" content="CardShow Marketplace | Cards from every table">
+<meta name="twitter:description" content="Every table at the show, searchable from your phone. Make offers on singles, slabs and lots. Ship it home or pick it up at the table.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Instrument+Serif:ital@0;1&family=DM+Mono:wght@400;500&family=Barlow+Condensed:wght@600;700;800;900&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -221,27 +221,29 @@ nav {
 }
 .mk-tags li.mk-tag-gold { background: transparent; border-color: var(--accent); color: var(--accent); }
 .mk-form { display: flex; flex-direction: column; gap: 0.65rem; max-width: 520px; }
-.mk-form input[type="email"] {
+.mk-form input[type="search"] {
   flex: 1; min-width: 0; min-height: 52px;
   background: var(--surface); color: var(--text);
   border: 1px solid #2c3658; border-radius: 8px;
   font-family: 'DM Sans', sans-serif; font-size: 16px;
   padding: 0 1rem;
 }
-.mk-form input[type="email"]::placeholder { color: #8a93b0; }
-.mk-form input[type="email"]:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
+.mk-form input[type="search"]::placeholder { color: #8a93b0; }
+.mk-form input[type="search"]:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
 .mk-form .btn { min-height: 52px; justify-content: center; font-size: 1rem; background: var(--accent); }
 .mk-form .btn:disabled { opacity: 0.7; cursor: wait; transform: none; box-shadow: none; }
 .mk-form .btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .mk-help { font-size: 0.92rem; color: var(--mk-body); margin-top: 0.75rem; }
 .mk-status { font-size: 1rem; margin-top: 0.75rem; min-height: 1.4em; }
 .mk-status.is-error { color: #fca5a5; }
+.mk-link { color: var(--accent); font-weight: 600; text-decoration: none; }
+.mk-link:hover, .mk-link:focus-visible { text-decoration: underline; }
+.mk-dot { color: var(--mk-body); margin: 0 0.35rem; }
 .mk-status.is-done {
   color: var(--text); font-weight: 500;
   background: var(--card); border: 1px solid var(--accent);
   border-radius: 8px; padding: 0.9rem 1rem; max-width: 520px;
 }
-.mk-hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
@@ -1060,12 +1062,12 @@ footer {
   </div>
 </nav>
 
-<!-- ════════ MARKETPLACE COMING SOON ════════ -->
+<!-- ════════ MARKETPLACE ════════ -->
 <section class="mk-hero" id="marketplace" aria-labelledby="mkHeadline">
   <div class="hero-glow"></div>
   <div class="container mk-hero-inner">
     <div class="mk-copy">
-      <div class="mk-badge">Coming soon</div>
+      <div class="mk-badge">Now open</div>
       <div class="mk-eyebrow">CardShow Marketplace</div>
       <h1 class="mk-headline" id="mkHeadline">The show that never <span>stops.</span></h1>
       <p class="mk-sub">Every table at the show, searchable from your phone. Ship it home or pick it up at the table.</p>
@@ -1075,17 +1077,12 @@ footer {
         <li>First look before doors open</li>
         <li class="mk-tag-gold">Every slab theft-checked</li>
       </ul>
-      <form class="mk-form" id="mkWaitlistForm" novalidate>
-        <label for="mkEmail" class="sr-only">Email address</label>
-        <input type="email" id="mkEmail" name="email" required autocomplete="email" inputmode="email" placeholder="you@example.com">
-        <div class="mk-hp" aria-hidden="true">
-          <label for="mkCompany">Company</label>
-          <input type="text" id="mkCompany" name="company" tabindex="-1" autocomplete="off">
-        </div>
-        <button type="submit" class="btn btn-gold" id="mkSubmit">Get notified</button>
+      <form class="mk-form" action="/search" method="get" role="search">
+        <label for="mkQuery" class="sr-only">Search cards</label>
+        <input type="search" id="mkQuery" name="q" autocomplete="off" enterkeyhint="search" placeholder="Player, set or card">
+        <button type="submit" class="btn btn-gold">Search cards</button>
       </form>
-      <p class="mk-help" id="mkHelp">Be the first to know when the Marketplace opens.</p>
-      <div class="mk-status" id="mkStatus" role="status" aria-live="polite"></div>
+      <p class="mk-help"><a href="/search" class="mk-link">Browse every card for sale &rarr;</a> <span class="mk-dot">&middot;</span> <a href="/shows" class="mk-link">Upcoming shows</a></p>
     </div>
     <div class="mk-visual" aria-hidden="true">
       <div class="mk-phone">
@@ -2350,46 +2347,6 @@ document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
   new IntersectionObserver(([e]) => { topVisible = e.isIntersecting; update(); }).observe(top);
   if (hero) new IntersectionObserver(([e]) => { heroVisible = e.isIntersecting; update(); }).observe(hero);
   if (finalCta) new IntersectionObserver(([e]) => { finalVisible = e.isIntersecting; update(); }).observe(finalCta);
-})();
-
-// ── MARKETPLACE WAITLIST ──
-(function () {
-  const form = document.getElementById('mkWaitlistForm');
-  if (!form) return;
-  const input = document.getElementById('mkEmail');
-  const btn = document.getElementById('mkSubmit');
-  const status = document.getElementById('mkStatus');
-  const help = document.getElementById('mkHelp');
-  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-  const fail = (msg) => {
-    status.className = 'mk-status is-error';
-    status.textContent = msg;
-    btn.disabled = false; btn.textContent = 'Get notified';
-  };
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const email = input.value.trim();
-    if (!EMAIL_RE.test(email)) { fail('Enter a valid email address.'); input.focus(); return; }
-    btn.disabled = true; btn.textContent = 'Adding you...';
-    status.className = 'mk-status'; status.textContent = '';
-    try {
-      const r = await fetch('/.netlify/functions/marketplace-waitlist', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, company: document.getElementById('mkCompany').value }),
-      });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok || !data.ok) {
-        if (data.error === 'invalid_email') { fail('Enter a valid email address.'); input.focus(); return; }
-        throw new Error(data.error || 'failed');
-      }
-      form.remove(); help.remove();
-      status.className = 'mk-status is-done';
-      status.textContent = "You're on the list. We'll let you know when the doors open.";
-    } catch (err) {
-      fail('Something went wrong. Try again in a moment.');
-    }
-  });
 })();
 
 // ── TRY IT TABS ──
