@@ -56,7 +56,7 @@ await page.evaluate(([in5, in20, in1]) => {
     amount_cents: 3500, offer_cents: 3500, last_by: 'buyer', moves: 1, history: [{ by: 'buyer', cents: 3500 }], expires_at: in20 }];
   S.holds = [{ id: 'h1', dealer_id: 'u1', buyer_name: 'Dee', buyer_contact: '@dee_cards', status: 'active', expires_at: in5, listing_ids: ['c1'] }];
   localStorage.setItem('__srv', JSON.stringify(S));
-  localStorage.removeItem('marketplaceTest');
+  localStorage.setItem('marketplaceTest', '0');
 }, [inH(5), inH(20), inH(1)]);
 
 // ── Switch off ──

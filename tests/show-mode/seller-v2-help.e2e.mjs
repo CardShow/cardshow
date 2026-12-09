@@ -9,7 +9,7 @@ const deviceName = process.argv[2] || 'iPhone 13';
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
 const ctx = await browser.newContext({ ...devices[deviceName], serviceWorkers: 'block' });
 const today = new Date().toLocaleDateString('en-CA');
-await ctx.addInitScript(([today]) => { localStorage.setItem('smExited:tester', 'show_a|' + today); window.confirm = () => true; }, [today]);
+await ctx.addInitScript(([today]) => { if (localStorage.getItem('marketplaceTest') === null) localStorage.setItem('marketplaceTest', '0'); localStorage.setItem('smExited:tester', 'show_a|' + today); window.confirm = () => true; }, [today]);
 await ctx.route('**/.netlify/functions/**', r => r.fulfill({ contentType: 'application/json', body: '{"success":false}' }));
 await ctx.route('**/supabase-js@2*', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
 await ctx.route('https://fonts.**', r => r.fulfill({ body: '' }));

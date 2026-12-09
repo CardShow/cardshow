@@ -76,7 +76,7 @@ await page.evaluate(() => {
   S.inventory.find(r => r.id === 'c1').primary_capture_id = 'p1';
   S.inventory.find(r => r.id === 'c2').primary_capture_id = 'p2';
   localStorage.setItem('__srv', JSON.stringify(S));
-  localStorage.removeItem('marketplaceTest');
+  localStorage.setItem('marketplaceTest', '0');
 });
 
 // ── Switch off ──

@@ -9,7 +9,7 @@ const phone = deviceName !== 'Desktop Chrome';
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
 const ctx = await browser.newContext({ ...devices[deviceName], serviceWorkers: 'block' });
 const today = new Date().toLocaleDateString('en-CA');
-await ctx.addInitScript(([today]) => {
+await ctx.addInitScript(([today]) => { if (localStorage.getItem('marketplaceTest') === null) localStorage.setItem('marketplaceTest', '0');
   localStorage.setItem('smExited:tester', 'show_a|' + today);   // start in the seller view, not Show Mode
   localStorage.setItem('cardshowTipsOff', '1');                  // first-use tips would cover the buttons
   window.confirm = () => true;
@@ -408,7 +408,7 @@ const badge = await page.evaluate(() => {
   return c.total === 0 && document.getElementById(innerWidth < 768 ? 'ss2TabMarketBadge' : 'ss2MarketBadge').style.display === 'none';
 });
 check('no badge when nothing needs the dealer', badge);
-await page.evaluate(() => localStorage.removeItem('marketplaceTest'));
+await page.evaluate(() => localStorage.setItem('marketplaceTest', '0'));
 
 // Marketplace on: Listed online KPI + flow's 4th step
 await page.evaluate(() => localStorage.setItem('marketplaceTest', '1'));
@@ -417,7 +417,7 @@ if (!(await page.evaluate(() => document.body.classList.contains('seller-v2'))))
 await go('home');
 check('switch on: Listed online KPI', await vis('#ss2KpiListed') && /of available/.test(await page.textContent('#ss2KpiListedSub')));
 check('switch on: selling flow has the marketplace step', await page.evaluate(() => /marketplace/i.test(document.getElementById('ss2Flow').textContent)));
-await page.evaluate(() => localStorage.removeItem('marketplaceTest'));
+await page.evaluate(() => localStorage.setItem('marketplaceTest', '0'));
 
 // Brand-new seller: no cards → "Add your first cards", selling flow first
 await page.evaluate(() => signOut()); await wait(600);

@@ -10,7 +10,7 @@ const deviceName = process.argv[2] || 'iPhone 13';
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
 const ctx = await browser.newContext({ ...devices[deviceName], serviceWorkers: 'block' });
 const today = new Date().toLocaleDateString('en-CA');
-await ctx.addInitScript(([today]) => {
+await ctx.addInitScript(([today]) => { if (localStorage.getItem('marketplaceTest') === null) localStorage.setItem('marketplaceTest', '0');
   localStorage.setItem('smExited:tester', 'show_a|' + today);
   localStorage.setItem('cardshowTipsOff', '1');
   window.confirm = () => true;

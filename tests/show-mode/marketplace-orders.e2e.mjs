@@ -55,7 +55,7 @@ await page.evaluate(([c90, c30, p20h, addr]) => {
     { id: 'orx', dealer_id: 'someone_else', listing_ids: ['zz'], fulfillment: 'ship', subtotal_cents: 100, status: 'awaiting_confirmation', confirm_by: c30 },
   ];
   localStorage.setItem('__srv', JSON.stringify(S));
-  localStorage.removeItem('marketplaceTest');
+  localStorage.setItem('marketplaceTest', '0');
 }, [inMin(90), inMin(30), inMin(20 * 60), addr]);
 
 await signIn('/app.html');

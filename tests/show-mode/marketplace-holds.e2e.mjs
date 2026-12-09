@@ -51,7 +51,7 @@ await page.evaluate(([inH20, inH5, ago]) => {
     { id: 'hx', dealer_id: 'someone_else', buyer_name: 'Nope', buyer_contact: 'x', status: 'active', expires_at: inH5, listing_ids: ['zz'] },
   ];
   localStorage.setItem('__srv', JSON.stringify(S));
-  localStorage.removeItem('marketplaceTest');
+  localStorage.setItem('marketplaceTest', '0');
 }, [inH(20), inH(5), inH(-2)]);
 
 // ── switch off ──

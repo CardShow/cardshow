@@ -60,7 +60,7 @@ await page.evaluate(([inH20, inH5, ago]) => {
     { id: 'ox', dealer_id: 'someone_else', listing_id: 'zz', buyer_name: 'Nope', buyer_contact: 'x', status: 'pending', amount_cents: 1, moves: 1, history: [], expires_at: inH5 },
   ];
   localStorage.setItem('__srv', JSON.stringify(S));
-  localStorage.removeItem('marketplaceTest');
+  localStorage.setItem('marketplaceTest', '0');
 }, [inH(20), inH(5), inH(-2)]);
 
 await signIn('/app.html');
