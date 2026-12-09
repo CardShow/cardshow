@@ -79,7 +79,7 @@ js/show-home.js                   → Seller "Shows" tab: show list with P/L, Sh
 js/show-log-import.js             → Show Home → "Import show log": read a CSV/Excel/pasted log, review, import_show_log() — loaded after js/show-home.js; see "Phase 3" under "Trades + Show Home"
 supabase/migrations/20261120120000_show_log_import.sql → inventory.identification_status, import_show_log(), show_log_imported_keys() (Trades + Show Home Phase 3)
 js/trade-log.js                   → Show Mode "Log a trade or buy" (#/sm/<show>/trade, /buy): cards out, cards in, cash, balance; offline outbox ops trade_save / trade_delete — loaded after js/show-log-import.js; see "Phase 4" under "Trades + Show Home"
-js/marketplace-dealer.js          → Marketplace dealer listing controls: Marketplace panel, Edit Card section, LISTED chips (switch MARKETPLACE_UI_LAUNCHED, off; test with ?marketplace=1) — loaded after js/quick-bar.js; see "Dealer listing controls" under "CardShow Marketplace"
+js/marketplace-dealer.js          → Marketplace dealer listing controls: Marketplace panel, Edit Card section, LISTED chips (switch MARKETPLACE_UI_LAUNCHED, on for every seller since 2026-12-09; ?marketplace=0 hides it on one browser) — loaded after js/quick-bar.js; see "Dealer listing controls" under "CardShow Marketplace"
 js/quick-bar.js                   → Show Mode home quick bar: "S12 120", "lot 120", "T S12 for … +20", "B 50 …" in one line — loaded after js/trade-log.js; see "Quick bar" under "Trades + Show Home"
 supabase/migrations/20261121120000_trade_logging.sql → record_trade() (idempotent), update_dealer_trade(), delete_dealer_trade() (Trades + Show Home Phase 4)
 netlify/functions/close-show-snapshots.js → Scheduled (hourly): close_ended_show_snapshots() writes show_end snapshots once a show's last day is over
@@ -7063,8 +7063,9 @@ PostgREST, so the guard's session check is exercised. Also checked: `trade-loggi
 `show-log-import` (38/38) and `sales.test.sql` (same output) still pass with this migration loaded.
 
 ### Dealer listing controls (Phase 1, step 1, session 2026-11-20)
-`js/marketplace-dealer.js` (mk*). **Off** behind `MARKETPLACE_UI_LAUNCHED = false`; test on one browser with
-`?marketplace=1` (`=0` clears; localStorage `marketplaceTest`). Uses the Phase 0 columns and functions, plus
+`js/marketplace-dealer.js` (mk*). **On for every seller since 2026-12-09** (`MARKETPLACE_UI_LAUNCHED = true`; rollback: set it
+to `false` and bump `marketplace-dealer.js?v=`). Per browser: `?marketplace=0` hides it, `=1` shows it, `=default` follows the
+constant (localStorage `marketplaceTest`). Uses the Phase 0 columns and functions, plus
 `20261129120000_marketplace_listing_photos.sql` for the photo rule.
 - **Panel layout** uses the shared modal structure (`.modal` > `.modal-header` with `.modal-player` title and
   `.modal-close`, `.modal-body`, `.modal-actions`), same padding as the other modals. "Take N off" only shows
@@ -7101,7 +7102,7 @@ PostgREST, so the guard's session check is exercised. Also checked: `trade-loggi
   "Pickup at a show" is on): "The next show I'm at" (null) or one of the seller's joined shows that hasn't ended
   (`mkPickupShows()`) → `pickup_show_id`. Read back as `card.ShippingCents` / `card.PickupShowId` (`dbRowToCard()`).
   The server refuses a pickup show the dealer isn't in (`pickup_show_not_joined`) and clears it when they leave the show.
-- **Not built:** wholesale settings, and turning the switch on (wait for the buyer site).
+- **Not built:** wholesale settings. (The switch was turned on for every seller on 2026-12-09.)
 
 ### Card photos (session 2026-11-20)
 Edit Card has a **Photo** section at the top (`#cem_photo_box`, `js/card-photo.js`, cp*), shown for every seller
@@ -7293,7 +7294,7 @@ until launch, no dealer rating yet.
   Sold cards lose their photo (the sold listing page shows the catalog image or none).
 - **MCP:** results gain `image.photo_url` (public URL) when a listing has a public photo.
 - **Before it works in production:** run `20261203120000_marketplace_buyer_site.sql`; create the Netlify site (above);
-  add `https://getcardshow.com/account` to Supabase Auth redirect URLs; list cards (`MARKETPLACE_UI_LAUNCHED` / `?marketplace=1`)
+  add `https://getcardshow.com/account` to Supabase Auth redirect URLs; list cards (the dealer screens are on for every seller since 2026-12-09)
   and turn on `MARKETPLACE_ENABLED` so photos sync and comps fill in.
 - **Tests:** `tests/show-mode/buyer-site.test.sh` (14 SQL checks: due lists, guard, set/replace/clear, sold/delisted,
   public JSON with contact only on the listing page, anon refused), `tests/show-mode/listing-photos.test.mjs` (11: copy,

@@ -4,18 +4,23 @@
 // (never written from here). Offer settings (min_offer_cents, auto_accept_cents, accepts_offers,
 // sale_modes) are plain columns on the seller's own inventory rows. Loaded after js/quick-bar.js.
 
-// Off until the buyer site exists. Test on one browser with ?marketplace=1 (?marketplace=0 to clear).
-const MARKETPLACE_UI_LAUNCHED = false;
+// On for every seller since 2026-12-09. One browser can still be switched: ?marketplace=0 hides it,
+// ?marketplace=1 shows it, ?marketplace=default follows the constant again (localStorage marketplaceTest).
+const MARKETPLACE_UI_LAUNCHED = true;
 
 function mkEnabled() {
-  if (MARKETPLACE_UI_LAUNCHED) return true;
-  try { return localStorage.getItem('marketplaceTest') === '1'; } catch (_) { return false; }
+  try {
+    const t = localStorage.getItem('marketplaceTest');
+    if (t === '1') return true;
+    if (t === '0') return false;
+  } catch (_) {}
+  return MARKETPLACE_UI_LAUNCHED;
 }
 (function mkReadTestSwitch() {
   try {
     const v = new URLSearchParams(location.search).get('marketplace');
-    if (v === '1') localStorage.setItem('marketplaceTest', '1');
-    if (v === '0') localStorage.removeItem('marketplaceTest');
+    if (v === '1' || v === '0') localStorage.setItem('marketplaceTest', v);
+    if (v === 'default') localStorage.removeItem('marketplaceTest');
   } catch (_) {}
 })();
 
