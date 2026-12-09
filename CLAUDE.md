@@ -151,6 +151,8 @@ supabase/migrations/20261223120000_ig_listings_review.sql → Instagram listings
 supabase/migrations/20261225120000_ig_listings_sync.sql → Instagram listings Phase 6: _delist_listings_as() (delist_listings is a wrapper), listing_import_notices, ig_sync_* (deleted post, caption changes, notices, re-list)
 netlify/functions/ig-listing-source-check.js → Scheduled (daily 10:37 UTC, needs IG_LISTINGS_ENABLED=true): are dealers' tagged posts still up, did their captions change
 js/ig-sync.js                     → Instagram listings Phase 6: post updates on Home (Needs you), the review screen and Edit Card — loaded after js/ig-review.js
+js/ig-pilot-admin.js              → Admin "📸 Instagram" tab (platform owner): Instagram listings pilot metrics, cert checks, the automatic-listing gate and switch — loaded after js/pricing-admin.js; see "Phase 7" under "Instagram posts to listings"
+supabase/migrations/20261227120000_ig_pilot_metrics.sql → Instagram listings Phase 7: ig_pilot_metrics(), listing_import_items.cert_check, ig_pilot_cert_check(), ig_pilot_set_auto_list() (opens only when the gate is met)
 js/storefront.js                  → Dealer storefront: Profile bio + logo, Marketplace page "Your storefront" card (link, Copy, Share, Open, QR) — loaded after js/ig-sync.js; see "Dealer storefront"
 supabase/migrations/20261226120000_dealer_storefront.sql → sellers.store_bio / store_logo_path, public store-logos bucket (own-folder writes), get_dealer_storefront() + bio, logo, WhatsApp, upcoming shows
 netlify/lib/gtcr-agent.js        → GTCR stolen/lost check through gtcr-trust-check.js agent_check (seller MCP + Instagram import)
@@ -503,6 +505,8 @@ Then `supabase/migrations/20261223120000_ig_listings_review.sql` (Phase 5: revie
 screen says it's being set up and nothing is counted. Its check query returns 6.
 Then `supabase/migrations/20261225120000_ig_listings_sync.sql` (Phase 6: keeping listings in sync with the post). Until it runs,
 the daily check fails with a console error and no post updates show. Its check query returns 6.
+Then `supabase/migrations/20261227120000_ig_pilot_metrics.sql` (Phase 7: pilot metrics, Admin → 📸 Instagram). Until it runs,
+that tab says it's being set up. Its check query returns 4.
 
 Required for the seller MCP server (see "Seller MCP server"), after the pricing migrations (`20261130120000`, `20261205120000`)
 and the RLS lockdown ones: `supabase/migrations/20261213120000_mcp_seller_phase1.sql`. It also points PostgREST's pre-request
@@ -7676,7 +7680,8 @@ lists them on the marketplace. Phase 0 report: `docs/ig-listings-phase0.md`. Dec
 recommendations"): verify with a code in a **tagged post** (story mentions need the unbuilt webhook; Instagram Login needs App
 Review); "List when ready" pilot-only; lot-priced posts become unpriced cards; caps 100 images/dealer/day + 1,000/day platform. CardSight plan is **750 calls/month** (confirmed 2026-12-05, shared with
 comps), so imports read every image with Claude and use CardSight only as a cross-check, max ~250 a month (Phase 3).
-**Built: Phases 1–6** (all on PR #112, at Stephen's request; Phase 3 tested on the deploy preview 2026-12-08). Phase 7 not started.
+**Built: Phases 1–6** (all on PR #112, at Stephen's request; Phase 3 tested on the deploy preview 2026-12-08), and Phase 7's admin
+metrics view (2026-12-09). The pilot itself (turning it on for Tito and Shane) is Stephen's.
 
 **Rules for every phase:** only verified, opted-in dealers ever get cards from posts; review by default; nothing writes
 `social_sales` / `show_floor_transactions`; reuse the Graph client, case-scan matching, `card-captures`, `_import_insert()`, GTCR
@@ -7997,6 +8002,41 @@ SOLD rule / per-card / each price / Claude reads a sale / Claude busy / token er
 
 **Not built here:** re-reading a changed caption's pickup / offers / shipping onto listings (only sold and prices); a "Re-list" for cards
 the caption said sold but the dealer didn't sell; anything for uploads and shares (no post).
+
+### Phase 7 — pilot metrics and the automatic-listing gate (session 2026-12-09)
+The pilot (2–3 dealers, Tito and Shane, automatic listing off) is setup, not code: `IG_LISTINGS_ENABLED=true`, dealers open the app
+with `?ig_listings=1`, verify and opt in. Built here: the platform owner's view of how it's going, and the gate.
+
+**Migration `20261227120000_ig_pilot_metrics.sql`** (after Phase 6 and the Show Directory migration; re-runnable; check query returns 4):
+- `listing_import_items.cert_check` ('ok' / 'wrong') + `cert_checked_at`. Settings `ig_auto_list_gate_reviewed` (200), `ig_auto_list_gate_pct` (0.95).
+- `_ig_pilot_items()` (not callable from the app), per item:
+  - **matched** = the reader's clear match (`identification.state = 'matched'`) and, for a slab, a cert read; otherwise it counts as needed a look;
+  - **reviewed** = matched and added (added / listed / duplicate / flagged) or rejected as "Not a card" ("Skipped" doesn't count);
+  - **unchanged** = added with no edit to player, year, set or grade (`edited_fields`); a "Wrong card?" pick sends edits, so it counts as changed;
+  - **priced** = `price_source <> 'none'`; **post to listing** = `inventory.listed_at` − the post time (else when it arrived);
+  - **cert suspect** = listed, graded, the cert wasn't edited in review, and the card's cert now differs from the one read (spaces and
+    punctuation ignored). That's the only automatic sign of a wrong-cert listing; the platform owner answers each one.
+- `_ig_pilot_gate()`: met when reviewed ≥ 200, unchanged ≥ 95% of reviewed, no cert marked wrong, and no suspect left unanswered. All time.
+- `ig_pilot_metrics(p_days)` (platform owner, else `{error:'platform_owner_only'}`; null = all time): totals (posts by status/source, cards,
+  matched, needed a look, priced, reviewed, unchanged, listed / automatic, median post→listing, waiting, not a card, top failure reasons),
+  one row per dealer with an Instagram account or an import (account state, the same numbers, photos today vs the per-dealer cap, last
+  post), usage (CardSight checks this month vs cap, Claude photos this month, photos today vs the platform cap, imports waiting for the
+  daily limit), the gate, the cert list (all time), the last 30 posts, and whether the pilot switch is on. Netlify flags aren't visible here.
+- `ig_pilot_cert_check(item, 'ok'|'wrong'|null)` returns the new gate. `ig_pilot_set_auto_list(on)`: on only when the gate is met
+  (`gate_not_met` otherwise); off always works and also clears every dealer's `auto_list`.
+
+**App** (`js/ig-pilot-admin.js`, ip*): admin tab **📸 Instagram** (`#adminTabIgPilot`, `#igPilotPanel`), shown with the Directory and
+Pricing tabs by `checkPlatformAdmin()`, hidden on sign-out. Range 7 / 30 (default) / 90 days / all time. Gate card with four progress
+rows and **Turn on automatic listing for pilot dealers** (disabled until met; it also needs `IG_AUTO_LIST_ENABLED=true` and each dealer's
+box) / **Turn off**. Stat tiles, usage (amber at 80%), dealer table (scrolls inside its box on phones; amber at the daily photo limit),
+cert checks (**The listing was right** / **Wrong cert** / Undo), recent posts with why they failed. Before the migration: "being set up".
+
+**Tests:** `ig-pilot.test.sh` (13 SQL checks on top of the Phase 5 database: access, item rules, cert suspect, timing, gate, switch refused
+then allowed, wrong cert closes it, off clears dealers, day range), `ig-pilot-admin.e2e.mjs` (iPhone 13 + Desktop Chrome, RPCs faked in-page).
+`pricing-admin.e2e.mjs` and `show-directory.e2e.mjs` unchanged.
+
+**Not built:** marking a wrong-cert listing that the dealer never corrected (only cert changes are caught); per-dealer gate or per-dealer
+auto-list control from the admin (dealers tick their own box); a CSV export of the metrics.
 
 ## Dealer storefront (session 2026-12-09)
 Every seller has a public page of their listed cards at **getcardshow.com/d/<handle>** (the buyer site's storefront,

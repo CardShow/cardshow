@@ -1897,6 +1897,20 @@
   .dir-badge.listed { color: #22c55e; border-color: rgba(34,197,94,0.4); }
   .dir-badge.req { color: var(--accent); border-color: var(--accent); }
   .dir-badge.csf { color: var(--text); }
+  /* Instagram pilot metrics (js/ig-pilot-admin.js) */
+  .ip-gate-row { margin-top: 0.6rem; font-size: 0.82rem; color: var(--text); }
+  .ip-gate-top { display: flex; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.25rem; }
+  .ip-gate-top span:last-child { color: var(--muted); font-family: 'DM Mono', monospace; font-size: 0.74rem; }
+  .ip-bar { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+  .ip-bar > div { height: 100%; background: var(--accent); }
+  .ip-gate-row.ok .ip-bar > div { background: #22c55e; }
+  .ip-gate-row.ok .ip-gate-top span:first-child { color: #22c55e; }
+  .ip-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 0.4rem; }
+  .ip-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; color: var(--text); }
+  .ip-table th { text-align: left; font-family: 'DM Mono', monospace; font-size: 0.64rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  .ip-table td { padding: 0.55rem 0.6rem; border-bottom: 1px solid var(--border); vertical-align: top; white-space: nowrap; }
+  .ip-table tr:last-child td { border-bottom: none; }
+  .ip-warn { color: #f59e0b; }
   /* Show Directory → Show feed (js/show-feed-admin.js) */
   .sf-box { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 0.8rem 0.9rem; margin: 0 0 0.8rem; }
   .sf-head { display: flex; gap: 0.8rem; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; }
@@ -6302,6 +6316,9 @@
           <button class="admin-tab" id="adminTabPricing" onclick="switchAdminTab('pricing')" style="display:none">
             💲 Pricing <span id="paTabBadge" class="dir-tab-badge" style="display:none"></span>
           </button>
+          <button class="admin-tab" id="adminTabIgPilot" onclick="switchAdminTab('igpilot')" style="display:none">
+            📸 Instagram
+          </button>
           <button class="admin-tab" id="adminTabSocial" onclick="switchAdminTab('social')">
             📥 Social Sales
           </button>
@@ -6345,6 +6362,24 @@
         <div class="dir-filters" id="paFilters"></div>
         <input class="show-input" id="paSearch" type="search" placeholder="Search by player, set or title" oninput="paRender()" autocomplete="off">
         <div id="paList" class="dir-list"></div>
+      </div>
+
+      <!-- Platform owner: Instagram listings pilot (js/ig-pilot-admin.js, see "Phase 7" under "Instagram posts to listings") -->
+      <div id="igPilotPanel" style="display:none">
+        <div class="dir-head">
+          <div style="min-width:0">
+            <h2 class="dir-title">Instagram pilot</h2>
+            <div class="dir-sub">How dealers' Instagram posts are turning into listings, and when automatic listing can open up.</div>
+          </div>
+          <div class="dir-head-actions">
+            <select class="show-input" id="ipRange" style="width:auto;margin:0" onchange="ipSetDays(this.value)" aria-label="Date range">
+              <option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option>
+              <option value="90">Last 90 days</option><option value="all">All time</option>
+            </select>
+            <button class="btn btn-ghost" onclick="ipLoad()">↻ Refresh</button>
+          </div>
+        </div>
+        <div id="ipBody"></div>
       </div>
 
       <!-- ═══════════════════════════════════════════════
@@ -8862,6 +8897,7 @@
 <script src="/js/offer-rules.js?v=20261211a"></script>
 <script src="/js/marketplace-orders.js?v=20261212c"></script>
 <script src="/js/pricing-admin.js?v=20261123a"></script>
+<script src="/js/ig-pilot-admin.js?v=20261209a"></script>
 <script src="/js/connected-assistants.js?v=20261130p4"></script>
 <script src="/js/ig-listings.js?v=20261205a"></script>
 <script src="/js/ig-import.js?v=20261208b"></script>
@@ -15338,6 +15374,9 @@ async function signOut() {
   const paTabOut = document.getElementById('adminTabPricing');
   if (paTabOut) paTabOut.style.display = 'none';
   if (typeof paReset === 'function') paReset();
+  const ipTabOut = document.getElementById('adminTabIgPilot');
+  if (ipTabOut) ipTabOut.style.display = 'none';
+  if (typeof ipReset === 'function') ipReset();
 
   document.getElementById('navTabSeller').style.display = '';
   document.getElementById('navTabSeller').textContent   = '⬡ Seller';
@@ -19652,6 +19691,10 @@ function switchAdminTab(tab) {
   const paPanel = document.getElementById('pricingAdminPanel');
   if (paTab) paTab.classList.remove('active');
   if (paPanel) paPanel.style.display = 'none';
+  const ipTab   = document.getElementById('adminTabIgPilot');
+  const ipPanel = document.getElementById('igPilotPanel');
+  if (ipTab) ipTab.classList.remove('active');
+  if (ipPanel) ipPanel.style.display = 'none';
 
   if (tab === 'directory') {
     dirTab && dirTab.classList.add('active');
@@ -19661,6 +19704,10 @@ function switchAdminTab(tab) {
     paTab && paTab.classList.add('active');
     if (paPanel) paPanel.style.display = 'block';
     paLoad();
+  } else if (tab === 'igpilot' && _isPlatformAdmin) {
+    ipTab && ipTab.classList.add('active');
+    if (ipPanel) ipPanel.style.display = 'block';
+    ipLoad();
   } else if (tab === 'social') {
     socialTab && socialTab.classList.add('active');
     if (socialPanel) socialPanel.style.display = 'block';
@@ -19728,6 +19775,8 @@ async function checkPlatformAdmin() {
   if (tab) tab.style.display = 'none';
   const paTab0 = document.getElementById('adminTabPricing');
   if (paTab0) paTab0.style.display = 'none';
+  const ipTab0 = document.getElementById('adminTabIgPilot');
+  if (ipTab0) ipTab0.style.display = 'none';
   if (typeof db === 'undefined') return;
   try {
     const { data, error } = await db.rpc('is_platform_admin');
@@ -19738,6 +19787,8 @@ async function checkPlatformAdmin() {
     const paTab = document.getElementById('adminTabPricing');
     if (paTab) paTab.style.display = '';
     if (typeof paRefreshBadge === 'function') paRefreshBadge();
+    const ipTab = document.getElementById('adminTabIgPilot');
+    if (ipTab) ipTab.style.display = '';
   } catch (_) { /* migration not run: no directory */ }
 }
 
