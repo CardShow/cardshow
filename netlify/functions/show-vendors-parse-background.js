@@ -28,7 +28,7 @@ const RECHECK_DAYS = 30;
 const ERRORS = {
   instagram_not_configured: 'Instagram isn\'t set up on this site, so links can\'t be read. Paste the caption and screenshots instead.',
   organizer_not_found: 'That organizer account wasn\'t found (it may be a personal account). Paste the caption and screenshots instead.',
-  post_not_in_recent: 'That post isn\'t in the organizer\'s last 50 posts. Paste the caption and screenshots instead.',
+  post_not_in_recent: 'That post isn\'t among the organizer\'s recent posts. Paste the caption and screenshots instead.',
   token_invalid: 'The Instagram token was refused. Check IG_ACCESS_TOKEN.',
   permission_missing: 'Instagram refused the lookup (permission). Paste the caption and screenshots instead.',
   rate_limited: 'Instagram is rate limiting us. Try Read again in an hour.',
@@ -124,8 +124,8 @@ async function processPost(db, postId, deps) {
   const { data: org } = await db.from('organizer_accounts').select('id, username').eq('id', post.organizer_id).maybeSingle();
   await db.from('organizer_posts').update({ status: 'parsing', attempts: (post.attempts || 0) + 1, error: null,
     updated_at: new Date().toISOString() }).eq('id', postId);
-  const fail = async (code) => {
-    await db.from('organizer_posts').update({ status: 'failed', error: ERRORS[code] || code,
+  const fail = async (code, extra) => {
+    await db.from('organizer_posts').update({ status: 'failed', error: (ERRORS[code] || code) + (extra || ''),
       updated_at: new Date().toISOString() }).eq('id', postId);
     return { failed: code };
   };
@@ -134,7 +134,15 @@ async function processPost(db, postId, deps) {
   let urls = [];
   if (post.intake === 'link' && !caption) {
     const f = await SV.findPost(org.username, post.permalink, deps.graph);
-    if (!f.ok) return fail(f.error);
+    if (!f.ok) {
+      let extra = '';
+      if (f.error === 'post_not_in_recent' && f.checked) {
+        const d = f.oldest ? new Date(f.oldest) : null;
+        const when = d && !isNaN(d) ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Los_Angeles' }) : null;
+        extra = ` (checked their last ${f.checked} posts${when ? ', back to ' + when : ''}. A collab post that the vendor shared and the organizer was added to may not show up here.)`;
+      }
+      return fail(f.error, extra);
+    }
     caption = f.post.caption;
     urls = f.post.image_urls;
     const upd = { caption: caption || null, posted_at: f.post.posted_at, updated_at: new Date().toISOString() };

@@ -63,7 +63,9 @@ async function discover(username, fields, graph = G) {
   }
 }
 
-const POST_FIELDS = 'id,username,name,media.limit(50){id,caption,timestamp,permalink,media_type,media_url,children{media_type,media_url}}';
+const MEDIA_FIELDS = 'id,caption,timestamp,permalink,media_type,media_url,children{media_type,media_url}';
+const POST_FIELDS = `id,username,name,media.limit(50){${MEDIA_FIELDS}}`;
+const POST_PAGES = 4;   // up to 200 recent posts (busy organizers post many times a day in show week)
 const VENDOR_FIELDS = 'id,username,name,biography,website,followers_count,media_count,media.limit(12){caption,timestamp}';
 
 // An organizer post by its link: → { ok, post: {external_id, caption, posted_at, permalink, image_urls[]} } | { ok:false, error }
@@ -75,8 +77,22 @@ async function findPost(organizer, permalink, graph = G) {
   try { d = await discover(organizer, POST_FIELDS, graph); }
   catch (err) { return { ok: false, error: G.healthStatusFor(err) || 'meta_unavailable' }; }
   if (!d.found) return { ok: false, error: 'organizer_not_found' };
-  const m = d.media.find(x => shortcodeOf(x.permalink) === code);
-  if (!m) return { ok: false, error: 'post_not_in_recent' };
+  let m = d.media.find(x => shortcodeOf(x.permalink) === code);
+  let checked = d.media.length;
+  let oldest = d.media.length ? d.media[d.media.length - 1].timestamp : null;
+  let after = d.account.media && d.account.media.paging && d.account.media.paging.cursors && d.account.media.paging.cursors.after;
+  for (let page = 1; !m && after && page < POST_PAGES; page++) {
+    let more;
+    try { more = await discover(organizer, `media.after(${after}).limit(50){${MEDIA_FIELDS}}`, graph); }
+    catch (err) { break; }
+    if (!more.found || !more.media.length) break;
+    checked += more.media.length;
+    oldest = more.media[more.media.length - 1].timestamp || oldest;
+    m = more.media.find(x => shortcodeOf(x.permalink) === code);
+    const pg = more.account.media && more.account.media.paging;
+    after = pg && pg.next && pg.cursors && pg.cursors.after;
+  }
+  if (!m) return { ok: false, error: 'post_not_in_recent', checked, oldest };
   const images = [];
   if (m.media_type === 'CAROUSEL_ALBUM' && m.children && Array.isArray(m.children.data)) {
     for (const c of m.children.data) if (c.media_type === 'IMAGE' && c.media_url) images.push(c.media_url);

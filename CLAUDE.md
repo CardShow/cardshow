@@ -8123,7 +8123,7 @@ waits for App Review. **Phase 1 is built; stop for review before Phase 2.**
 
 **Reading a post** (`show-vendors-api.js` → `show-vendors-parse-background.js`, `netlify/lib/show-vendors.js`):
 - A link: business discovery on the organizer (our `IG_ACCESS_TOKEN`; the organizer must be a business/creator account), matched by
-  shortcode among their last 50 posts → caption, date, media id, up to 6 carousel images (`photo-fetch.js`). Not found → failed with
+  shortcode among their last 200 posts (4 pages of 50; the error says how many were checked and how far back) → caption, date, media id, up to 6 carousel images (`photo-fetch.js`). Not found → failed with
   "paste the caption and screenshots instead". Screenshots: downloaded only from the post's own folder.
 - Claude (`claude-sonnet-4-6`, JSON schema): is it a vendor announcement, confidence, show (name, dates, venue, city, state),
   show notes, vendors (handle or name, evidence caption/header/image, category hint). Handles may come without "@".
@@ -8153,7 +8153,7 @@ screenshots. Vendor lists per show: Remove / Restore / Make public / Hide everyw
   whether `media_url` / children came back, whether captions keep "@"). **Run it on socalcardcon, westcoasthobbyexpo and the LACS
   account before the pilot** (the Phase 0 live checks).
 
-**Tests:** `show-vendors.test.sh` (38 SQL checks, on the CSF test database + Instagram listings), `show-vendors.test.mjs` (29: job,
+**Tests:** `show-vendors.test.sh` (38 SQL checks, on the CSF test database + Instagram listings), `show-vendors.test.mjs` (31: job,
 API, helpers with Graph / Claude / DB faked), `show-vendors.e2e.mjs` (admin tab + show.html, iPhone 13 / Pixel 7 / Desktop Chrome),
 10 checks in `buyer/test/site.e2e.mjs`. `tests/show-mode/mock-supabase.js` gained `window.__rpcHook` (a test can answer any RPC).
 `csf-feed.e2e.mjs` fails at "show feed: last sync…" on the branch before this change too (not caused here).

@@ -163,7 +163,25 @@ ok('05 suggestedStatus', SV.suggestedStatus({ handle: 'a', found: true, evidence
   const graph = fakeGraph({ socalcardcon: { id: '9', media: { data: [] } } });
   const r = await J.processPost(fakeDb(tables), basePost().id, { client: fakeClaude(announcement([])), graph });
   ok('17 link not in recent posts → failed with a plain reason', r.failed === 'post_not_in_recent'
-    && tables.organizer_posts[0].status === 'failed' && /last 50 posts/.test(tables.organizer_posts[0].error));
+    && tables.organizer_posts[0].status === 'failed' && /recent posts/.test(tables.organizer_posts[0].error));
+}
+{
+  // Post on the second page of 50: found by paging (media.after(cursor)).
+  const p1 = Array.from({ length: 50 }, (_, i) => ({ id: 'm' + i, permalink: 'https://www.instagram.com/p/OLD' + i + '/', timestamp: '2026-12-09T10:00:00Z' }));
+  const target = { id: 'm99', permalink: 'https://www.instagram.com/p/ABCDE1/', caption: 'Welcome zcards_ca', media_type: 'IMAGE', media_url: 'https://scontent.cdninstagram.com/x.jpg', timestamp: '2026-12-01T10:00:00Z' };
+  const calls = [];
+  const graph = { calls, graphGet: async (path, params) => {
+    calls.push(params.fields);
+    if (/media\.after\(CUR1\)/.test(params.fields)) return { business_discovery: { id: '9', media: { data: [target], paging: { cursors: { after: 'CUR2' } } } } };
+    return { business_discovery: { id: '9', name: 'SoCal', media: { data: p1, paging: { cursors: { after: 'CUR1' }, next: 'x' } } } };
+  } };
+  const f = await SV.findPost('socalcardcon', 'https://www.instagram.com/p/ABCDE1/?gwpx=abc', graph);
+  ok('17b a post past the newest 50 is found on the next page', f.ok && f.post.external_id === 'm99' && calls.length === 2);
+  const g2 = { graphGet: async (path, params) => /after/.test(params.fields)
+      ? { business_discovery: { id: '9', media: { data: [{ id: 'z', permalink: 'https://www.instagram.com/p/ZZZZZ/', timestamp: '2026-11-20T10:00:00Z' }] } } }
+      : { business_discovery: { id: '9', media: { data: p1, paging: { cursors: { after: 'CUR1' }, next: 'x' } } } } };
+  const f2 = await SV.findPost('socalcardcon', 'https://www.instagram.com/p/NOPE1/', g2);
+  ok('17c not found: says how many posts were checked and how far back', !f2.ok && f2.checked === 51 && f2.oldest === '2026-11-20T10:00:00Z');
 }
 {
   const tables = { organizer_posts: [basePost()], organizer_accounts: [{ id: 'o1', username: 'personalacct' }], vendor_profiles: [] };
