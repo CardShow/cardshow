@@ -13,9 +13,11 @@ let _svaDrafts = {};          // post id → edited vendor rows / picked show
 let _svaPoll = null;
 let _svaPollUntil = 0;
 let _svaBusy = false;
+let _svaOrgs = null;          // show_vendors_organizers() (Phase 2), null = not loaded, false = not set up
+let _svaOrgsOpen = false;
 
 function svaReset() {
-  _svaData = null; _svaShows = null; _svaDrafts = {};
+  _svaData = null; _svaShows = null; _svaDrafts = {}; _svaOrgs = null; _svaOrgsOpen = false;
   if (_svaPoll) { clearTimeout(_svaPoll); _svaPoll = null; }
 }
 
@@ -73,6 +75,7 @@ async function svaLoad() {
     return;
   }
   if (!_svaShows) await svaLoadShows();
+  await svaLoadOrgs();
   svaRender();
   svaSchedulePoll();
 }
@@ -178,7 +181,9 @@ function svaDraft(post) {
   const d = {
     showId: parsed.match?.show_id || post.matched_show_id || '',
     vendors: (parsed.vendors || []).map(v => ({
-      include: !v.suppressed && (v.suggested_status === 'confirmed' || !!v.handle),
+      auto: !!(parsed.auto && (parsed.auto.published || []).includes(v.handle)),
+      include: !v.suppressed && !(parsed.auto && (parsed.auto.published || []).includes(v.handle))
+        && (v.suggested_status === 'confirmed' || !!v.handle),
       handle: v.handle || '', name: v.display_name || v.name || '',
       categories: Array.isArray(v.categories) ? v.categories.slice() : [],
       status: v.suggested_status || 'likely', evidence: v.evidence || 'caption', found: !!v.found, checked: !!v.checked,
@@ -272,6 +277,89 @@ async function svaHideVendor(vendorId, hide) {
   } catch (e) { showToast(e.message || String(e), 'var(--danger, #ef4444)'); }
 }
 
+// ── Phase 2: organizer accounts the collector checks every 4 hours ────────────────────────────────────────────
+async function svaLoadOrgs() {
+  try {
+    const { data, error } = await db.rpc('show_vendors_organizers');
+    if (error) throw error;
+    _svaOrgs = data && !data.error ? data : false;
+  } catch (_) { _svaOrgs = false; }
+}
+
+function svaAgo(ts) {
+  if (!ts) return 'never';
+  const m = Math.round((Date.now() - new Date(ts).getTime()) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return m + ' min ago';
+  if (m < 48 * 60) return Math.round(m / 60) + ' h ago';
+  return svaDate(ts, true);
+}
+
+function svaRenderOrgs() {
+  const box = document.getElementById('svaOrgs');
+  if (!box) return;
+  if (_svaOrgs === null) { box.innerHTML = ''; return; }
+  if (_svaOrgs === false) {
+    box.innerHTML = '<div class="si-card sva-muted">Automatic collection is being set up (run the show_vendors_collect migration).</div>';
+    return;
+  }
+  const orgs = _svaOrgs.organizers || [];
+  const active = orgs.filter(o => o.active).length;
+  const run = _svaOrgs.last_run;
+  let runText = 'The collector hasn\'t run yet. It runs every 4 hours once SHOW_VENDORS_AUTO_COLLECT=true.';
+  if (run) {
+    let d = {}; try { d = JSON.parse(run.detail || '{}'); } catch (_) { /* text */ }
+    runText = `Last run ${svaAgo(run.created_at)}: ` + (run.status === 'ok'
+      ? `${d.organizers ?? 0} organizers checked, ${d.stored ?? 0} new posts, ${d.meta_calls ?? 0} Instagram calls`
+      : `stopped (${svaEsc(run.status)})`) + '.';
+  }
+  const auto = _svaOrgs.auto || { vendors: 0, removed: 0 };
+  const gate = auto.vendors ? `${auto.vendors} vendors published automatically, ${auto.removed} later removed`
+    + ` (${Math.round(100 * auto.removed / auto.vendors)}%; the goal is under 10%).` : 'No vendors published automatically yet.';
+  const rows = orgs.map(o => `<div class="sva-listrow">
+      <div><strong>@${svaEsc(o.username)}</strong>${o.display_name ? ' <span class="sva-muted">' + svaEsc(o.display_name) + '</span>' : ''}
+        ${o.active ? '' : ' <span class="si-chip">Paused</span>'}
+        <div class="sva-muted">Checked ${svaEsc(svaAgo(o.last_checked_at))} · ${o.collected} found automatically · ${o.published} published${o.auto_published ? ' (' + o.auto_published + ' automatically)' : ''}${o.to_review ? ' · ' + o.to_review + ' to review' : ''}</div>
+        ${o.last_error ? `<div class="sva-err">${svaEsc(o.last_error)}</div>` : ''}</div>
+      <div class="sva-listacts"><button class="btn btn-ghost sva-small" onclick="svaSetOrg('${svaEsc(o.username)}', ${!o.active})">${o.active ? 'Pause' : 'Check again'}</button></div>
+    </div>`).join('');
+  box.innerHTML = `<details class="si-card sva-orgs" ${_svaOrgsOpen ? 'open' : ''} ontoggle="_svaOrgsOpen = this.open">
+    <summary><strong>Organizers checked automatically</strong> <span class="sva-muted">· ${active} active</span></summary>
+    <div class="sva-muted" style="margin:0.4rem 0">${runText} ${gate}</div>
+    <div class="sva-muted">The collector reads the newest 12 posts of each organizer. A post is published on its own only when it is
+      clearly a vendor announcement, the show matched, and the vendor's handle is in the caption and found on Instagram. Everything else
+      shows up below to review. The organizer must be a business or creator account.</div>
+    <div class="sva-org-add"><input class="show-input" id="svaOrgNew" placeholder="Organizer's Instagram, e.g. socalcardcon" autocomplete="off" autocapitalize="none"
+        aria-label="Organizer's Instagram" onkeydown="if (event.key === 'Enter') svaAddOrg()">
+      <button class="btn btn-primary" style="width:auto" onclick="svaAddOrg()">Add organizer</button></div>
+    <div class="sva-err" id="svaOrgError" role="alert"></div>
+    ${rows || '<div class="dir-empty">No organizers yet. Add one above, or add a post (its organizer is added too).</div>'}
+  </details>`;
+}
+
+async function svaSetOrg(username, active) {
+  try {
+    const r = await svaRpc('show_vendors_set_organizer', { p_username: username, p_active: active });
+    if (r && r.error === 'bad_organizer') throw new Error('That isn\'t an Instagram handle.');
+    showToast(active ? '@' + r.username + ' will be checked on the next run' : 'Paused @' + r.username, 'var(--accent)');
+    await svaLoadOrgs(); svaRenderOrgs();
+    return true;
+  } catch (e) {
+    const err = document.getElementById('svaOrgError');
+    if (err) err.textContent = /bad_organizer/.test(e.message) ? 'That isn\'t an Instagram handle.' : (e.message || String(e));
+    return false;
+  }
+}
+async function svaAddOrg() {
+  const input = document.getElementById('svaOrgNew');
+  const v = (input && input.value || '').trim();
+  const err = document.getElementById('svaOrgError');
+  if (err) err.textContent = '';
+  if (!v) { if (err) err.textContent = 'Enter the organizer\'s Instagram handle.'; return; }
+  _svaOrgsOpen = true;
+  if (await svaSetOrg(v, true) && input) input.value = '';
+}
+
 // ── Render ────────────────────────────────────────────────────────────────────────────────────────────────────
 function svaShowOptions(post, d) {
   const cands = post.parsed?.match?.candidates || [];
@@ -293,6 +381,7 @@ function svaShowOptions(post, d) {
 function svaVendorRow(post, v, i) {
   const pid = post.id;
   const badges = [];
+  if (v.auto) badges.push('<span class="si-chip good">Published automatically</span>');
   if (v.suppressed) badges.push('<span class="si-chip bad">Hidden everywhere</span>');
   if (v.found) badges.push(`<span class="si-chip good">${v.from_cache ? 'Known account' : 'Found on Instagram'}</span>`);
   else if (v.handle && v.checked) badges.push('<span class="si-chip warn" title="Business discovery only finds business and creator accounts">Not found (personal account?)</span>');
@@ -327,7 +416,8 @@ function svaPostCard(post) {
   const head = `<div class="sva-post-head"><div><strong>@${svaEsc(post.organizer)}</strong>
       <span class="sva-muted">· ${svaEsc(svaDate(post.posted_at || post.created_at, true))}</span>
       ${post.permalink ? ` · <a href="${svaEsc(post.permalink)}" target="_blank" rel="noopener">View post</a>` : ''}
-      ${post.intake === 'screenshot' ? ' <span class="si-chip">Screenshots</span>' : ''}</div></div>`;
+      ${post.intake === 'screenshot' ? ' <span class="si-chip">Screenshots</span>' : ''}
+      ${post.intake === 'collector' ? ' <span class="si-chip">Found automatically</span>' : ''}</div></div>`;
   if (post.status === 'new' || post.status === 'parsing') {
     return `<div class="si-card sva-post" data-sva-post="${post.id}">${head}<div class="sva-muted">Reading the post…</div>
       <div class="sva-actions"><button class="btn btn-ghost" onclick="svaReread('${post.id}')">Read again</button></div></div>`;
@@ -346,6 +436,8 @@ function svaPostCard(post) {
   const notes = (parsed.notes || []).map(n => `<div class="sva-muted">${svaEsc(n)}</div>`).join('');
   return `<div class="si-card sva-post" data-sva-post="${post.id}">${head}
     ${notAnn}
+    ${parsed.auto && (parsed.auto.published || []).length ? `<div class="sva-muted">Published automatically: ${parsed.auto.published.map(h => '@' + svaEsc(h)).join(', ')}.
+      The vendors below couldn't be checked, so they wait for you.</div>` : ''}
     <div class="sva-read">Read: <strong>${svaEsc(s.name || 'no show name')}</strong> · ${svaEsc(svaRange(s.date_from, s.date_to))}${where ? ' · ' + svaEsc(where) : ''}
       <span class="si-chip">${conf}% sure</span>${parsed.show_notes ? `<div class="sva-muted">"${svaEsc(parsed.show_notes)}"</div>` : ''}</div>
     ${notes}
@@ -390,6 +482,7 @@ function svaShowList(s) {
 function svaRender() {
   const box = document.getElementById('svaBody');
   if (!box || !_svaData) return;
+  svaRenderOrgs();
   const posts = _svaData.posts || [];
   const open = posts.filter(p => ['new', 'parsing', 'review', 'failed', 'parsed'].includes(p.status));
   const done = posts.filter(p => p.status === 'published' || p.status === 'ignored');
@@ -401,7 +494,8 @@ function svaRender() {
     ${shows.map(svaShowList).join('') || '<div class="dir-empty">No vendor lists yet.</div>'}
     ${done.length ? `<details class="sva-done"><summary class="sva-h">Done (${done.length})</summary>${done.map(p =>
       `<div class="sva-listrow"><div>@${svaEsc(p.organizer)} · ${svaEsc(svaDate(p.posted_at || p.created_at, true))}
-       ${p.status === 'published' ? `→ ${svaEsc(p.show_name || '')}` : '<span class="si-chip">Ignored</span>'}</div>
+       ${p.status === 'published' ? `→ ${svaEsc(p.show_name || '')}` : '<span class="si-chip">Ignored</span>'}
+       ${p.parsed && p.parsed.auto ? ' <span class="si-chip good">Automatic</span>' : ''}</div>
        <div>${p.permalink ? `<a href="${svaEsc(p.permalink)}" target="_blank" rel="noopener">View post</a>` : ''}
        ${p.status === 'ignored' ? ` <button class="btn btn-ghost" onclick="svaReread('${svaEsc(p.id)}')">Read again</button>` : ''}</div></div>`).join('')}</details>` : ''}`;
   open.forEach(p => { if (_svaDrafts[p.id]) svaUpdatePublishBtn(p.id); });

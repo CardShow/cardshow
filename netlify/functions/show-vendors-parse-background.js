@@ -15,6 +15,10 @@
 //      (name, bio, website, last 12 captions); then one Claude call tags the new ones sports / tcg / other.
 //   4. show_vendors_match_show() picks the show (or leaves candidates for review).
 //   5. organizer_posts.parsed is written and the status set to 'review' (or 'failed' with a reason).
+//   6. Phase 2, posts found by show-vendors-collector (intake 'collector') with SHOW_VENDORS_AUTO_COLLECT=true:
+//      not a vendor announcement → 'ignored'; otherwise lib autoPublishable(): confidence ≥ 0.85 + a matched show →
+//      the verified vendors (handle written in the post and found on Instagram) are published as confirmed; any
+//      other vendor keeps the post in review. Photos are only sent to Claude when the caption names no accounts.
 
 const { createClient } = require('@supabase/supabase-js');
 const SV = require('../lib/show-vendors');
@@ -43,7 +47,7 @@ function header(event, name) {
 
 async function loadImages(db, post, urls, deps) {
   const out = []; const notes = [];
-  if (post.intake === 'link') {
+  if (post.intake === 'link' || post.intake === 'collector') {
     for (const u of urls.slice(0, SV.MAX_IMAGES)) {
       try {
         const buf = await fetchPhoto(u, deps.fetchImpl, deps.checkUrl);
@@ -154,6 +158,10 @@ async function processPost(db, postId, deps) {
         last_checked_at: new Date().toISOString() }).eq('id', org.id);
     }
   }
+  if (post.intake === 'collector') {
+    // Phase 0 cost rule: a vendor graphic usually repeats the caption, so photos only when it names no accounts.
+    urls = SV.captionNamesHandles(caption) ? [] : (post.media_urls || []);
+  }
   const { images, notes } = await loadImages(db, post, urls, deps);
   if (!caption && !images.length) return fail('nothing_to_read');
 
@@ -182,7 +190,39 @@ async function processPost(db, postId, deps) {
   };
   await db.from('organizer_posts').update({ status: 'review', parsed, is_vendor_announcement: parsed.is_vendor_announcement,
     matched_show_id: match && match.show_id || null, error: null, updated_at: new Date().toISOString() }).eq('id', postId);
-  return { ok: true, vendors: parsed.vendors.length, show_id: match && match.show_id || null };
+  const out = { ok: true, vendors: parsed.vendors.length, show_id: match && match.show_id || null };
+  if (post.intake === 'collector' && process.env.SHOW_VENDORS_AUTO_COLLECT === 'true') {
+    Object.assign(out, await autoPublish(db, postId, parsed));
+  }
+  return out;
+}
+
+const vendorRow = (v, status) => ({ username: v.handle, display_name: v.display_name || v.name || null, categories: v.categories || [],
+  category_confidence: v.category_confidence ?? null, status, evidence: v.evidence, bio: v.bio || null, website: v.website || null,
+  is_professional: v.is_professional ?? null, ig_user_id: v.ig_user_id || null });
+
+// Phase 2: what the collector's post does after it is read (see step 6 above).
+async function autoPublish(db, postId, parsed) {
+  const at = new Date().toISOString();
+  if (!parsed.is_vendor_announcement) {
+    await db.from('organizer_posts').update({ status: 'ignored', updated_at: at }).eq('id', postId);
+    return { auto: 'ignored' };
+  }
+  const rule = SV.autoPublishable(parsed);
+  if (!rule.ok) return { auto: 'review', reason: rule.reason };
+  const { data: r, error } = await db.rpc('show_vendors_publish', { p_post: postId, p_show: parsed.match.show_id,
+    p_vendors: rule.publish.map(v => vendorRow(v, 'confirmed')) });
+  if (error || !r || r.error) {
+    console.warn('[show-vendors-parse] auto publish failed:', (error && error.message) || (r && r.error));
+    return { auto: 'review', reason: 'publish_failed' };
+  }
+  const skipped = new Set((r.skipped || []).map(x => x.username));
+  const published = rule.publish.map(v => v.handle).filter(h => !skipped.has(h));
+  const auto = { published, skipped: [...skipped], at, rest: rule.rest.length };
+  const upd = { parsed: Object.assign({}, parsed, { auto }), auto_published_at: published.length ? at : null, updated_at: at };
+  if (rule.rest.length) upd.status = 'review';   // the vendors that couldn't be verified still need a look
+  await db.from('organizer_posts').update(upd).eq('id', postId);
+  return { auto: rule.rest.length ? 'partly_published' : 'published', published: published.length };
 }
 
 async function handle(event, deps = {}) {
@@ -208,4 +248,4 @@ async function handle(event, deps = {}) {
 }
 
 exports.handler = (event) => handle(event);
-exports._test = { handle, processPost, enrichVendors, loadImages };
+exports._test = { handle, processPost, enrichVendors, loadImages, autoPublish };

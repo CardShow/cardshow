@@ -85,6 +85,11 @@
 [functions."ig-listing-import-sweep"]
   schedule = "*/10 * * * *"
 
+# Show vendor directory, Phase 2: vendor announcements in organizers' captions, every 4 hours (minute 23, off the
+# hour; needs SHOW_VENDORS_ENABLED=true and SHOW_VENDORS_AUTO_COLLECT=true).
+[functions."show-vendors-collector"]
+  schedule = "23 */4 * * *"
+
 # Instagram listings Phase 6: daily check that dealers' posts are still up and their captions unchanged.
 [functions."ig-listing-source-check"]
   schedule = "37 10 * * *"

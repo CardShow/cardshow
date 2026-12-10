@@ -11,25 +11,30 @@ const G = require('../../netlify/lib/meta-graph.js');
 const SV = require('../../netlify/lib/show-vendors.js');
 const { _test: J } = require('../../netlify/functions/show-vendors-parse-background.js');
 const { _test: A } = require('../../netlify/functions/show-vendors-api.js');
+const { _test: C } = require('../../netlify/functions/show-vendors-collector.js');
 
 let pass = 0, fail = 0;
 const ok = (name, cond) => { if (cond) { pass++; console.log('PASS', name); } else { fail++; console.log('FAIL', name); } };
 
 // ── A tiny chainable fake of the parts of supabase-js the job uses ─────────────────────────────────────────────
-function fakeDb(tables, { files = {}, match = { show_id: 'sv_socal', method: 'name', score: 0.9, candidates: [] } } = {}) {
+function fakeDb(tables, { files = {}, match = { show_id: 'sv_socal', method: 'name', score: 0.9, candidates: [] }, rpcs = {} } = {}) {
   const log = [];
   function q(table) {
     const st = { table, filters: [], op: 'select', vals: null };
     const rows = () => (tables[table] || []).filter(r => st.filters.every(f => f(r)));
     const api = {
       select() { return api; },
+      order() { return api; },
+      limit() { return api; },
+      insert(vals) { st.op = 'insert'; (tables[table] = tables[table] || []).push(vals); log.push({ table, insert: vals }); return api; },
       eq(k, v) { st.filters.push(r => r[k] === v); return api; },
       in(k, vs) { st.filters.push(r => vs.includes(r[k])); return api; },
       update(vals) { st.op = 'update'; st.vals = vals; return api; },
       maybeSingle: async () => ({ data: rows()[0] || null, error: null }),
       then(res, rej) {
         let out;
-        if (st.op === 'update') {
+        if (st.op === 'insert') out = { data: null, error: null };
+        else if (st.op === 'update') {
           const hit = rows();
           if (st.vals.external_id && (tables[table] || []).some(r => r.external_id === st.vals.external_id && !hit.includes(r))) {
             out = { data: null, error: { message: 'duplicate key' } };
@@ -43,7 +48,8 @@ function fakeDb(tables, { files = {}, match = { show_id: 'sv_socal', method: 'na
   return {
     log, tables,
     from: q,
-    rpc: async (fn, args) => { log.push({ rpc: fn, args }); return fn === 'show_vendors_match_show' ? { data: match, error: null } : { data: null, error: null }; },
+    rpc: async (fn, args) => { log.push({ rpc: fn, args }); if (rpcs[fn]) return { data: await rpcs[fn](args), error: null };
+      return fn === 'show_vendors_match_show' ? { data: match, error: null } : { data: null, error: null }; },
     storage: { from: (b) => ({ download: async (p) => { log.push({ download: b + '/' + p });
       return files[p] ? { data: { arrayBuffer: async () => files[p] }, error: null } : { data: null, error: { message: 'nf' } }; } }) },
   };
@@ -278,6 +284,149 @@ ok('05 suggestedStatus', SV.suggestedStatus({ handle: 'a', found: true, evidence
   ok('32 Read again works on an ignored post', r3.statusCode === 200 && kicks.length === 2);
   const r4 = await call(mkDb('published'), { action: 'reread', post_id: 'a0000000-0000-0000-0000-000000000009' });
   ok('33 Read again is still refused for a published post', r4.statusCode === 409);
+}
+
+// ── Phase 2: helpers ──────────────────────────────────────────────────────────────────────────────────────────
+ok('34 prefilter: vendor words pass, other posts don\'t', SV.looksLikeVendorPost('Vendor spotlight: zcards')
+  && SV.looksLikeVendorPost('Welcome Joe\'s Cards to the show!') && SV.looksLikeVendorPost('See you at table 12')
+  && !SV.looksLikeVendorPost('Doors open at 9am, tickets on sale now'));
+ok('35 captionNamesHandles: handles with or without @; grades and links don\'t count',
+  SV.captionNamesHandles('Welcome zcards_ca!') && SV.captionNamesHandles('@joe') && !SV.captionNamesHandles('PSA 9.5 slabs at https://x.com/a_b')
+  && !SV.captionNamesHandles('Welcome Joe to the show. See you.'));
+const parsedOk = (over = {}) => Object.assign({ is_vendor_announcement: true, confidence: 0.9, match: { show_id: 'sv_socal' }, vendors: [
+  { handle: 'zcards', found: true, evidence: 'caption' }, { handle: 'pokepals', found: false, evidence: 'caption' },
+  { handle: 'imgonly', found: true, evidence: 'image' }, { handle: 'hidden', found: true, evidence: 'caption', suppressed: true }] }, over);
+{
+  const r = SV.autoPublishable(parsedOk());
+  ok('36 autoPublishable: only verified written handles; not-found, image-only and hidden vendors held back',
+    r.ok && r.publish.map(v => v.handle).join() === 'zcards' && r.rest.map(v => v.handle).join() === 'pokepals,imgonly');
+  ok('37 autoPublishable: confidence < 0.85 or no matched show → review',
+    SV.autoPublishable(parsedOk({ confidence: 0.84 })).reason === 'low_confidence'
+    && SV.autoPublishable(parsedOk({ match: { show_id: null } })).reason === 'no_show_match');
+}
+
+// ── Phase 2: the collector ────────────────────────────────────────────────────────────────────────────────────
+const NOW = Date.parse('2026-12-10T12:00:00Z');
+function collectorSetup(media, { known = [], accounts = null, graphErr = null } = {}) {
+  const tables = { organizer_accounts: [{ id: 'o1', username: 'socalcardcon', active: true }], organizer_posts: known.map(id => ({ id: 'k' + id, external_id: id })),
+    integration_health: [] };
+  const stored = [];
+  const db = fakeDb(tables, { rpcs: { show_vendors_collect_post: (a) => { stored.push(a.p); return { ok: true, duplicate: false, post_id: 'p' + stored.length }; } } });
+  const graph = fakeGraph(accounts || { socalcardcon: { id: '9001', name: 'SoCal Card Con', media: { data: media } } }, { throwErr: graphErr });
+  const kicks = [];
+  return { tables, db, graph, stored, kicks, deps: { graph, now: NOW, base: 'https://site.example', kick: async (b, id) => { kicks.push(id); return true; } } };
+}
+const M = (id, caption, days = 1, extra = {}) => Object.assign({ id, caption, timestamp: new Date(NOW - days * 864e5).toISOString(),
+  permalink: `https://www.instagram.com/p/${id}AAAA/`, media_type: 'IMAGE', media_url: `https://scontent.cdninstagram.com/${id}.jpg` }, extra);
+{
+  const t = collectorSetup([M('m1', 'Vendor spotlight! Welcome zcards_ca'), M('m2', 'Tickets on sale now'), M('m3', 'Official vendor: joescards', 60),
+    M('m4', 'Welcome pokepals to the show')], { known: ['m4'] });
+  const sum = await C.runCollector(t.db, t.deps);
+  ok('38 collector: a new vendor post is stored with its photo link and the reader started',
+    t.stored.length === 1 && t.stored[0].external_id === 'm1' && t.stored[0].media_urls[0] === 'https://scontent.cdninstagram.com/m1.jpg'
+    && t.kicks.join() === 'p1' && sum.stored === 1 && sum.kicked === 1);
+  ok('39 collector: already-stored posts skipped, non-vendor posts and old posts not stored', sum.known === 1 && sum.filtered === 1 && sum.old === 1);
+  ok('40 collector: one Meta call per organizer, organizer marked checked, one health row with counts',
+    t.graph.calls.length === 1 && /media\.limit\(12\)/.test(t.graph.calls[0]) && t.tables.organizer_accounts[0].last_checked_at
+    && t.tables.integration_health.length === 1 && t.tables.integration_health[0].integration === 'show_vendors_collector'
+    && JSON.parse(t.tables.integration_health[0].detail).meta_calls === 1);
+}
+{
+  const t = collectorSetup([M('m1', 'Vendor spotlight! Welcome zcards_ca')]);
+  t.tables.organizer_accounts.push({ id: 'o2', username: 'wche', active: true });
+  const rl = new G.RateLimitError('Application request limit reached'); rl.code = 4;
+  t.deps.graph = fakeGraph({}, { throwErr: rl });
+  const sum = await C.runCollector(t.db, t.deps);
+  ok('41 collector: rate limit stops the run (no more Meta calls), logged as rate_limited',
+    sum.stopped === 'rate_limited' && t.deps.graph.calls.length === 1 && t.stored.length === 0
+    && t.tables.integration_health[0].status === 'rate_limited' && /stopped/.test(t.tables.organizer_accounts[0].last_error));
+}
+{
+  const t = collectorSetup([], { accounts: {} });
+  const sum = await C.runCollector(t.db, t.deps);
+  ok('42 collector: organizer not found → noted on the account, run goes on', sum.not_found === 1 && /personal account/.test(t.tables.organizer_accounts[0].last_error));
+}
+{
+  process.env.SHOW_VENDORS_AUTO_COLLECT = 'false';
+  const off = await C.handle({}, { db: fakeDb({}) });
+  ok('43 collector does nothing unless SHOW_VENDORS_AUTO_COLLECT=true', /disabled/.test(off.body));
+  process.env.SHOW_VENDORS_AUTO_COLLECT = 'true';
+}
+
+// ── Phase 2: reading a collected post and the auto-publish rule ──────────────────────────────────────────────
+function collectedSetup(parse, { matchId = 'sv_socal', vendorsKnown = [], caption = 'Vendor spotlight! Welcome @zcards and @pokepals', publishSkip = [] } = {}) {
+  const id = 'c0000000-0000-0000-0000-000000000001';
+  const tables = { organizer_posts: [basePost({ id, intake: 'collector', caption, permalink: 'https://www.instagram.com/p/COLL1/',
+    media_urls: ['https://scontent.cdninstagram.com/x.jpg'], posted_at: '2026-12-08T18:00:00Z' })],
+    organizer_accounts: [{ id: 'o1', username: 'socalcardcon' }], vendor_profiles: vendorsKnown };
+  const published = [];
+  const db = fakeDb(tables, { match: { show_id: matchId, method: matchId ? 'name' : null, score: 0.9, candidates: [] },
+    rpcs: { show_vendors_publish: (a) => { published.push(a); tables.organizer_posts[0].status = 'published';
+      return { ok: true, added: a.p_vendors.length, updated: 0, skipped: publishSkip.map(u => ({ username: u, reason: 'suppressed' })) }; } } });
+  const graph = fakeGraph({ zcards: { id: '77', username: 'zcards', name: 'Z Cards', biography: 'Vintage baseball', media: { data: [] } } });
+  const fetched = [];
+  return { id, tables, db, published, fetched, deps: { client: fakeClaude(parse, { vendors: [{ username: 'zcards', categories: ['sports'], confidence: 0.9 }] }), graph,
+    fetchImpl: async (u) => { fetched.push(u); return { status: 200, ok: true, headers: new Map([['content-length', '8']]), body: [JPEG] }; },
+    checkUrl: async (u) => new URL(u) } };
+}
+process.env.SHOW_VENDORS_AUTO_COLLECT = 'true';
+{
+  const t = collectedSetup(announcement([{ handle: 'zcards', name: 'Z Cards', evidence: 'caption', category_hint: 'unknown' }]));
+  const r = await J.processPost(t.db, t.id, t.deps);
+  const p = t.tables.organizer_posts[0];
+  ok('44 collected post, all verified + show matched + sure → published automatically as confirmed',
+    r.auto === 'published' && t.published.length === 1 && t.published[0].p_show === 'sv_socal'
+    && t.published[0].p_vendors[0].username === 'zcards' && t.published[0].p_vendors[0].status === 'confirmed'
+    && p.status === 'published' && p.auto_published_at && p.parsed.auto.published.join() === 'zcards');
+  ok('45 caption names the accounts → the photo isn\'t fetched or sent', t.fetched.length === 0
+    && t.deps.client.calls[0].messages[0].content.every(c => c.type !== 'image'));
+}
+{
+  const t = collectedSetup(announcement([{ handle: 'zcards', name: 'Z Cards', evidence: 'caption', category_hint: 'unknown' },
+    { handle: 'pokepals', name: 'Poke Pals', evidence: 'caption', category_hint: 'tcg' }]));
+  const r = await J.processPost(t.db, t.id, t.deps);
+  const p = t.tables.organizer_posts[0];
+  ok('46 a handle not found → never published; the post stays in review for it, the verified one is published',
+    r.auto === 'partly_published' && t.published[0].p_vendors.map(v => v.username).join() === 'zcards'
+    && p.status === 'review' && p.parsed.auto.rest === 1);
+}
+{
+  const t = collectedSetup(announcement([{ handle: 'zcards', name: 'Z Cards', evidence: 'caption', category_hint: 'unknown' }]), { matchId: null });
+  const r = await J.processPost(t.db, t.id, t.deps);
+  ok('47 no show match → review, nothing published', r.auto === 'review' && r.reason === 'no_show_match' && !t.published.length
+    && t.tables.organizer_posts[0].status === 'review');
+}
+{
+  const t = collectedSetup(Object.assign(announcement([{ handle: 'zcards', name: 'Z', evidence: 'caption', category_hint: 'unknown' }]), { confidence: 0.7 }));
+  const r = await J.processPost(t.db, t.id, t.deps);
+  ok('48 confidence under 0.85 → review', r.reason === 'low_confidence' && !t.published.length);
+}
+{
+  const t = collectedSetup(announcement([{ handle: 'zcards', name: 'Z', evidence: 'caption', category_hint: 'unknown' }]),
+    { vendorsKnown: [{ username: 'zcards', display_name: 'Z', is_professional: true, categories: ['sports'], categories_checked_at: new Date().toISOString(), suppressed: true }] });
+  const r = await J.processPost(t.db, t.id, t.deps);
+  ok('49 a hidden (removed) vendor is never added back', !t.published.length && r.reason === 'no_verified_vendors'
+    && t.tables.organizer_posts[0].status === 'review');
+}
+{
+  const t = collectedSetup(Object.assign(announcement([]), { is_vendor_announcement: false, confidence: 0.2 }), { caption: 'Welcome to the show weekend!' });
+  const r = await J.processPost(t.db, t.id, t.deps);
+  ok('50 Claude says it isn\'t a vendor announcement → ignored; the photo was read (caption names nobody)',
+    r.auto === 'ignored' && t.tables.organizer_posts[0].status === 'ignored' && t.fetched.length === 1);
+}
+{
+  process.env.SHOW_VENDORS_AUTO_COLLECT = 'false';
+  const t = collectedSetup(announcement([{ handle: 'zcards', name: 'Z', evidence: 'caption', category_hint: 'unknown' }]));
+  const r = await J.processPost(t.db, t.id, t.deps);
+  ok('51 with SHOW_VENDORS_AUTO_COLLECT off, a collected post only goes to review', !r.auto && !t.published.length
+    && t.tables.organizer_posts[0].status === 'review');
+  process.env.SHOW_VENDORS_AUTO_COLLECT = 'true';
+}
+{
+  const t = collectedSetup(announcement([{ handle: 'zcards', name: 'Z', evidence: 'caption', category_hint: 'unknown' }]));
+  t.tables.organizer_posts[0].intake = 'link'; t.tables.organizer_posts[0].caption = 'Welcome zcards';
+  const r = await J.processPost(t.db, t.id, t.deps);
+  ok('52 a post the owner added by hand is never published automatically', !r.auto && !t.published.length);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

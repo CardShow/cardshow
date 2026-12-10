@@ -24,18 +24,7 @@ async function requirePlatformAdmin(db, event) {
   return row ? data.user : null;
 }
 
-async function kick(base, postId, fetchImpl = fetch) {
-  const key = process.env.SUPABASE_SERVICE_KEY;
-  try {
-    const r = await fetchImpl(`${base.replace(/\/$/, '')}/.netlify/functions/show-vendors-parse-background`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cardshow-show-vendors': SV.jobToken(key) },
-      body: JSON.stringify({ post_id: postId }), signal: AbortSignal.timeout(5000) });
-    return r.status === 202 || r.ok;
-  } catch (e) {
-    console.warn('[show-vendors-api] kick failed:', e.message);
-    return false;
-  }
-}
+const kick = (base, postId, fetchImpl = fetch) => SV.kickParse(base, postId, fetchImpl);
 
 async function handle(event, deps = {}) {
   if (event.httpMethod !== 'POST') return json(405, { error: 'post_only' });

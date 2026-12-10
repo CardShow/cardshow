@@ -1,4 +1,4 @@
-// Show vendor directory, Phase 1: the 🏷 Show vendors admin tab (platform owner) and the "Who's vending" section
+// Show vendor directory, Phases 1–2: the 🏷 Show vendors admin tab (platform owner) and the "Who's vending" section
 // on show.html. The database functions are answered in-page (window.__rpcHook), the API function by a route.
 //   node show-vendors.e2e.mjs "iPhone 13"     (serve the repo root on :8765 first; also "Pixel 7", "Desktop Chrome")
 import { chromium, devices } from 'playwright';
@@ -26,6 +26,16 @@ const FAKE = () => {
   window.__rpcHook = (name, a) => {
     if (!name.startsWith('show_vendors_') && name !== 'get_show_vendors') return undefined;
     st.calls.push({ name, a });
+    if (name === 'show_vendors_organizers') return { data: { organizers: st.orgs || [], auto: { vendors: 4, removed: 0 },
+      last_run: { status: 'ok', detail: '{"organizers":2,"stored":1,"meta_calls":2}', created_at: new Date().toISOString() } }, error: null };
+    if (name === 'show_vendors_set_organizer') {
+      const u = String(a.p_username).replace(/^@/, '').toLowerCase();
+      if (!/^[a-z0-9._]+$/.test(u)) return { data: { error: 'bad_organizer' }, error: null };
+      st.orgs = st.orgs || [];
+      const o = st.orgs.find(x => x.username === u);
+      if (o) o.active = a.p_active; else st.orgs.push({ id: 'o' + st.orgs.length, username: u, active: a.p_active, collected: 0, published: 0, auto_published: 0, to_review: 0 });
+      return { data: { ok: true, username: u, active: a.p_active }, error: null };
+    }
     if (name === 'show_vendors_admin_list') return { data: { posts: st.posts.slice().reverse(), shows: st.lists }, error: null };
     if (name === 'show_vendors_publish') {
       const p = st.posts.find(x => x.id === a.p_post); p.status = 'published'; p.show_name = 'SoCal Card Con';
@@ -166,6 +176,38 @@ try {
   check('a failed read shows the reason and Read again', /Claude was busy/.test(body));
   await page.locator('.sva-post', { hasText: 'Claude was busy' }).locator('button', { hasText: 'Read again' }).click(); await wait(500);
   check('Read again calls the API', api.some(x => x.action === 'reread' && x.post_id === intake2.post.id));
+
+  // ── Phase 2: organizers checked automatically, and an automatically published post ──────────────────────────
+  await page.click('.sva-orgs > summary'); await wait(200);
+  let orgs = await page.textContent('#svaOrgs');
+  check('phase 2: organizer section with the last run and the gate', /Last run just now: 2 organizers checked, 1 new posts, 2 Instagram calls/.test(orgs)
+    && /4 vendors published automatically, 0 later removed/.test(orgs), orgs.slice(0, 300));
+  await page.fill('#svaOrgNew', 'two words'); await page.click('text=Add organizer'); await wait(300);
+  check('phase 2: a bad handle is refused', /isn't an Instagram handle/.test(await page.textContent('#svaOrgError')));
+  await page.fill('#svaOrgNew', '@SoCalCardCon'); await page.press('#svaOrgNew', 'Enter'); await wait(400);
+  orgs = await page.textContent('#svaOrgs');
+  check('phase 2: organizer added, field cleared', /@socalcardcon/.test(orgs) && await page.inputValue('#svaOrgNew') === '');
+  await page.locator('#svaOrgs .sva-listrow', { hasText: 'socalcardcon' }).locator('button', { hasText: 'Pause' }).click(); await wait(400);
+  check('phase 2: pause an organizer', /Paused/.test(await page.textContent('#svaOrgs'))
+    && (await page.evaluate(() => window.__sv.calls.filter(c => c.name === 'show_vendors_set_organizer').pop().a.p_active)) === false);
+  await page.evaluate(() => {
+    const st = window.__sv;
+    st.posts.push({ id: 'c0000000-0000-0000-0000-00000000000c', organizer: 'socalcardcon', intake: 'collector', status: 'review',
+      permalink: 'https://www.instagram.com/p/COLL1/', created_at: new Date().toISOString(), image_paths: [], matched_show_id: 'show_socal',
+      parsed: { is_vendor_announcement: true, confidence: 0.95, show: { name: 'SoCal Card Con' }, match: { show_id: 'show_socal', candidates: [] }, notes: [],
+        auto: { published: ['autovendor'], rest: 1 },
+        vendors: [{ handle: 'autovendor', display_name: 'Auto V', evidence: 'caption', found: true, categories: ['sports'], suggested_status: 'confirmed' },
+                  { handle: 'unknownv', display_name: 'Unknown', evidence: 'caption', found: false, checked: true, categories: [], suggested_status: 'likely' }] } });
+  });
+  await page.click('#showVendorsPanel >> text=↻ Refresh'); await wait(600);
+  const autoCard = page.locator('.sva-post', { hasText: 'Found automatically' });
+  const autoText = await autoCard.textContent();
+  check('phase 2: collected post says which vendors were published automatically', /Published automatically: @autovendor/.test(autoText));
+  check('phase 2: the auto-published vendor starts unticked, the unchecked one waits',
+    !(await autoCard.locator('.sva-vendor', { hasText: 'Published automatically' }).locator('input[type=checkbox]').isChecked())
+    && /^Publish 1 vendor\b/.test((await autoCard.locator('button.btn-primary').textContent()).trim()));
+  check('phase 2: no sideways scroll, 44px targets', await noSideScroll(page) && (await smallTargets(page, '#svaOrgs button, #svaOrgs summary, #svaOrgs input')).length === 0,
+    JSON.stringify(await smallTargets(page, '#svaOrgs button, #svaOrgs summary, #svaOrgs input')));
   check('no page errors', errors.length === 0, errors.join(' | '));
   await ctx.close();
 

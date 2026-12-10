@@ -155,7 +155,9 @@ js/show-vendors-admin.js          → Admin "🏷 Show vendors" tab (platform ow
 supabase/migrations/20261228120000_show_vendors.sql → organizer_accounts / organizer_shows / vendor_profiles / organizer_posts / show_vendors, private show-vendor-posts bucket, show_vendors_intake / _match_show / _publish / _set / _admin_list, public get_show_vendors() + v_show_vendors_public
 netlify/lib/show-vendors.js       → Show vendor directory: business discovery (find a post by link, look up a vendor), Claude post read + categories, cleaning helpers
 netlify/functions/show-vendors-api.js → Platform owner POST {action:'intake'|'reread'}: adds an organizer post and starts the read (needs SHOW_VENDORS_ENABLED=true)
-netlify/functions/show-vendors-parse-background.js → Reads one organizer post into a show + vendor list for review (x-cardshow-show-vendors header)
+netlify/functions/show-vendors-parse-background.js → Reads one organizer post into a show + vendor list for review (x-cardshow-show-vendors header); Phase 2 auto-publish rule for collected posts
+netlify/functions/show-vendors-collector.js → Scheduled (every 4 hours, needs SHOW_VENDORS_AUTO_COLLECT=true): vendor announcements in organizers' captions → reader (Phase 2)
+supabase/migrations/20261229120000_show_vendors_collect.sql → organizer_accounts.last_error / posts_checked_at, organizer_posts.media_urls / auto_published_at, show_vendors_organizers / _set_organizer / _collect_post (Phase 2)
 docs/show-vendors-phase0.md       → Show vendor directory Phase 0 discovery report
 js/ig-pilot-admin.js              → Admin "📸 Instagram" tab (platform owner): Instagram listings pilot metrics, cert checks, the automatic-listing gate and switch — loaded after js/pricing-admin.js; see "Phase 7" under "Instagram posts to listings"
 supabase/migrations/20261227120000_ig_pilot_metrics.sql → Instagram listings Phase 7: ig_pilot_metrics(), listing_import_items.cert_check, ig_pilot_cert_check(), ig_pilot_set_auto_list() (opens only when the gate is met)
@@ -536,6 +538,8 @@ the Show feed section stays hidden, and the buyer site shows no credit because n
 Required for the show vendor directory (see "Show vendor directory"), after the CSF events migration (it uses
 `_csf_norm_name`) and the Show Directory migration: `supabase/migrations/20261228120000_show_vendors.sql`. Until it runs the
 🏷 Show vendors tab says it's being set up and show pages show no announced vendors. Its check query returns 6.
+Then `supabase/migrations/20261229120000_show_vendors_collect.sql` (Phase 2, automatic collection). Until it runs, the tab's
+organizer section says it's being set up and the collector's store call fails (logged). Its check query returns 3.
 
 Required for Cost Tracking & Stock Codes (see that section below):
 `supabase/migrations/20261114120000_cost_tracking.sql`. Until it runs, cards and sales save exactly as
@@ -1092,6 +1096,7 @@ Called from `fillFormFromVision` (vision) and several other card-creation paths 
 | `IG_LISTINGS_ENABLED` | Exactly `true` lets the tag collector verify dealers' Instagram accounts (Instagram listings; later phases also import their posts). Off by default |
 | `IG_AUTO_LIST_ENABLED` | Exactly `true` lets the Instagram import job list cards automatically (pilot; also needs `marketplace_settings.ig_auto_list_enabled = true` and the dealer's toggle). Off by default; see "Phase 5" under "Instagram posts to listings" |
 | `SHOW_VENDORS_ENABLED` | Exactly `true` lets the Show vendors admin tab add and read organizer posts (show-vendors-api, show-vendors-parse-background). Off by default |
+| `SHOW_VENDORS_AUTO_COLLECT` | Exactly `true` (with `SHOW_VENDORS_ENABLED`) lets `show-vendors-collector` check organizer accounts every 4 hours and publish under the Phase 2 rule. Off by default |
 | `SHOW_VENDORS_UI_LAUNCHED` | Buyer site (cardshow-buyer) only: exactly `true` shows "Who's vending" on every show page. Until then `?show_vendors=1` shows it on one page |
 | `MARKETPLACE_ENABLED` | Must be exactly `true` for the marketplace's scheduled jobs to run (`expire-listing-reservations`, `refresh-card-values`, `recalc-pricing-priorities`, `saved-search-alerts`). Off by default |
 | `MARKETPLACE_MCP_ENABLED` | Must be exactly `true` for the read-only MCP server at `/mcp` to answer. Off by default |
@@ -8173,7 +8178,50 @@ API, helpers with Graph / Claude / DB faked), `show-vendors.e2e.mjs` (admin tab 
 `IG_USER_ID`); run the `discover` checks; add posts in the tab and publish. Public: `?show_vendors=1` to check, then
 `SHOW_VENDORS_UI_LAUNCHED=true` on cardshow-buyer and the constant in show.html, after a privacy.html line.
 
-**Not built (later phases):** automatic collection (Phase 2), makeup bar, featured inventory and MCP vendors (Phase 3), claim flow,
+### Phase 2 — automatic collection from captions (session 2026-12-10)
+Built from the spec's Phase 2. **Stop for review before Phase 3.** On the same branch / PR as Phase 1 (#113).
+
+**Migration `20261229120000_show_vendors_collect.sql`** (after Phase 1; re-runnable; check query returns 3):
+- `organizer_accounts.last_error`, `posts_checked_at`; `organizer_posts.media_urls` (photo links from business discovery, https
+  only, max 6), `auto_published_at`.
+- `show_vendors_organizers()` (platform owner): each organizer with last checked, collected / announcements / published /
+  automatically published / to review counts, last error; `auto` = vendors published automatically and how many were later removed
+  or hidden (the Phase 2 gate: under 1 in 10); `last_run` = the newest `integration_health` row `show_vendors_collector`.
+- `show_vendors_set_organizer(handle, active)` (platform owner): add, pause, resume (handle or link; not cardshow.io).
+- `show_vendors_collect_post(p)` (service role only): stores one collected post (intake `collector`); same media id or link →
+  `duplicate`.
+
+**Collector** (`show-vendors-collector.js`, `23 */4 * * *`, needs `SHOW_VENDORS_ENABLED=true`, `SHOW_VENDORS_AUTO_COLLECT=true`,
+`IG_ACCESS_TOKEN`, `IG_USER_ID`): active organizers, oldest checked first, max 25, 20s budget. One business discovery call each
+(newest 12 posts, `COLLECT_FIELDS`); skips stored media ids and posts over 45 days old; keyword prefilter `looksLikeVendorPost()`
+(vendor, spotlight, welcome, see you at, table, booth); stores the rest and starts the reader (`SV.kickParse`, now shared with the API).
+Not found → `last_error` on the account. A Meta token / permission / rate-limit error stops the run (the next run is the back-off).
+One health row per run: organizers, meta_calls, seen, known, old, filtered, stored, kicked, not_found, deferred, stopped.
+The Graph client doesn't read `X-Business-Use-Case-Usage` yet (Phase 0 suggested backing off at 75%).
+
+**Reader** (only intake `collector` with `SHOW_VENDORS_AUTO_COLLECT=true`; posts the owner added are never auto-published):
+- Photos only when the caption names no accounts (`captionNamesHandles()`: an @handle, or a word with `_` / `.` inside).
+- Not a vendor announcement → `ignored`.
+- `autoPublishable()`: announcement, confidence ≥ 0.85, matched show → the vendors whose handle is in the caption / collab header and
+  was found through business discovery, not hidden, are published as **confirmed** (`show_vendors_publish`, which also skips removed /
+  hidden ones). Any other vendor (not found, image only, no handle) keeps the post in **review** (`parsed.auto = {published, skipped,
+  rest}`). Otherwise the post just waits for review.
+
+**Admin** (🏷 Show vendors): "Organizers checked automatically" (collapsed): last run, the gate line, Add organizer, Pause / Check
+again, per-organizer counts and errors. Collected posts show "Found automatically"; partly published ones say which vendors were
+published automatically (those start unticked, marked "Published automatically"); Done marks them "Automatic".
+
+**Tests:** `show-vendors.test.mjs` 34–52 (prefilter, handle detection, rule, collector: new post stored + reader started, duplicates /
+non-vendor / old skipped, one call per organizer + health row, rate limit stops the run, not found; reader: all verified → published,
+caption names accounts → no photo, not found → review, no show match, low confidence, hidden vendor not re-added, not an announcement →
+ignored, switch off, owner-added post never auto). `show-vendors-collect.test.sql` (13, run by `show-vendors.test.sh` → 54 total).
+`show-vendors.e2e.mjs` Phase 2 checks (iPhone 13, Pixel 7, Desktop Chrome).
+
+**To switch on:** run the migration, add organizers in the tab, `SHOW_VENDORS_AUTO_COLLECT=true` in Netlify (production; scheduled
+functions don't run on previews). Watch the gate line: the spec's gate is automatic results matching Stephen's manual lists with fewer
+than 1 in 10 needing a fix.
+
+**Not built (later phases):** makeup bar, featured inventory and MCP vendors (Phase 3), claim flow,
 storefront chips, outreach queue, in-app remove-me (Phase 4), collab headers (Phase 5); vendors in the in-app buyer view.
 
 ## Seller MCP server (Phases 1–4 built, sessions 2026-11-26 and 2026-11-30)

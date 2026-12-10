@@ -1900,6 +1900,9 @@
   /* Show vendors (js/show-vendors-admin.js) */
   #showVendorsPanel label { display: block; margin-bottom: 0.5rem; }
   #showVendorsPanel .btn { min-height: 44px; }
+  #showVendorsPanel .sva-orgs > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 0.3rem; flex-wrap: wrap; }
+  #showVendorsPanel .sva-org-add { display: flex; gap: 0.5rem; margin: 0.6rem 0 0.3rem; flex-wrap: wrap; }
+  #showVendorsPanel .sva-org-add .show-input { flex: 1 1 14rem; min-width: 0; margin: 0; min-height: 44px; }
   #showVendorsPanel label .show-input { margin: 0.2rem 0 0; width: 100%; }
   .sva-grid { display: grid; grid-template-columns: 1fr 2fr; gap: 0.6rem; }
   .sva-muted { color: var(--muted); font-size: 0.78rem; }
@@ -6452,6 +6455,7 @@
           <div class="sva-err" id="svaAddError" role="alert"></div>
           <button class="btn btn-primary" id="svaSubmitBtn" style="width:auto" onclick="svaSubmit()">Read this post</button>
         </div>
+        <div id="svaOrgs"></div>
         <div id="svaBody"></div>
       </div>
 
@@ -8971,7 +8975,7 @@
 <script src="/js/marketplace-orders.js?v=20261212c"></script>
 <script src="/js/pricing-admin.js?v=20261123a"></script>
 <script src="/js/ig-pilot-admin.js?v=20261209b"></script>
-<script src="/js/show-vendors-admin.js?v=20261210c"></script>
+<script src="/js/show-vendors-admin.js?v=20261210d"></script>
 <script src="/js/connected-assistants.js?v=20261130p4"></script>
 <script src="/js/ig-listings.js?v=20261209c"></script>
 <script src="/js/ig-import.js?v=20261208b"></script>

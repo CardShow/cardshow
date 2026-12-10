@@ -253,6 +253,60 @@ function suggestedStatus(v) {
   return v.handle && v.found && v.evidence !== 'image' ? 'confirmed' : 'likely';
 }
 
+// ── Phase 2: automatic collection ──────────────────────────────────────────────────────────────────────────────
+// Keyword prefilter for the collector: only posts that read like a vendor announcement are stored and sent to
+// Claude (which then confirms or ignores them). Spec words, plus "table(s)" and "booth".
+const VENDOR_WORDS = /\bvendors?\b|\bspotlight\b|\bwelcom(e|ing)\b|\bsee you at\b|\btables?\b|\bbooths?\b/i;
+function looksLikeVendorPost(caption) { return VENDOR_WORDS.test(String(caption || '')); }
+
+// Does the caption name accounts in writing? Then the photos aren't sent to Claude (Phase 0 cost rule: a
+// vendor graphic usually repeats the caption). Handles come without "@" from business discovery, so a word with
+// "_" or "." inside (zcards_ca, joes.cards) counts too.
+function captionNamesHandles(caption) {
+  const c = String(caption || '').replace(/https?:\/\/\S+/g, ' ');
+  if (/@[A-Za-z0-9._]{2,30}/.test(c)) return true;
+  return c.split(/[\s,!?()"']+/).map(w => w.replace(/[.]+$/, ''))
+    .some(w => /^[A-Za-z0-9]+[._][A-Za-z0-9._]*[A-Za-z0-9]$/.test(w) && /[A-Za-z]/.test(w) && w.length <= 30);
+}
+
+// Recent posts of one organizer for the collector: one business discovery call.
+const COLLECT_MEDIA = 12;
+const COLLECT_FIELDS = `id,username,name,media.limit(${COLLECT_MEDIA}){${MEDIA_FIELDS}}`;
+function mediaImageUrls(m) {
+  const out = [];
+  if (m.media_type === 'CAROUSEL_ALBUM' && m.children && Array.isArray(m.children.data)) {
+    for (const c of m.children.data) if (c.media_type === 'IMAGE' && c.media_url) out.push(c.media_url);
+  } else if (m.media_type === 'IMAGE' && m.media_url) out.push(m.media_url);
+  return out.slice(0, MAX_IMAGES);
+}
+
+// The Phase 2 rule. A collected post is published automatically only when Claude says it is a vendor
+// announcement with confidence ≥ 0.85 and the show matched; then only vendors whose handle is written in the post
+// (caption or collab header) and was found through business discovery, not hidden. Everything else stays for review.
+const AUTO_MIN_CONFIDENCE = 0.85;
+function autoPublishable(parsed) {
+  if (!parsed || !parsed.is_vendor_announcement || !(Number(parsed.confidence) >= AUTO_MIN_CONFIDENCE)) return { ok: false, reason: 'low_confidence' };
+  if (!parsed.match || !parsed.match.show_id) return { ok: false, reason: 'no_show_match' };
+  const vendors = parsed.vendors || [];
+  const pub = vendors.filter(v => v.handle && v.found && v.evidence !== 'image' && !v.suppressed);
+  return { ok: pub.length > 0, reason: pub.length ? null : 'no_verified_vendors', publish: pub,
+    rest: vendors.filter(v => !pub.includes(v) && !v.suppressed) };
+}
+
+async function kickParse(base, postId, fetchImpl = fetch) {
+  const key = process.env.SUPABASE_SERVICE_KEY;
+  try {
+    const r = await fetchImpl(`${String(base || '').replace(/\/$/, '')}/.netlify/functions/show-vendors-parse-background`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cardshow-show-vendors': jobToken(key) },
+      body: JSON.stringify({ post_id: postId }), signal: AbortSignal.timeout(5000) });
+    return r.status === 202 || r.ok;
+  } catch (e) {
+    console.warn('[show-vendors] kick failed:', e.message);
+    return false;
+  }
+}
+
 module.exports = { PARSE_MODEL, CATEGORY_MODEL, MAX_VENDORS, MAX_IMAGES, jobToken, cleanHandle, shortcodeOf,
   anthropicClient, igConfigured, metaBlocked, discover, findPost, lookupVendor, parsePost, cleanVendors, cleanShow,
-  categorize, suggestedStatus, PARSE_SCHEMA, CATEGORY_SCHEMA };
+  categorize, suggestedStatus, PARSE_SCHEMA, CATEGORY_SCHEMA,
+  looksLikeVendorPost, captionNamesHandles, COLLECT_FIELDS, COLLECT_MEDIA, mediaImageUrls, AUTO_MIN_CONFIDENCE, autoPublishable, kickParse };
