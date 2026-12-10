@@ -79,10 +79,12 @@ async function svaLoad() {
 
 async function svaLoadShows() {
   try {
+    // Only shows that aren't over yet: organizers announce vendors before a show.
+    const d = new Date(), today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const from = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
     const { data } = await db.from('shows').select('id, name, start_date, end_date, city, state')
       .gte('start_date', from).order('start_date', { ascending: true }).limit(1000);
-    _svaShows = data || [];
+    _svaShows = (data || []).filter(s => (s.end_date || s.start_date) >= today);
   } catch (_) { _svaShows = []; }
 }
 

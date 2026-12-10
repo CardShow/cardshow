@@ -8136,7 +8136,7 @@ waits for App Review. **Phase 1 is built; stop for review before Phase 2.**
 
 **Admin → 🏷 Show vendors** (`js/show-vendors-admin.js`, sva*, platform owner): add a post (organizer + link, or caption + date +
 screenshots, uploaded to the bucket first); posts being read poll every 4s for 3 minutes. Review card: what was read, % sure, notes,
-show picker (likely shows first, then all shows from 30 days ago on), caption, one row per vendor (include, handle, name,
+show picker (likely shows first, then all shows not over yet), caption, one row per vendor (include, handle, name,
 Confirmed · public / Likely · not public, category chips, badges Found on Instagram / Not found (personal account?) / Read from the
 image / No handle in the post, bio), + Add a vendor, **Publish N vendors (M public)**, Read again, Ignore. An ignored post sits under Done with Read again; adding its link again also reopens and reads it (a failed one too). Publishing deletes the
 screenshots. Vendor lists per show: Remove / Restore / Make public / Hide everywhere, links to both show pages with `?show_vendors=1`.
