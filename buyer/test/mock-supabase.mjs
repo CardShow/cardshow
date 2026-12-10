@@ -116,6 +116,18 @@ export async function start({ port = 0 } = {}) {
           dealers: [{ handle: 'dealer_a', display_name: 'Dealer A', table_number: '12', url: '/d/dealer_a', listings: 1 },
                     { handle: 'dealer_b', display_name: 'Dealer B', url: '/d/dealer_b', listings: 0 }] });
       }
+      if (name === 'get_show_vendors') {
+        if (j.p_show_id === 'show_monster') return send(200, { show_id: 'show_monster', count: 3, vendors: [
+          { username: 'dealer_a_ig', display_name: 'Dealer A', categories: ['sports'], claimed: false, dealer_handle: 'dealer_a',
+            announced_at: '2030-10-01T12:00:00Z', source_permalink: 'https://www.instagram.com/p/ABC123/', organizer: 'monstershow' },
+          { username: 'zcards', display_name: 'Z Cards', categories: ['sports', 'tcg'], claimed: false, dealer_handle: null,
+            announced_at: '2030-10-01T12:00:00Z', source_permalink: 'https://www.instagram.com/p/ABC123/', organizer: 'monstershow' },
+          { username: 'pokepals', display_name: 'Poke Pals', categories: ['tcg'], claimed: true, dealer_handle: null,
+            announced_at: '2030-10-02T12:00:00Z', source_permalink: 'https://www.instagram.com/p/ABC124/', organizer: 'monstershow' }],
+          sources: [{ organizer: 'monstershow', permalink: 'https://www.instagram.com/p/ABC124/', posted_at: '2030-10-02T12:00:00Z' }] });
+        if (j.p_show_id === 'show_csf77') return send(404, { code: 'PGRST202', message: 'Could not find the function' });
+        return send(200, { show_id: j.p_show_id, count: 0, vendors: [], sources: [] });
+      }
       if (name === 'list_upcoming_shows') {
         const p = j.p || {};
         state.showArgs = p;

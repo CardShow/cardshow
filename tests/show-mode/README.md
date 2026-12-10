@@ -32,6 +32,9 @@ node csf-feed.e2e.mjs "iPhone 13"           # Card Shop Finder: Show feed (owner
 node csf-sync.test.mjs                       # Card Shop Finder sync with the CSF API stubbed: paging, errors, emails, key never logged (no browser)
 ./csf-events.test.sh                         # Card Shop Finder sync in Postgres: shows, matching, removals, emails, security (run as a Postgres superuser)
 node card-image.test.mjs                     # netlify/functions/card-image.js with CardSight stubbed (no browser)
+node show-vendors.e2e.mjs "iPhone 13"        # Show vendors admin tab + "Who's vending" on show.html (also "Pixel 7", "Desktop Chrome")
+node show-vendors.test.mjs                   # show vendor parse job + API with Graph, Claude and the DB faked (no browser)
+./show-vendors.test.sh                       # show vendor directory in Postgres: intake, matching, publish, remove, public list, access
 ```
 Set `CHROMIUM_PATH` to use a specific Chromium (the cloud container has `/opt/pw-browsers/chromium`).
 Each line prints PASS or FAIL. The camera is Chromium's fake device.

@@ -151,6 +151,12 @@ supabase/migrations/20261223120000_ig_listings_review.sql → Instagram listings
 supabase/migrations/20261225120000_ig_listings_sync.sql → Instagram listings Phase 6: _delist_listings_as() (delist_listings is a wrapper), listing_import_notices, ig_sync_* (deleted post, caption changes, notices, re-list)
 netlify/functions/ig-listing-source-check.js → Scheduled (daily 10:37 UTC, needs IG_LISTINGS_ENABLED=true): are dealers' tagged posts still up, did their captions change
 js/ig-sync.js                     → Instagram listings Phase 6: post updates on Home (Needs you), the review screen and Edit Card — loaded after js/ig-review.js
+js/show-vendors-admin.js          → Admin "🏷 Show vendors" tab (platform owner): add an organizer's vendor post (link, or caption + screenshots), review the show + vendors, publish, remove — loaded after js/ig-pilot-admin.js; see "Show vendor directory"
+supabase/migrations/20261228120000_show_vendors.sql → organizer_accounts / organizer_shows / vendor_profiles / organizer_posts / show_vendors, private show-vendor-posts bucket, show_vendors_intake / _match_show / _publish / _set / _admin_list, public get_show_vendors() + v_show_vendors_public
+netlify/lib/show-vendors.js       → Show vendor directory: business discovery (find a post by link, look up a vendor), Claude post read + categories, cleaning helpers
+netlify/functions/show-vendors-api.js → Platform owner POST {action:'intake'|'reread'}: adds an organizer post and starts the read (needs SHOW_VENDORS_ENABLED=true)
+netlify/functions/show-vendors-parse-background.js → Reads one organizer post into a show + vendor list for review (x-cardshow-show-vendors header)
+docs/show-vendors-phase0.md       → Show vendor directory Phase 0 discovery report
 js/ig-pilot-admin.js              → Admin "📸 Instagram" tab (platform owner): Instagram listings pilot metrics, cert checks, the automatic-listing gate and switch — loaded after js/pricing-admin.js; see "Phase 7" under "Instagram posts to listings"
 supabase/migrations/20261227120000_ig_pilot_metrics.sql → Instagram listings Phase 7: ig_pilot_metrics(), listing_import_items.cert_check, ig_pilot_cert_check(), ig_pilot_set_auto_list() (opens only when the gate is met)
 js/storefront.js                  → Dealer storefront: Profile bio + logo, Marketplace page "Your storefront" card (link, Copy, Share, Open, QR) — loaded after js/ig-sync.js; see "Dealer storefront"
@@ -526,6 +532,10 @@ Required for The Card Shop Finder events sync (see "Card Shop Finder events"), a
 Show Directory, geocoding, shows/show_inventory security and show pages migrations it builds on):
 `supabase/migrations/20261210120000_csf_events.sql`. Until it runs the sync fails with a console error (nothing else changes),
 the Show feed section stays hidden, and the buyer site shows no credit because no show is linked to the feed.
+
+Required for the show vendor directory (see "Show vendor directory"), after the CSF events migration (it uses
+`_csf_norm_name`) and the Show Directory migration: `supabase/migrations/20261228120000_show_vendors.sql`. Until it runs the
+🏷 Show vendors tab says it's being set up and show pages show no announced vendors. Its check query returns 6.
 
 Required for Cost Tracking & Stock Codes (see that section below):
 `supabase/migrations/20261114120000_cost_tracking.sql`. Until it runs, cards and sales save exactly as
@@ -1081,6 +1091,8 @@ Called from `fillFormFromVision` (vision) and several other card-creation paths 
 | `META_GRAPH_VERSION` | Graph API version, `v23.0` |
 | `IG_LISTINGS_ENABLED` | Exactly `true` lets the tag collector verify dealers' Instagram accounts (Instagram listings; later phases also import their posts). Off by default |
 | `IG_AUTO_LIST_ENABLED` | Exactly `true` lets the Instagram import job list cards automatically (pilot; also needs `marketplace_settings.ig_auto_list_enabled = true` and the dealer's toggle). Off by default; see "Phase 5" under "Instagram posts to listings" |
+| `SHOW_VENDORS_ENABLED` | Exactly `true` lets the Show vendors admin tab add and read organizer posts (show-vendors-api, show-vendors-parse-background). Off by default |
+| `SHOW_VENDORS_UI_LAUNCHED` | Buyer site (cardshow-buyer) only: exactly `true` shows "Who's vending" on every show page. Until then `?show_vendors=1` shows it on one page |
 | `MARKETPLACE_ENABLED` | Must be exactly `true` for the marketplace's scheduled jobs to run (`expire-listing-reservations`, `refresh-card-values`, `recalc-pricing-priorities`, `saved-search-alerts`). Off by default |
 | `MARKETPLACE_MCP_ENABLED` | Must be exactly `true` for the read-only MCP server at `/mcp` to answer. Off by default |
 | `MARKETPLACE_SITE_URL` | Base for links in MCP results and alert emails (default `https://getcardshow.com`); also used by the buyer site |
@@ -8076,6 +8088,82 @@ the shows the dealer is at, a short bio + contact buttons, and a logo.
   Supabase does.
 - **Not built:** a custom storefront name (the handle is the link; handles can't change), a Profile/Table QR placement of the
   link, a banner separate from the logo, storefront visit counts.
+
+## Show vendor directory (Phase 1 built, session 2026-12-10)
+
+Spec: "CardShow: Show Vendor Directory from Organizer Posts — Build Spec v1" (Stephen, 2026-12-09, given in chat). Organizers
+announce vendors on Instagram; CardShow reads those posts into a "Who's vending" list per show. Phase 0 report:
+`docs/show-vendors-phase0.md`. Decisions (Stephen, 2026-12-10, "go with your recommendations"): seed SoCal Card Con, WCHE and LACS
+once business discovery is confirmed on them; "likely" vendors (image only / unverified) are **not public**, only confirmed ones;
+unclaimed vendors are listed by name + handle with a source credit and remove-me (add a privacy.html line before launch);
+organizer memory (`organizer_shows`) and a `discover` health check added; Phase 4 claims use `dealer_social_accounts`; Phase 5
+waits for App Review. **Phase 1 is built; stop for review before Phase 2.**
+
+**Migration `20261228120000_show_vendors.sql`** (re-runnable; check query returns 6):
+- Tables (RLS on; platform owner reads, no client writes): `organizer_accounts` (handle, ig id, display name, `active`),
+  `organizer_shows` (organizer ↔ show, written on publish), `vendor_profiles` (handle unique, bio, website, `is_professional`,
+  `categories` ⊂ sports/tcg/other, `claimed_seller_id`, `suppressed`), `organizer_posts` (raw caption, `shortcode` unique,
+  `external_id` unique, `intake` link/screenshot/collector, `image_paths`, `parsed`, status new → parsing → review → published /
+  ignored / failed), `show_vendors` (show ↔ vendor, status likely/confirmed/removed, `sources`, source post + permalink,
+  `announced_at`, `suppressed`). Private bucket `show-vendor-posts` (`<post id>/<n>.jpg`, platform owner only).
+- `_sv_is_owner()` = platform owner or the service role. `_sv_handle()` cleans a handle (lowercase, no @ / URL).
+- `show_vendors_intake(p_post)`: organizer handle required; a link must be an Instagram post (normalized to `/p/<code>/`, same post
+  twice → `duplicate`); screenshot paths must be in the post's own folder; ≤10; caption ≤2,200. Creates the organizer account.
+- `show_vendors_match_show(p)`: a show this organizer was matched to before that overlaps the dates (`method 'organizer'`), else
+  name similarity ≥0.6 (`_csf_norm_name`) + dates overlap (no dates: starts within 45 days of the post) + place agrees (same city,
+  similar venue, or same state when the post names neither) and no other place-ok show within 0.1. Returns up to 6 candidates.
+  **Never creates a show** (CSF lists most; "Not listed? Add it in Show Directory" in review).
+- `show_vendors_publish(post, show, vendors[])`: upserts profiles (fills missing fields; categories when given), adds or updates
+  `show_vendors` (sources merged, confirmed never downgraded), **skips removed links and suppressed vendors** (sticky), sets the post
+  published and remembers the show for the organizer. Idempotent. `show_vendors_set(id, remove|restore|confirm|likely)`,
+  `show_vendors_suppress_vendor(vendor, bool)` (hidden from every show), `show_vendors_ignore(post)`, `show_vendors_admin_list()`.
+- Public: `get_show_vendors(show_id)` (anon): confirmed, not suppressed: username, display name, categories, claimed,
+  `dealer_handle` (the CardShow seller who verified that Instagram account via instant listing), source permalink, organizer; plus
+  `sources` (latest post per organizer). Never bio, website or ids. `v_show_vendors_public` is the same as a view.
+
+**Reading a post** (`show-vendors-api.js` → `show-vendors-parse-background.js`, `netlify/lib/show-vendors.js`):
+- A link: business discovery on the organizer (our `IG_ACCESS_TOKEN`; the organizer must be a business/creator account), matched by
+  shortcode among their last 50 posts → caption, date, media id, up to 6 carousel images (`photo-fetch.js`). Not found → failed with
+  "paste the caption and screenshots instead". Screenshots: downloaded only from the post's own folder.
+- Claude (`claude-sonnet-4-6`, JSON schema): is it a vendor announcement, confidence, show (name, dates, venue, city, state),
+  show notes, vendors (handle or name, evidence caption/header/image, category hint). Handles may come without "@".
+  `cleanVendors()` drops the organizer, cardshow.io, duplicates; max 40.
+- Each handle: a `vendor_profiles` row checked in the last 30 days is reused; otherwise business discovery (name, bio, website, last 12
+  captions; 4 at a time; a token / permission / rate-limit error stops lookups with a note). One `claude-haiku-5-5` call tags the new
+  ones sports / tcg / other. Not found = personal account or no such account (can't tell): post hint only.
+- Suggested status: confirmed when the handle is written in the post (caption / collab) and was found; likely otherwise.
+- `show_vendors_match_show` picks the show; `parsed` stored, status `review`. Claude busy → failed, "Read again".
+
+**Admin → 🏷 Show vendors** (`js/show-vendors-admin.js`, sva*, platform owner): add a post (organizer + link, or caption + date +
+screenshots, uploaded to the bucket first); posts being read poll every 4s for 3 minutes. Review card: what was read, % sure, notes,
+show picker (likely shows first, then all shows from 30 days ago on), caption, one row per vendor (include, handle, name,
+Confirmed · public / Likely · not public, category chips, badges Found on Instagram / Not found (personal account?) / Read from the
+image / No handle in the post, bio), + Add a vendor, **Publish N vendors (M public)**, Read again, Ignore. Publishing deletes the
+screenshots. Vendor lists per show: Remove / Restore / Make public / Hide everywhere, links to both show pages with `?show_vendors=1`.
+
+**Public section** (behind flags; with nothing published it says "Vendor list coming soon."):
+- Buyer `/s/<key>`: env `SHOW_VENDORS_UI_LAUNCHED=true` (cardshow-buyer) or `?show_vendors=1`. "Who's vending (N)" replaces the
+  Dealers section: CardShow dealers first (chips with table numbers; "Confirmed" when the organizer announced them), then announced
+  vendors not already among them (name, @handle → Instagram, Confirmed, categories, **This is my business** (unclaimed only) and
+  **Remove me**, both `mailto:support@getcardshow.com` until Phase 4), "Announced by @organizer on Dec 9" linked to the post.
+  A missing `get_show_vendors` is ignored.
+- show.html: `SHOW_VENDORS_UI_LAUNCHED = false` constant, `?show_vendors=1` / `=0` per browser (localStorage `showVendorsTest`);
+  `#vendorsSection` below the seller roster, same rules (a vendor who is one of the show's sellers is left out).
+- `meta-graph-health` `{test:'discover', username}`: business discovery on any professional account (name, bio, last 5 posts' fields,
+  whether `media_url` / children came back, whether captions keep "@"). **Run it on socalcardcon, westcoasthobbyexpo and the LACS
+  account before the pilot** (the Phase 0 live checks).
+
+**Tests:** `show-vendors.test.sh` (36 SQL checks, on the CSF test database + Instagram listings), `show-vendors.test.mjs` (29: job,
+API, helpers with Graph / Claude / DB faked), `show-vendors.e2e.mjs` (admin tab + show.html, iPhone 13 / Pixel 7 / Desktop Chrome),
+10 checks in `buyer/test/site.e2e.mjs`. `tests/show-mode/mock-supabase.js` gained `window.__rpcHook` (a test can answer any RPC).
+`csf-feed.e2e.mjs` fails at "show feed: last sync…" on the branch before this change too (not caused here).
+
+**To switch on:** run the migration; `SHOW_VENDORS_ENABLED=true` (Netlify, needs `ANTHROPIC_API_KEY`, `IG_ACCESS_TOKEN`,
+`IG_USER_ID`); run the `discover` checks; add posts in the tab and publish. Public: `?show_vendors=1` to check, then
+`SHOW_VENDORS_UI_LAUNCHED=true` on cardshow-buyer and the constant in show.html, after a privacy.html line.
+
+**Not built (later phases):** automatic collection (Phase 2), makeup bar, featured inventory and MCP vendors (Phase 3), claim flow,
+storefront chips, outreach queue, in-app remove-me (Phase 4), collab headers (Phase 5); vendors in the in-app buyer view.
 
 ## Seller MCP server (Phases 1–4 built, sessions 2026-11-26 and 2026-11-30)
 

@@ -383,6 +383,18 @@ nav {
   color: var(--muted); flex-shrink: 0;
 }
 
+/* Who's vending */
+.vendor-row { flex-wrap: wrap; row-gap: 0.2rem; }
+.vendor-row .seller-row-name { flex: 0 1 auto; }
+.vendor-row a { color: var(--muted); text-decoration: none; display: inline-flex; align-items: center; min-height: 44px; }
+.vendor-row a.vendor-claim { color: var(--gold); }
+.vendor-tags { display: flex; flex-wrap: wrap; gap: 0.3rem; flex: 1; min-width: 0; }
+.vendor-tag { font-family: 'DM Mono', monospace; font-size: 0.66rem; border: 1px solid var(--border); border-radius: 999px; padding: 0.1rem 0.5rem; color: var(--muted); }
+.vendor-tag.ok { color: #22c55e; border-color: rgba(34,197,94,0.45); }
+.vendor-acts { display: flex; gap: 0.9rem; font-size: 0.78rem; }
+.vendor-source { margin-top: 0.8rem; font-size: 0.8rem; color: var(--muted); }
+.vendor-source a { color: var(--gold); }
+
 /* ══════════════════════════════════════
    COUNTDOWN
 ══════════════════════════════════════ */
@@ -637,6 +649,18 @@ footer {
         <h2 class="section-headline"><em id="sellerCount">0</em> Sellers at <span id="sellerShowName">this show</span></h2>
       </div>
       <div class="seller-roster reveal reveal-d2" id="sellerRoster"></div>
+    </div>
+  </section>
+
+  <!-- ══════ WHO'S VENDING (show vendor directory; hidden until launch, ?show_vendors=1 to test) ══════ -->
+  <section class="section" id="vendorsSection" style="padding-top:0;display:none" aria-label="Who's vending">
+    <div class="container">
+      <div class="section-header">
+        <div class="label">Announced by the organizer</div>
+        <h2 class="section-headline">Who's vending <em id="vendorCount"></em></h2>
+      </div>
+      <div class="seller-roster" id="vendorRoster"></div>
+      <div class="vendor-source" id="vendorSource"></div>
     </div>
   </section>
 
@@ -1220,6 +1244,7 @@ function subscribeShowLive(showId) {
         renderPage();
         fetchInventoryFromDB(showMeta.id);
         subscribeShowLive(showMeta.id);
+        loadShowVendors(showMeta.id);
       } else {
         initFromCacheOrDemo();
       }
@@ -1665,6 +1690,58 @@ function renderCountdown() {
     setTimeout(update, 1000);
   }
   update();
+}
+
+// ── Who's vending (show vendor directory, Phase 1) ──
+// Off until launch; ?show_vendors=1 turns it on for this browser, ?show_vendors=0 off (localStorage showVendorsTest).
+const SHOW_VENDORS_UI_LAUNCHED = false;
+function _showVendorsOn() {
+  try {
+    const q = new URLSearchParams(location.search).get('show_vendors');
+    if (q === '1') localStorage.setItem('showVendorsTest', '1');
+    if (q === '0') localStorage.removeItem('showVendorsTest');
+    return SHOW_VENDORS_UI_LAUNCHED || localStorage.getItem('showVendorsTest') === '1';
+  } catch (_) { return SHOW_VENDORS_UI_LAUNCHED; }
+}
+const _VENDOR_CAT = { sports: 'Sports', tcg: 'Pokémon & TCG', other: 'Other' };
+const _vEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+async function loadShowVendors(id) {
+  if (!_sb || !id || !_showVendorsOn()) return;
+  let data = null;
+  try {
+    const r = await _sb.rpc('get_show_vendors', { p_show_id: id });
+    if (r.error) throw r.error;
+    data = r.data;
+  } catch (e) { console.warn('get_show_vendors:', e.message || e); data = { vendors: [], sources: [] }; }
+  renderShowVendors(data || { vendors: [], sources: [] });
+}
+function renderShowVendors(data) {
+  const sec = document.getElementById('vendorsSection');
+  if (!sec) return;
+  // A vendor who is already one of this show's CardShow sellers is shown once, in the seller list above.
+  const sellers = new Set((Array.isArray(showMeta.sellers) ? showMeta.sellers : [...(showMeta.sellers || [])]).map(h => String(h).toLowerCase()));
+  const list = (data.vendors || []).filter(v => !(v.dealer_handle && sellers.has(String(v.dealer_handle).toLowerCase())));
+  sec.style.display = '';
+  document.getElementById('vendorCount').textContent = list.length ? '(' + list.length + ')' : '';
+  const roster = document.getElementById('vendorRoster');
+  if (!list.length) {
+    roster.innerHTML = '<div class="seller-row"><div class="seller-row-name" style="color:var(--muted);font-weight:400">Vendor list coming soon.</div></div>';
+  } else {
+    roster.innerHTML = list.map(v => {
+      const claim = 'mailto:support@getcardshow.com?subject=' + encodeURIComponent('This is my business: @' + v.username + ' at ' + (showMeta.name || 'a show'));
+      const remove = 'mailto:support@getcardshow.com?subject=' + encodeURIComponent('Remove me from vendor lists: @' + v.username);
+      return `<div class="seller-row vendor-row">
+        <div class="seller-dot"></div>
+        <div class="seller-row-name">${_vEsc(v.display_name || v.username)}</div>
+        <a class="seller-row-handle" href="https://www.instagram.com/${_vEsc(v.username)}/" target="_blank" rel="nofollow noopener">@${_vEsc(v.username)}</a>
+        <div class="vendor-tags"><span class="vendor-tag ok">Confirmed</span>${(v.categories || []).map(c => `<span class="vendor-tag">${_vEsc(_VENDOR_CAT[c] || c)}</span>`).join('')}</div>
+        <div class="vendor-acts">${v.claimed ? '' : `<a class="vendor-claim" href="${claim}">This is my business</a>`}<a class="vendor-remove" href="${remove}">Remove me</a></div>
+      </div>`;
+    }).join('');
+  }
+  const src = (data.sources || []);
+  document.getElementById('vendorSource').innerHTML = src.length && list.length ? 'Announced by ' + src.map(s =>
+    `<a href="${_vEsc(s.permalink)}" target="_blank" rel="nofollow noopener">@${_vEsc(s.organizer)}</a> on ${new Date(s.posted_at).toLocaleDateString([], { month: 'short', day: 'numeric' })}`).join(', ') : '';
 }
 
 function renderSellerRoster() {
