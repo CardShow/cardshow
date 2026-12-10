@@ -6,6 +6,9 @@
 //   braces    GET /{IG_USER_ID}?fields=media.limit(5){caption} → { captions: N } (brace encoding)
 //   bad_token the same ping with a deliberately invalid token → expects TokenError and an
 //             integration_health 'token_invalid' row
+//   discover  { username }: business discovery on another professional account (show vendor directory):
+//             name, bio, website, counts, and the last 5 posts' fields (caption, timestamp, permalink, media_type,
+//             whether media_url / children came back, whether the caption has "@"). Captions are cut to 200 chars.
 //   collect   one ig-tags-collector run, for deploy previews where scheduled functions
 //             don't run. 1 page of tags and a 6s budget (this function has a ~10s limit),
 //             always storing at least one post; call it again until summary.deferred is 0.
@@ -50,6 +53,19 @@ exports.handler = async (event) => {
         } catch (err) {
           return P.json(200, { success: err instanceof G.TokenError, error_type: err.name, code: err.code, message: G.scrub(err.message) });
         }
+      }
+      case 'discover': {
+        const u = String(input.username || '').trim().replace(/^@+/, '').toLowerCase();
+        if (!/^[a-z0-9._]{1,30}$/.test(u)) return P.json(400, { success: false, error: 'username' });
+        const r = await G.graphGet(igUserId, { fields: `business_discovery.username(${u}){id,username,name,biography,website,followers_count,media_count,media.limit(5){id,caption,timestamp,permalink,media_type,media_url,children{media_type,media_url}}}` }, { db });
+        const bd = r?.business_discovery || {};
+        const media = (bd.media?.data || []).map(m => ({ id: m.id, media_type: m.media_type, timestamp: m.timestamp,
+          permalink: m.permalink, has_media_url: !!m.media_url, children: m.children?.data?.length ?? null,
+          children_with_url: (m.children?.data || []).filter(c => c.media_url).length,
+          caption_has_at: /@[a-z0-9._]/i.test(m.caption || ''), caption: String(m.caption || '').slice(0, 200) }));
+        await G.recordHealth(db, 'ok', { test: 'discover', username: u, media_returned: media.length });
+        return P.json(200, { success: true, username: bd.username, name: bd.name, biography: bd.biography || null,
+          website: bd.website || null, followers_count: bd.followers_count, media_count: bd.media_count, media });
       }
       case 'collect': {
         const r = await runCollector({ budgetMs: COLLECT_BUDGET_MS, maxPages: 1, trigger: 'manual_test', base: P.siteBase(event) });

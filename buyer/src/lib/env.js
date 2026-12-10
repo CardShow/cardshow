@@ -8,6 +8,8 @@ export const env = {
   siteUrl: () => (read('MARKETPLACE_SITE_URL') || 'https://getcardshow.com').replace(/\/$/, ''),
   // Resized tile images through Netlify's image service: on for builds made on Netlify (see astro.config.mjs).
   imageCdn: () => typeof __CS_IMAGE_CDN__ !== 'undefined' && __CS_IMAGE_CDN__ === true,
+  // "Who's vending" on show pages (show vendor directory). Off until launch; ?show_vendors=1 shows it on one page.
+  showVendors: () => read('SHOW_VENDORS_UI_LAUNCHED') === 'true',
   // Off until launch: every page says noindex.
   indexing: () => read('BUYER_SITE_INDEXING') === 'true',
 };

@@ -1897,6 +1897,47 @@
   .dir-badge.listed { color: #22c55e; border-color: rgba(34,197,94,0.4); }
   .dir-badge.req { color: var(--accent); border-color: var(--accent); }
   .dir-badge.csf { color: var(--text); }
+  /* Show vendors (js/show-vendors-admin.js) */
+  #showVendorsPanel label { display: block; margin-bottom: 0.5rem; }
+  #showVendorsPanel .btn { min-height: 44px; }
+  #showVendorsPanel .sva-orgs > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 0.3rem; flex-wrap: wrap; }
+  #showVendorsPanel .sva-org-add { display: flex; gap: 0.5rem; margin: 0.6rem 0 0.3rem; flex-wrap: wrap; }
+  #showVendorsPanel .sva-org-add .show-input { flex: 1 1 14rem; min-width: 0; margin: 0; min-height: 44px; }
+  #showVendorsPanel label .show-input { margin: 0.2rem 0 0; width: 100%; }
+  .sva-grid { display: grid; grid-template-columns: 1fr 2fr; gap: 0.6rem; }
+  .sva-muted { color: var(--muted); font-size: 0.78rem; }
+  .sva-err { color: #ef4444; font-size: 0.82rem; margin: 0.4rem 0; }
+  .sva-err:empty { display: none; }
+  .sva-h { font-family: 'Bebas Neue', sans-serif; letter-spacing: 0.05em; font-size: 1.15rem; color: var(--text); margin: 1rem 0 0.5rem; }
+  .sva-small { min-height: 44px; font-size: 0.78rem; padding: 0.4rem 0.7rem; margin: 0.2rem 0.3rem 0.2rem 0; width: auto; }
+  .sva-post-head { display: flex; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; font-size: 0.86rem; color: var(--text); margin-bottom: 0.4rem; }
+  .sva-post-head a, .sva-listrow a, .sva-showlist a { color: var(--accent); }
+  .sva-read { font-size: 0.86rem; color: var(--text); margin-bottom: 0.4rem; }
+  .sva-showpick { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.5rem 0; }
+  .sva-showpick select { flex: 1 1 260px; margin: 0; min-height: 44px; }
+  .sva-showpick .btn { width: auto; min-height: 44px; }
+  .sva-caption { font-size: 0.8rem; color: var(--muted); margin: 0.3rem 0 0.6rem; white-space: pre-wrap; }
+  .sva-caption summary { cursor: pointer; min-height: 32px; }
+  .sva-vendor { display: flex; gap: 0.5rem; padding: 0.55rem 0; border-top: 1px solid var(--border); }
+  .sva-vendor.off .sva-vmain { opacity: 0.45; }
+  .sva-inc { display: flex !important; align-items: flex-start; padding-top: 0.6rem; margin: 0 !important; min-width: 44px; min-height: 44px; justify-content: center; }
+  .sva-inc input { width: 20px; height: 20px; }
+  .sva-vmain { flex: 1; min-width: 0; }
+  .sva-vline { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin-bottom: 0.3rem; }
+  .sva-vline .show-input { margin: 0; min-height: 44px; }
+  .sva-at { color: var(--muted); }
+  .sva-handle { flex: 1 1 150px; min-width: 0; }
+  .sva-name { flex: 1 1 160px; min-width: 0; }
+  .sva-status { flex: 0 1 190px; width: auto; }
+  .sva-cat { min-height: 44px; padding: 0.3rem 0.7rem; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: 0.78rem; cursor: pointer; }
+  .sva-cat.on { border-color: var(--accent); color: var(--accent); }
+  .sva-bio { font-size: 0.75rem; color: var(--muted); }
+  .sva-add { width: auto; min-height: 44px; margin: 0.4rem 0; }
+  .sva-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
+  .sva-actions .btn { width: auto; min-height: 44px; }
+  .sva-listrow { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.4rem; padding: 0.4rem 0; border-top: 1px solid var(--border); font-size: 0.84rem; color: var(--text); }
+  .sva-showlist summary, .sva-done summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; gap: 0.3rem; color: var(--text); }
+  @media (max-width: 600px) { .sva-grid { grid-template-columns: 1fr; } .sva-status { flex: 1 1 100%; } }
   /* Instagram pilot metrics (js/ig-pilot-admin.js) */
   .ip-gate-row { margin-top: 0.6rem; font-size: 0.82rem; color: var(--text); }
   .ip-gate-top { display: flex; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.25rem; }
@@ -6320,6 +6361,9 @@
           <button class="admin-tab" id="adminTabIgPilot" onclick="switchAdminTab('igpilot')" style="display:none">
             📸 Instagram
           </button>
+          <button class="admin-tab" id="adminTabShowVendors" onclick="switchAdminTab('showvendors')" style="display:none">
+            🏷 Show vendors
+          </button>
           <button class="admin-tab" id="adminTabSocial" onclick="switchAdminTab('social')">
             📥 Social Sales
           </button>
@@ -6381,6 +6425,38 @@
           </div>
         </div>
         <div id="ipBody"></div>
+      </div>
+
+      <!-- Platform owner: show vendor lists from organizer posts (js/show-vendors-admin.js, see "Show vendor directory") -->
+      <div id="showVendorsPanel" style="display:none">
+        <div class="dir-head">
+          <div style="min-width:0">
+            <h2 class="dir-title">Show vendors</h2>
+            <div class="dir-sub">Vendor lists read from organizers' Instagram posts. Nothing is public until you publish it.</div>
+          </div>
+          <div class="dir-head-actions"><button class="btn btn-ghost" onclick="svaLoad()">↻ Refresh</button></div>
+        </div>
+        <div class="si-card sva-add-card">
+          <div class="sva-grid">
+            <label><span class="sva-muted">Organizer's Instagram</span>
+              <input class="show-input" id="svaOrganizer" placeholder="socalcardcon" autocomplete="off" autocapitalize="none"></label>
+            <label><span class="sva-muted">Post link</span>
+              <input class="show-input" id="svaLink" placeholder="https://www.instagram.com/p/…" autocomplete="off" inputmode="url"></label>
+          </div>
+          <button class="btn btn-ghost sva-small" type="button" onclick="svaToggleManual()">No link, or the organizer is a personal account? Paste the caption and add screenshots</button>
+          <div id="svaManual" style="display:none">
+            <label><span class="sva-muted">Caption</span><textarea class="show-input" id="svaCaption" rows="4" maxlength="2200" placeholder="Paste the post's caption"></textarea></label>
+            <div class="sva-grid">
+              <label><span class="sva-muted">Posted on</span><input class="show-input" type="date" id="svaPosted"></label>
+              <label><span class="sva-muted">Screenshots (up to 10)</span><input class="show-input" type="file" id="svaFiles" accept="image/*" multiple onchange="svaFilesChanged(this)"></label>
+            </div>
+            <div class="sva-muted" id="svaFilesNote"></div>
+          </div>
+          <div class="sva-err" id="svaAddError" role="alert"></div>
+          <button class="btn btn-primary" id="svaSubmitBtn" style="width:auto" onclick="svaSubmit()">Read this post</button>
+        </div>
+        <div id="svaOrgs"></div>
+        <div id="svaBody"></div>
       </div>
 
       <!-- ═══════════════════════════════════════════════
@@ -8899,6 +8975,7 @@
 <script src="/js/marketplace-orders.js?v=20261212c"></script>
 <script src="/js/pricing-admin.js?v=20261123a"></script>
 <script src="/js/ig-pilot-admin.js?v=20261209b"></script>
+<script src="/js/show-vendors-admin.js?v=20261210d"></script>
 <script src="/js/connected-assistants.js?v=20261130p4"></script>
 <script src="/js/ig-listings.js?v=20261209c"></script>
 <script src="/js/ig-import.js?v=20261208b"></script>
@@ -15378,6 +15455,9 @@ async function signOut() {
   const ipTabOut = document.getElementById('adminTabIgPilot');
   if (ipTabOut) ipTabOut.style.display = 'none';
   if (typeof ipReset === 'function') ipReset();
+  const svTabOut = document.getElementById('adminTabShowVendors');
+  if (svTabOut) svTabOut.style.display = 'none';
+  if (typeof svaReset === 'function') svaReset();
 
   document.getElementById('navTabSeller').style.display = '';
   document.getElementById('navTabSeller').textContent   = '⬡ Seller';
@@ -19696,6 +19776,10 @@ function switchAdminTab(tab) {
   const ipPanel = document.getElementById('igPilotPanel');
   if (ipTab) ipTab.classList.remove('active');
   if (ipPanel) ipPanel.style.display = 'none';
+  const svTab   = document.getElementById('adminTabShowVendors');
+  const svPanel = document.getElementById('showVendorsPanel');
+  if (svTab) svTab.classList.remove('active');
+  if (svPanel) svPanel.style.display = 'none';
 
   if (tab === 'directory') {
     dirTab && dirTab.classList.add('active');
@@ -19709,6 +19793,10 @@ function switchAdminTab(tab) {
     ipTab && ipTab.classList.add('active');
     if (ipPanel) ipPanel.style.display = 'block';
     ipLoad();
+  } else if (tab === 'showvendors' && _isPlatformAdmin) {
+    svTab && svTab.classList.add('active');
+    if (svPanel) svPanel.style.display = 'block';
+    svaLoad();
   } else if (tab === 'social') {
     socialTab && socialTab.classList.add('active');
     if (socialPanel) socialPanel.style.display = 'block';
@@ -19778,6 +19866,8 @@ async function checkPlatformAdmin() {
   if (paTab0) paTab0.style.display = 'none';
   const ipTab0 = document.getElementById('adminTabIgPilot');
   if (ipTab0) ipTab0.style.display = 'none';
+  const svTab0 = document.getElementById('adminTabShowVendors');
+  if (svTab0) svTab0.style.display = 'none';
   if (typeof db === 'undefined') return;
   try {
     const { data, error } = await db.rpc('is_platform_admin');
@@ -19790,6 +19880,8 @@ async function checkPlatformAdmin() {
     if (typeof paRefreshBadge === 'function') paRefreshBadge();
     const ipTab = document.getElementById('adminTabIgPilot');
     if (ipTab) ipTab.style.display = '';
+    const svTab = document.getElementById('adminTabShowVendors');
+    if (svTab) svTab.style.display = '';
   } catch (_) { /* migration not run: no directory */ }
 }
 

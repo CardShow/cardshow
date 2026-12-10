@@ -77,6 +77,8 @@
   function rpc(name, a){
     if (offline()) return Promise.resolve(netErr);
     window.__mockLog.push({ table: 'rpc', op: name, payload: a });
+    // A test can answer an RPC itself (window.__rpcHook returns the { data, error } or undefined).
+    if (typeof window.__rpcHook === 'function') { const h = window.__rpcHook(name, a); if (h !== undefined) return Promise.resolve(h); }
     let data = null;
     if (name === 'record_sale') {
       const ex = S.sales.find(s => s.client_sale_id === a.p_client_sale_id);

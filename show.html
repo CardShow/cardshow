@@ -383,6 +383,19 @@ nav {
   color: var(--muted); flex-shrink: 0;
 }
 
+/* Who's vending */
+.vendor-row { flex-wrap: wrap; row-gap: 0.2rem; }
+.vendor-row .seller-row-name { flex: 0 1 auto; }
+.vendor-row a { color: var(--muted); text-decoration: none; display: inline-flex; align-items: center; min-height: 44px; }
+.vendor-row a.vendor-claim { color: var(--gold); }
+.vendor-tags { display: flex; flex-wrap: wrap; gap: 0.3rem; flex: 1; min-width: 0; }
+.vendor-tag { font-family: 'DM Mono', monospace; font-size: 0.66rem; border: 1px solid var(--border); border-radius: 999px; padding: 0.1rem 0.5rem; color: var(--muted); }
+.vendor-tag.ok { color: #22c55e; border-color: rgba(34,197,94,0.45); }
+.vendor-tag.cs { color: var(--gold); border-color: rgba(245,200,66,0.45); }
+.vendor-acts { display: flex; gap: 0.9rem; font-size: 0.78rem; }
+.vendor-source { margin-top: 0.8rem; font-size: 0.8rem; color: var(--muted); }
+.vendor-source a { color: var(--gold); }
+
 /* ══════════════════════════════════════
    COUNTDOWN
 ══════════════════════════════════════ */
@@ -608,10 +621,11 @@ footer {
   <section class="section" style="padding-top:0">
     <div class="container">
       <div class="section-header reveal">
-        <div class="label">By Sport</div>
+        <div class="label" id="sportLabel">By category</div>
         <h2 class="section-headline">Something for <em>everyone.</em></h2>
       </div>
       <div class="sport-grid reveal reveal-d2" id="sportGrid"></div>
+      <div class="vendor-source" id="sportNote"></div>
     </div>
   </section>
 
@@ -633,10 +647,11 @@ footer {
   <section class="section" style="padding-top:0">
     <div class="container">
       <div class="section-header reveal">
-        <div class="label">Confirmed Sellers</div>
-        <h2 class="section-headline"><em id="sellerCount">0</em> Sellers at <span id="sellerShowName">this show</span></h2>
+        <div class="label" id="sellerLabel">Confirmed Sellers</div>
+        <h2 class="section-headline"><em id="sellerCount">0</em> <span id="sellerNoun">Sellers</span> at <span id="sellerShowName">this show</span></h2>
       </div>
       <div class="seller-roster reveal reveal-d2" id="sellerRoster"></div>
+      <div class="vendor-source" id="vendorSource"></div>
     </div>
   </section>
 
@@ -932,6 +947,7 @@ async function fetchSellerProfiles(handles) {
     });
     // Re-render the roster chips with the now-populated profile data
     renderSellerRoster();
+    if (_showVendorData) renderSportBreakdown();
   } catch(e) {
     console.warn('fetchSellerProfiles error:', e.message);
   }
@@ -1220,6 +1236,7 @@ function subscribeShowLive(showId) {
         renderPage();
         fetchInventoryFromDB(showMeta.id);
         subscribeShowLive(showMeta.id);
+        loadShowVendors(showMeta.id);
       } else {
         initFromCacheOrDemo();
       }
@@ -1364,14 +1381,13 @@ function renderHero() {
   const cardCount   = s.totalCards || inventory.filter(c => c.Status !== 'Sold').length;
   const sportSet    = new Set(inventory.map(r => detectSport(r)));
   document.getElementById('heroStats').innerHTML = `
-    <div class="hero-stat"><span class="hero-stat-val">${sellerCount}</span><div class="hero-stat-lbl">Sellers</div></div>
+    <div class="hero-stat"><span class="hero-stat-val" id="heroSellerCount">${_showVendorData ? _rosterCount : sellerCount}</span><div class="hero-stat-lbl" id="heroSellerLbl">${_showVendorData ? (_rosterCount === 1 ? 'Vendor' : 'Vendors') : 'Sellers'}</div></div>
     <div class="hero-stat"><span class="hero-stat-val">${cardCount}+</span><div class="hero-stat-lbl">Cards Available</div></div>
     <div class="hero-stat"><span class="hero-stat-val">${sportSet.size}</span><div class="hero-stat-lbl">Sports</div></div>
   `;
 
   document.getElementById('featShowName').textContent   = s.name;
   document.getElementById('sellerShowName') && (document.getElementById('sellerShowName').textContent = s.name);
-  document.getElementById('sellerCount').textContent    = sellerCount;
   document.getElementById('ctaHeadline').textContent    = `${cardCount}+ cards at ${s.name}.`;
 }
 
@@ -1572,7 +1588,57 @@ function applyBrowseFilters() {
   grid.innerHTML = visible.map(cardHtml).join('') + drawerHtml;
 }
 
+// "What you'll find". With the vendor list on, it counts vendors per category: the show's sellers (from the
+// cards they've listed here, plus what the organizer said) and the announced vendors (their categories).
+// Off, it counts the cards listed for the show by category, as before.
+const VENDOR_CATS = [
+  { key: 'sports', label: 'Sports', icon: '🏀' },
+  { key: 'tcg',    label: 'Pokémon & TCG', icon: '🃏' },
+  { key: 'other',  label: 'Non-sport & more', icon: '✨' },
+];
+const _CARD_CAT_TO_VENDOR = { 'Sports': 'sports', 'TCG': 'tcg', 'Non-Sport': 'other' };
+function _vendorCategoryCounts() {
+  const sellers = _rosterSellers();
+  const { announced, extra } = _matchVendorsToSellers(sellers, _showVendorData);
+  const counts = { sports: 0, tcg: 0, other: 0 };
+  let unsorted = 0;
+  const add = cats => { if (!cats.size) { unsorted++; return; } cats.forEach(c => { counts[c]++; }); };
+  sellers.forEach(x => {
+    const cats = new Set();
+    inventory.filter(c => c.Seller === x.handle && c.Status !== 'Sold').forEach(c => {
+      const e = _effectiveCardCategory(c);
+      const k = e && _CARD_CAT_TO_VENDOR[e.category];
+      if (k) cats.add(k);
+    });
+    const v = announced.get(x.handle);
+    ((v && v.categories) || []).forEach(c => { if (c in counts) cats.add(c); });
+    add(cats);
+  });
+  extra.forEach(v => add(new Set((v.categories || []).filter(c => c in counts))));
+  return { counts, unsorted, total: sellers.length + extra.length };
+}
+
 function renderSportBreakdown() {
+  const grid = document.getElementById('sportGrid');
+  const label = document.getElementById('sportLabel');
+  const note = document.getElementById('sportNote');
+  if (_showVendorData) {
+    const { counts, unsorted, total } = _vendorCategoryCounts();
+    if (label) label.textContent = "What you'll find";
+    const tiles = VENDOR_CATS.filter(c => counts[c.key] > 0);
+    grid.innerHTML = tiles.map(c => `
+    <div class="sport-card">
+      <span class="sport-icon">${c.icon}</span>
+      <div class="sport-name">${c.label}</div>
+      <div class="sport-count">${counts[c.key]} vendor${counts[c.key] !== 1 ? 's' : ''}</div>
+    </div>`).join('');
+    if (note) note.textContent = !total ? 'Vendor list coming soon.'
+      : unsorted ? `${unsorted} more vendor${unsorted !== 1 ? 's' : ''} not sorted yet. Some vendors sell more than one kind.`
+      : 'Some vendors sell more than one kind.';
+    return;
+  }
+  if (label) label.textContent = 'By category';
+  if (note) note.textContent = '';
   const counts = {};
   inventory.filter(c => c.Status !== 'Sold').forEach(r => {
     const sport = detectSport(r);
@@ -1580,9 +1646,9 @@ function renderSportBreakdown() {
   });
 
   const sorted = Object.entries(counts).sort((a,b) => b[1] - a[1]);
-  if (!sorted.length) { document.getElementById('sportGrid').innerHTML = ''; return; }
+  if (!sorted.length) { grid.innerHTML = ''; return; }
 
-  document.getElementById('sportGrid').innerHTML = sorted.map(([sport, count]) => `
+  grid.innerHTML = sorted.map(([sport, count]) => `
     <div class="sport-card">
       <span class="sport-icon">${SPORT_ICONS[sport] || '🃏'}</span>
       <div class="sport-name">${sport}</div>
@@ -1667,33 +1733,117 @@ function renderCountdown() {
   update();
 }
 
+// ── Who's vending (show vendor directory, Phase 1) ──
+// Off until launch; ?show_vendors=1 turns it on for this browser, ?show_vendors=0 off (localStorage showVendorsTest).
+const SHOW_VENDORS_UI_LAUNCHED = false;
+function _showVendorsOn() {
+  try {
+    const q = new URLSearchParams(location.search).get('show_vendors');
+    if (q === '1') localStorage.setItem('showVendorsTest', '1');
+    if (q === '0') localStorage.removeItem('showVendorsTest');
+    return SHOW_VENDORS_UI_LAUNCHED || localStorage.getItem('showVendorsTest') === '1';
+  } catch (_) { return SHOW_VENDORS_UI_LAUNCHED; }
+}
+const _VENDOR_CAT = { sports: 'Sports', tcg: 'Pokémon & TCG', other: 'Other' };
+const _vEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+async function loadShowVendors(id) {
+  if (!_sb || !id || !_showVendorsOn()) return;
+  let data = null;
+  try {
+    const r = await _sb.rpc('get_show_vendors', { p_show_id: id });
+    if (r.error) throw r.error;
+    data = r.data;
+  } catch (e) { console.warn('get_show_vendors:', e.message || e); data = { vendors: [], sources: [] }; }
+  renderShowVendors(data || { vendors: [], sources: [] });
+}
+// Announced vendors (null until loaded, or when the vendor list is off). With it, the seller list above becomes one
+// "Who's vending" list: CardShow sellers first, then announced vendors who aren't already among them.
+let _showVendorData = null;
+let _rosterCount = 0;
+function renderShowVendors(data) {
+  _showVendorData = data || { vendors: [], sources: [] };
+  renderSellerRoster();
+  renderSportBreakdown();
+}
+
+function _rosterSellers() {
+  const handles = Array.isArray(showMeta.sellers) ? showMeta.sellers : [...(showMeta.sellers || [])];
+  return handles.map(handle => {
+    const profile = sellerProfiles[handle] || {};
+    return { handle, name: profile.displayName || handle.replace(/_/g, ' '),
+             // The seller's Instagram (if set), not their CardShow login handle.
+             instagram: (profile.instagram || '').replace(/^@/, '').trim() };
+  });
+}
+
+// Which announced vendors are already this show's sellers (by Instagram handle, or the seller who verified it).
+// announced: Map seller handle → the vendor row; extra: vendors who aren't sellers here.
+function _matchVendorsToSellers(sellers, vd) {
+  const byIg = new Map(sellers.filter(x => x.instagram).map(x => [x.instagram.toLowerCase(), x]));
+  const byHandle = new Map(sellers.map(x => [String(x.handle).toLowerCase(), x]));
+  const announced = new Map(), extra = [];
+  ((vd && vd.vendors) || []).forEach(v => {
+    const match = byIg.get(String(v.username || '').toLowerCase()) || (v.dealer_handle && byHandle.get(String(v.dealer_handle).toLowerCase()));
+    if (match) announced.set(match.handle, v); else extra.push(v);
+  });
+  return { announced, extra };
+}
+
 function renderSellerRoster() {
-  const sellers = Array.isArray(showMeta.sellers)
-    ? showMeta.sellers
-    : [...(showMeta.sellers || [])];
+  const roster = document.getElementById('sellerRoster');
+  const sellers = _rosterSellers();
+  const vd = _showVendorData;
+  let rows = [], count = sellers.length;
 
-  if (!sellers.length) {
-    document.getElementById('sellerRoster').innerHTML =
-      '<div style="color:var(--muted);font-size:0.88rem">No sellers confirmed yet.</div>';
-    return;
-  }
-
-  document.getElementById('sellerRoster').innerHTML = sellers.map((handle) => {
-    const profile     = sellerProfiles[handle] || {};
-    const displayName = profile.displayName || handle.replace(/_/g, ' ');
-    // Show the seller's Instagram handle (if they've set one) — not their
-    // CardShow login handle, which isn't a buyer-facing identifier and
-    // may not match their actual public handle at all.
-    const instagram   = (profile.instagram || '').replace(/^@/, '').trim();
-    return `
+  if (vd) {
+    // One list. A vendor is the same as a seller when the organizer's handle is the seller's Instagram,
+    // or the seller verified that Instagram account on CardShow (dealer_handle).
+    const { announced, extra } = _matchVendorsToSellers(sellers, vd);
+    rows = sellers.map(x => `<div class="seller-row vendor-row">
+        <div class="seller-dot"></div>
+        <div class="seller-row-name">${_vEsc(x.name)}</div>
+        ${x.instagram ? `<a class="seller-row-handle" href="https://www.instagram.com/${_vEsc(x.instagram)}/" target="_blank" rel="nofollow noopener">@${_vEsc(x.instagram)}</a>` : ''}
+        <div class="vendor-tags"><span class="vendor-tag cs">Cards on CardShow</span>${announced.has(x.handle) ? '<span class="vendor-tag ok">Confirmed</span>' : ''}</div>
+      </div>`).concat(extra.map(v => {
+      const claim = 'mailto:support@getcardshow.com?subject=' + encodeURIComponent('This is my business: @' + v.username + ' at ' + (showMeta.name || 'a show'));
+      const remove = 'mailto:support@getcardshow.com?subject=' + encodeURIComponent('Remove me from vendor lists: @' + v.username);
+      return `<div class="seller-row vendor-row">
+        <div class="seller-dot"></div>
+        <div class="seller-row-name">${_vEsc(v.display_name || v.username)}</div>
+        <a class="seller-row-handle" href="https://www.instagram.com/${_vEsc(v.username)}/" target="_blank" rel="nofollow noopener">@${_vEsc(v.username)}</a>
+        <div class="vendor-tags"><span class="vendor-tag ok">Confirmed</span>${(v.categories || []).map(c => `<span class="vendor-tag">${_vEsc(_VENDOR_CAT[c] || c)}</span>`).join('')}</div>
+        <div class="vendor-acts">${v.claimed ? '' : `<a class="vendor-claim" href="${claim}">This is my business</a>`}<a class="vendor-remove" href="${remove}">Remove me</a></div>
+      </div>`;
+    }));
+    count = rows.length;
+    const src = vd.sources || [];
+    document.getElementById('vendorSource').innerHTML = src.length && (vd.vendors || []).length ? 'Vendors announced by ' + src.map(x =>
+      `<a href="${_vEsc(x.permalink)}" target="_blank" rel="nofollow noopener">@${_vEsc(x.organizer)}</a> on ${new Date(x.posted_at).toLocaleDateString([], { month: 'short', day: 'numeric' })}`).join(', ') : '';
+  } else {
+    rows = sellers.map(x => `
     <div class="seller-row">
       <div class="seller-dot"></div>
-      <div class="seller-row-name">${displayName}</div>
-      ${instagram ? `<div class="seller-row-handle">@${instagram}</div>` : ''}
-    </div>`;
-  }).join('');
+      <div class="seller-row-name">${_vEsc(x.name)}</div>
+      ${x.instagram ? `<div class="seller-row-handle">@${_vEsc(x.instagram)}</div>` : ''}
+    </div>`);
+  }
+
+  const noun = vd ? (count === 1 ? 'Vendor' : 'Vendors') : 'Sellers';
+  document.getElementById('sellerLabel').textContent = vd ? "Who's vending" : 'Confirmed Sellers';
+  document.getElementById('sellerNoun').textContent = noun;
+  _rosterCount = count;
+  document.getElementById('sellerCount').textContent = count;
+  const hc = document.getElementById('heroSellerCount'), hl = document.getElementById('heroSellerLbl');
+  if (hc) hc.textContent = count;
+  if (hl) hl.textContent = vd ? noun : 'Sellers';
+
+  if (!rows.length) {
+    roster.innerHTML = `<div style="color:var(--muted);font-size:0.88rem">${vd ? 'Vendor list coming soon.' : 'No sellers confirmed yet.'}</div>`;
+    return;
+  }
+  roster.innerHTML = rows.join('');
   // At-show info notice — guard against duplicate injection on second renderPage() call
-  if (!document.getElementById('sellerAtShowNotice')) document.getElementById('sellerRoster').insertAdjacentHTML('afterend',
+  if (!document.getElementById('sellerAtShowNotice')) roster.insertAdjacentHTML('afterend',
     `<div id="sellerAtShowNotice" style="margin-top:1.2rem;display:flex;align-items:flex-start;gap:0.75rem;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:1rem 1.1rem">
       <span style="font-size:1.3rem;flex-shrink:0">📍</span>
       <div>

@@ -193,6 +193,38 @@ try {
   res = await page.goto(BASE + '/s/nope');
   check('show page: unknown show → 404', res.status() === 404);
 
+  // ── who's vending (show vendor directory; off by default, ?show_vendors=1 on one page) ──
+  await page.goto(BASE + '/s/monster-show-2026');
+  check('vendors: off by default (no section, Dealers as before)', (await page.locator('.vendors').count()) === 0
+    && (await page.locator('.find').count()) === 0
+    && /Dealers \(2\)/.test(await page.textContent('.dealers h2')));
+  await page.goto(BASE + '/s/monster-show-2026?show_vendors=1');
+  const vtxt = await page.textContent('.vendors');
+  check('vendors: count = dealers + announced, a CardShow dealer shown once', /Who's vending \(4\)/.test(vtxt)
+    && (await page.locator('.vendor-row').count()) === 2 && !/dealer_a_ig/.test(vtxt), vtxt);
+  check('vendors: the dealer the organizer announced says Confirmed', /Confirmed/.test(await page.textContent('.dealer-chip >> nth=0')));
+  check('vendors: name, Instagram link, categories', /Z Cards/.test(vtxt) && /Pokémon & TCG/.test(vtxt)
+    && (await page.getAttribute('.vendor-row >> nth=0 >> .vendor-ig', 'href')) === 'https://www.instagram.com/zcards/');
+  check('vendors: claim only for unclaimed, remove-me on every row', (await page.locator('.vendor-claim').count()) === 1
+    && (await page.locator('.vendor-remove').count()) === 2 && /mailto:support@getcardshow\.com/.test(await page.getAttribute('.vendor-claim', 'href')));
+  check('vendors: source credit links the post', (await page.getAttribute('.vendor-source a', 'href')) === 'https://www.instagram.com/p/ABC124/'
+    && /Announced by @monstershow on Oct 2/.test(await page.textContent('.vendor-source')));
+  {
+    const ftxt = (await page.textContent('.find')).replace(/\s+/g, ' ');
+    check("what you'll find: vendors per category (dealer listings + organizer tags), unsorted noted",
+      /Sports\s*2 vendors/.test(ftxt) && /Pokémon & TCG\s*3 vendors/.test(ftxt) && (await page.locator('.find-tile').count()) === 2
+      && /1 more vendor not sorted yet/.test(ftxt) && /more than one kind/.test(ftxt), ftxt);
+  }
+  check('vendors: no sideways scroll', await noSideScroll());
+  {
+    const small = await page.$$eval('.vendor-row a', as => as.filter(a => a.getBoundingClientRect().height < 43.5).length);
+    check('vendors: links are 44px tall', small === 0, String(small));
+  }
+  await page.goto(BASE + '/s/bay-area-card-show-2026?show_vendors=1');
+  check('vendors: empty → "Vendor list coming soon" (missing function is ignored)', /Vendor list coming soon/.test(await page.textContent('.vendors')));
+  check("what you'll find: empty show says coming soon, no tiles", /Vendor list coming soon/.test(await page.textContent('.find'))
+    && (await page.locator('.find-tile').count()) === 0);
+
   // ── storefront filters ──
   await page.goto(BASE + '/d/dealer_a');
   await page.fill('#storeFilters [name=q]', 'zzz');
