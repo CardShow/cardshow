@@ -8148,12 +8148,16 @@ screenshots. Vendor lists per show: Remove / Restore / Make public / Hide everyw
   **Remove me**, both `mailto:support@getcardshow.com` until Phase 4), "Announced by @organizer on Dec 9" linked to the post.
   A missing `get_show_vendors` is ignored.
 - show.html: `SHOW_VENDORS_UI_LAUNCHED = false` constant, `?show_vendors=1` / `=0` per browser (localStorage `showVendorsTest`);
-  `#vendorsSection` below the seller roster, same rules (a vendor who is one of the show's sellers is left out).
+  the seller roster becomes one "Who's vending" list (`renderSellerRoster()`): the show's CardShow sellers first ("Cards on
+  CardShow", plus Confirmed when the organizer announced them), then announced vendors not among them; the heading and hero
+  count say Vendors. Off: the old "Confirmed Sellers" list.
+- **Same vendor once:** `get_show_vendors` returns `dealer_handle` = the seller who verified that Instagram account, else a seller
+  **in that show** whose profile Instagram is that handle. Both pages leave that vendor out of the announced rows.
 - `meta-graph-health` `{test:'discover', username}`: business discovery on any professional account (name, bio, last 5 posts' fields,
   whether `media_url` / children came back, whether captions keep "@"). **Run it on socalcardcon, westcoasthobbyexpo and the LACS
   account before the pilot** (the Phase 0 live checks).
 
-**Tests:** `show-vendors.test.sh` (38 SQL checks, on the CSF test database + Instagram listings), `show-vendors.test.mjs` (35: job,
+**Tests:** `show-vendors.test.sh` (40 SQL checks, on the CSF test database + Instagram listings), `show-vendors.test.mjs` (35: job,
 API, helpers with Graph / Claude / DB faked), `show-vendors.e2e.mjs` (admin tab + show.html, iPhone 13 / Pixel 7 / Desktop Chrome),
 10 checks in `buyer/test/site.e2e.mjs`. `tests/show-mode/mock-supabase.js` gained `window.__rpcHook` (a test can answer any RPC).
 `csf-feed.e2e.mjs` fails at "show feed: last sync…" on the branch before this change too (not caused here).

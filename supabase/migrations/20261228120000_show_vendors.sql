@@ -435,11 +435,14 @@ begin
       left join public.organizer_posts p on p.id = sv.source_post_id
       left join public.organizer_accounts o on o.id = p.organizer_id
      where sv.show_id = $1 and sv.status = 'confirmed' and not sv.suppressed and not vp.suppressed $q$,
-    case when v_has_dsa then
+    -- else a seller in this show whose profile Instagram is that handle, so the two lists can show them once.
+    'coalesce(' || case when v_has_dsa then
       '(select se.handle from public.dealer_social_accounts d join public.sellers se on se.id = d.seller_id
          where d.platform = ''instagram'' and d.username = vp.username and d.verified_at is not null
            and d.revoked_at is null limit 1)'
-    else 'null::text' end)
+    else 'null::text' end || ',
+      (select se.handle from public.show_sellers ss join public.sellers se on se.id = ss.seller_id
+        where ss.show_id = $1 and lower(ltrim(btrim(coalesce(se.instagram, '''')), ''@'')) = vp.username limit 1))')
     into v_vendors using p_show_id;
 
   select coalesce(jsonb_agg(x order by x.posted_at desc nulls last), '[]'::jsonb) into v_sources from (
