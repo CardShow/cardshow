@@ -8138,7 +8138,7 @@ waits for App Review. **Phase 1 is built; stop for review before Phase 2.**
 screenshots, uploaded to the bucket first); posts being read poll every 4s for 3 minutes. Review card: what was read, % sure, notes,
 show picker (likely shows first, then all shows from 30 days ago on), caption, one row per vendor (include, handle, name,
 Confirmed · public / Likely · not public, category chips, badges Found on Instagram / Not found (personal account?) / Read from the
-image / No handle in the post, bio), + Add a vendor, **Publish N vendors (M public)**, Read again, Ignore. Publishing deletes the
+image / No handle in the post, bio), + Add a vendor, **Publish N vendors (M public)**, Read again, Ignore. An ignored post sits under Done with Read again; adding its link again also reopens and reads it (a failed one too). Publishing deletes the
 screenshots. Vendor lists per show: Remove / Restore / Make public / Hide everywhere, links to both show pages with `?show_vendors=1`.
 
 **Public section** (behind flags; with nothing published it says "Vendor list coming soon."):
@@ -8153,7 +8153,7 @@ screenshots. Vendor lists per show: Remove / Restore / Make public / Hide everyw
   whether `media_url` / children came back, whether captions keep "@"). **Run it on socalcardcon, westcoasthobbyexpo and the LACS
   account before the pilot** (the Phase 0 live checks).
 
-**Tests:** `show-vendors.test.sh` (38 SQL checks, on the CSF test database + Instagram listings), `show-vendors.test.mjs` (31: job,
+**Tests:** `show-vendors.test.sh` (38 SQL checks, on the CSF test database + Instagram listings), `show-vendors.test.mjs` (35: job,
 API, helpers with Graph / Claude / DB faked), `show-vendors.e2e.mjs` (admin tab + show.html, iPhone 13 / Pixel 7 / Desktop Chrome),
 10 checks in `buyer/test/site.e2e.mjs`. `tests/show-mode/mock-supabase.js` gained `window.__rpcHook` (a test can answer any RPC).
 `csf-feed.e2e.mjs` fails at "show feed: last sync…" on the branch before this change too (not caused here).

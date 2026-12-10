@@ -45,7 +45,7 @@ async function svaApi(action, payload = {}) {
     const msg = { disabled: 'Show vendors is switched off on this site (SHOW_VENDORS_ENABLED).', bad_link: 'That isn\'t an Instagram post link.',
       bad_organizer: 'Enter the organizer\'s Instagram handle.', link_required: 'Add a post link, or the caption and screenshots.',
       nothing_to_read: 'Add the caption or at least one screenshot.', platform_owner_only: 'Only the platform owner can do this.',
-      not_rereadable: 'This post was already published or ignored.' }[body.error];
+      not_rereadable: 'This post was already published.' }[body.error];
     throw new Error(msg || body.error || ('Request failed (' + res.status + ')'));
   }
   return body;
@@ -136,7 +136,8 @@ async function svaSubmit() {
     }
     const r = await svaApi('intake', { post: { id, organizer, permalink: link || null, caption: caption || null,
       posted_at: posted ? posted + 'T12:00:00' : null, image_paths: paths } });
-    if (r.duplicate) showToast('That post was already added', 'var(--accent)');
+    if (r.reopened) showToast('You ignored that post before. Reading it again…', 'var(--accent)');
+    else if (r.duplicate) showToast('That post was already added', 'var(--accent)');
     else showToast(r.reading ? 'Reading the post… it shows up below in a minute' : 'Added. Use Read again if it doesn\'t start', 'var(--accent)');
     ['svaLink', 'svaCaption', 'svaPosted'].forEach(k => { document.getElementById(k).value = ''; });
     document.getElementById('svaFiles').value = ''; svaFilesChanged(document.getElementById('svaFiles'));
@@ -399,6 +400,7 @@ function svaRender() {
     ${done.length ? `<details class="sva-done"><summary class="sva-h">Done (${done.length})</summary>${done.map(p =>
       `<div class="sva-listrow"><div>@${svaEsc(p.organizer)} · ${svaEsc(svaDate(p.posted_at || p.created_at, true))}
        ${p.status === 'published' ? `→ ${svaEsc(p.show_name || '')}` : '<span class="si-chip">Ignored</span>'}</div>
-       ${p.permalink ? `<a href="${svaEsc(p.permalink)}" target="_blank" rel="noopener">View post</a>` : ''}</div>`).join('')}</details>` : ''}`;
+       <div>${p.permalink ? `<a href="${svaEsc(p.permalink)}" target="_blank" rel="noopener">View post</a>` : ''}
+       ${p.status === 'ignored' ? ` <button class="btn btn-ghost" onclick="svaReread('${svaEsc(p.id)}')">Read again</button>` : ''}</div></div>`).join('')}</details>` : ''}`;
   open.forEach(p => { if (_svaDrafts[p.id]) svaUpdatePublishBtn(p.id); });
 }

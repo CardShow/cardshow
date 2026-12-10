@@ -260,5 +260,25 @@ ok('05 suggestedStatus', SV.suggestedStatus({ handle: 'a', found: true, evidence
     && sent.o.headers['x-cardshow-show-vendors'] === SV.jobToken('svc-key'));
 }
 
+// ── An ignored post added again, or Read again on it ───────────────────────────────────────────────────────────
+{
+  const updates = [];
+  const mkDb = (status) => ({
+    rpc: async () => ({ data: { ok: true, duplicate: true, post_id: 'a0000000-0000-0000-0000-000000000009', status }, error: null }),
+    from: () => { const q = { _in: null, update(v) { q.v = v; return q; }, eq() { return q; }, in(c, vals) { q._in = vals; return q; },
+      select: async () => { updates.push({ v: q.v, allowed: q._in }); return { data: q._in.includes(status) ? [{ id: 'x' }] : [], error: null }; } }; return q; } });
+  const kicks = [];
+  const call = (db, body) => A.handle({ httpMethod: 'POST', headers: {}, body: JSON.stringify(body) },
+    { db, user: { id: 'u' }, base: 'x', kick: async (b, id) => { kicks.push(id); return true; } });
+  const r = JSON.parse((await call(mkDb('ignored'), { action: 'intake', post: { organizer: 'socalcardcon', permalink: 'https://www.instagram.com/p/DgwUgItlniU/' } })).body);
+  ok('30 adding an ignored post again reopens it and reads it', r.reopened === true && r.reading === true && updates[0].v.status === 'new' && kicks.length === 1);
+  const r2 = JSON.parse((await call(mkDb('review'), { action: 'intake', post: { organizer: 'socalcardcon', permalink: 'https://www.instagram.com/p/DgwUgItlniU/' } })).body);
+  ok('31 adding a post that is waiting for review again changes nothing', r2.reopened === false && r2.reading === false && kicks.length === 1);
+  const r3 = await call(mkDb('ignored'), { action: 'reread', post_id: 'a0000000-0000-0000-0000-000000000009' });
+  ok('32 Read again works on an ignored post', r3.statusCode === 200 && kicks.length === 2);
+  const r4 = await call(mkDb('published'), { action: 'reread', post_id: 'a0000000-0000-0000-0000-000000000009' });
+  ok('33 Read again is still refused for a published post', r4.statusCode === 409);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

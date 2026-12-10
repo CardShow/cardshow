@@ -5,7 +5,7 @@
 // POST (Authorization: Bearer <platform owner's session token>)
 //   { action: 'intake', post: { id, organizer, permalink?, caption?, posted_at?, image_paths?[] } }
 //        → show_vendors_intake() + starts show-vendors-parse-background → { ok, post_id, duplicate, status }
-//   { action: 'reread', post_id }  → back to 'new' and read again (not for published posts)
+//   { action: 'reread', post_id }  → back to 'new' and read again (ignored posts too; not published ones)
 // Needs SHOW_VENDORS_ENABLED=true, SUPABASE_URL, SUPABASE_SERVICE_KEY.
 
 const { createClient } = require('@supabase/supabase-js');
@@ -58,13 +58,20 @@ async function handle(event, deps = {}) {
       intake: Array.isArray(post.image_paths) && post.image_paths.length ? 'screenshot' : (post.permalink ? 'link' : 'screenshot') } });
     if (error) return json(500, { error: error.message });
     if (data?.error) return json(400, data);
-    const kicked = data.duplicate ? false : await doKick(base, data.post_id);
-    return json(200, Object.assign({}, data, { reading: kicked }));
+    // Adding a post again that was ignored or failed opens it again and reads it.
+    let reopened = false;
+    if (data.duplicate && ['ignored', 'failed'].includes(data.status)) {
+      const { data: rows } = await db.from('organizer_posts').update({ status: 'new', error: null, updated_at: new Date().toISOString() })
+        .eq('id', data.post_id).in('status', ['ignored', 'failed']).select('id');
+      reopened = !!(rows && rows.length);
+    }
+    const kicked = data.duplicate && !reopened ? false : await doKick(base, data.post_id);
+    return json(200, Object.assign({}, data, { reopened, reading: kicked }));
   }
   if (b.action === 'reread') {
     if (!/^[0-9a-f-]{36}$/i.test(String(b.post_id || ''))) return json(400, { error: 'post_id' });
     const { data, error } = await db.from('organizer_posts').update({ status: 'new', error: null, updated_at: new Date().toISOString() })
-      .eq('id', b.post_id).in('status', ['review', 'failed', 'new', 'parsed', 'parsing']).select('id');
+      .eq('id', b.post_id).in('status', ['review', 'failed', 'new', 'parsed', 'parsing', 'ignored']).select('id');
     if (error) return json(500, { error: error.message });
     if (!data || !data.length) return json(409, { error: 'not_rereadable' });
     return json(200, { ok: true, reading: await doKick(base, b.post_id) });
