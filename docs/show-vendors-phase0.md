@@ -44,7 +44,7 @@ Run the call above for `socalcardcon`, `westcoasthobbyexpo` and the LACS account
 |---|---|---|---|---|---|
 | socalcardcon | yes (SoCal Card Con, website socalcardcon.expofp.com) | 5,424 | all carousels of 2, Dec 2026, "⭐ Vendor…" spotlights | every carousel image returned | none |
 | westcoasthobbyexpo | yes (West Coast Hobby Expo, website westcoasthobbyexpo.com) | 308 | all carousels of 3, Dec 2026, one vendor named per post ("Cozy Q…", "Akuma P…") | every carousel image returned | none |
-| LACS | not run (handle not given yet) | | | | |
+| lacardshow | yes (LA CARD SHOW) | 857 | carousels of 2 to 5, Dec 2026: signing-guest posts ("ISAAC BRU…", "ERIC DICK…", "NWA's OG…") and show news ("LACS IS T…", "The LACS…") | every carousel image returned | none |
 
 What this means:
 - Both organizers can be added **by link**, and the screenshots come with it (no manual screenshots needed).
@@ -52,6 +52,8 @@ What this means:
 - Captions have no `@` (as expected), so handles are read as plain words and confirmed with a lookup.
 - A link is found among the organizer's **last 50 posts**. SoCal posts many times a day in show week, so add its
   posts the same day or use caption + screenshots for older ones. Phase 2's collector removes the problem.
+- LACS's latest posts announce **signing guests**, not vendors. The parser should mark those "not a vendor
+  announcement" (worth checking on the first real one); only add LACS posts that list vendors.
 - Collab posts weren't checked (none in the last 5).
 
 Because `@` is stripped, handle detection can't rely on "@". Phase 2 parses candidate handles with Claude (it knows
