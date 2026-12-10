@@ -218,7 +218,14 @@ begin
   with c as (
     select s.id, s.name, s.start_date, s.end_date, s.city, s.state, s.venue,
            exists (select 1 from public.organizer_shows os where os.organizer_id = v_org and os.show_id = s.id) as remembered,
-           case when v_name is null then 0 else similarity(public._csf_norm_name(s.name), v_name) end as sim,
+           -- Organizers add a venue or theme to the show's name ("West Coast Hobby Expo - Lakewood Center Card &
+           -- Collectibles Show"), so a show name found whole inside the post's name (or the reverse) counts too,
+           -- when the shorter one is 10+ characters. It counts as 0.85, so an exact name still wins over a longer one.
+           case when v_name is null then 0
+                else greatest(similarity(public._csf_norm_name(s.name), v_name),
+                       case when least(length(public._csf_norm_name(s.name)), length(v_name)) >= 10
+                            then 0.85 * greatest(word_similarity(public._csf_norm_name(s.name), v_name),
+                                                 word_similarity(v_name, public._csf_norm_name(s.name))) else 0 end) end as sim,
            (v_city is not null and lower(btrim(coalesce(s.city, ''))) = v_city) as same_city,
            (v_venue is not null and similarity(lower(coalesce(s.venue, '')), v_venue) >= 0.5) as same_venue,
            (v_state is not null and upper(btrim(coalesce(s.state, ''))) = v_state) as same_state

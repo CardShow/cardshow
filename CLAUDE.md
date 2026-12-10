@@ -8110,7 +8110,7 @@ waits for App Review. **Phase 1 is built; stop for review before Phase 2.**
 - `show_vendors_intake(p_post)`: organizer handle required; a link must be an Instagram post (normalized to `/p/<code>/`, same post
   twice → `duplicate`); screenshot paths must be in the post's own folder; ≤10; caption ≤2,200. Creates the organizer account.
 - `show_vendors_match_show(p)`: a show this organizer was matched to before that overlaps the dates (`method 'organizer'`), else
-  name similarity ≥0.6 (`_csf_norm_name`) + dates overlap (no dates: starts within 45 days of the post) + place agrees (same city,
+  name similarity ≥0.6 (`_csf_norm_name`; a show name found whole inside the post's longer name counts 0.85) + dates overlap (no dates: starts within 45 days of the post) + place agrees (same city,
   similar venue, or same state when the post names neither) and no other place-ok show within 0.1. Returns up to 6 candidates.
   **Never creates a show** (CSF lists most; "Not listed? Add it in Show Directory" in review).
 - `show_vendors_publish(post, show, vendors[])`: upserts profiles (fills missing fields; categories when given), adds or updates
@@ -8153,7 +8153,7 @@ screenshots. Vendor lists per show: Remove / Restore / Make public / Hide everyw
   whether `media_url` / children came back, whether captions keep "@"). **Run it on socalcardcon, westcoasthobbyexpo and the LACS
   account before the pilot** (the Phase 0 live checks).
 
-**Tests:** `show-vendors.test.sh` (36 SQL checks, on the CSF test database + Instagram listings), `show-vendors.test.mjs` (29: job,
+**Tests:** `show-vendors.test.sh` (38 SQL checks, on the CSF test database + Instagram listings), `show-vendors.test.mjs` (29: job,
 API, helpers with Graph / Claude / DB faked), `show-vendors.e2e.mjs` (admin tab + show.html, iPhone 13 / Pixel 7 / Desktop Chrome),
 10 checks in `buyer/test/site.e2e.mjs`. `tests/show-mode/mock-supabase.js` gained `window.__rpcHook` (a test can answer any RPC).
 `csf-feed.e2e.mjs` fails at "show feed: last sync…" on the branch before this change too (not caused here).

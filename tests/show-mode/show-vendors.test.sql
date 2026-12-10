@@ -76,6 +76,14 @@ select pg_temp.ok('17 wrong city → no match',
   public.show_vendors_match_show(jsonb_build_object('name', 'SoCal Card Con', 'date_from', current_date + 2,
     'city', 'Dallas', 'state', 'TX'))->>'show_id' is null);
 
+select pg_temp.ok('17b long post name with the venue in it → matched (Dec 10 WCHE post)',
+  (select r->>'show_id' = 'sv_wche' and r->>'method' = 'name' from (select public.show_vendors_match_show(jsonb_build_object(
+     'name', 'West Coast Hobby Expo – Lakewood Center Card & Collectibles Show', 'date_from', current_date + 2,
+     'venue', 'Lakewood Center Mall', 'city', 'Lakewood', 'state', 'CA')) r) x));
+select pg_temp.ok('17c a short generic name doesn''t match inside a long one',
+  public.show_vendors_match_show(jsonb_build_object('name', 'Card Show', 'date_from', current_date + 2,
+    'city', 'Lakewood', 'state', 'CA'))->>'method' is distinct from 'name');
+
 -- ── Publishing ─────────────────────────────────────────────────────────────────────────────────────────────────
 select pg_temp.ok('18 a post not read yet can''t be published',
   public.show_vendors_publish(current_setting('sv.p1')::uuid, 'sv_socal', '[]')->>'error' = 'not_read_yet');
