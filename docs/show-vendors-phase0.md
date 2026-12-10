@@ -26,7 +26,7 @@ item below is one Graph API Explorer call (or a small `meta-graph-health` test a
 - **More access** (collaborators, a vendor's own media) needs the account owner's token: an organizer or dealer
   logging in with Facebook Login for Business or Instagram Login. Both need App Review for live users (see 3–4).
 
-## 2. Live test (to run)
+## 2. Live test
 
 Run the call above for `socalcardcon`, `westcoasthobbyexpo` and the LACS account. What to expect and check:
 
@@ -37,6 +37,22 @@ Run the call above for `socalcardcon`, `westcoasthobbyexpo` and the LACS account
 | `media_url` | missing for some reels (copyrighted audio) and when the owner restricted it | count misses |
 | `@` in captions | stripped ("socalcardcon", not "@socalcardcon") because we don't administer the account | confirm on a vendor-spotlight post |
 | collab posts | a collab post shows on both grids; check it comes back in the **organizer's** media even when the vendor is the post's owner | key for Phase 2 recall |
+
+**Results (2026-12-10, deploy preview of CardShow/cardshow#113, `{test:'discover'}`):**
+
+| Account | Found | Total posts | Last 5 posts | Images | `@` in captions |
+|---|---|---|---|---|---|
+| socalcardcon | yes (SoCal Card Con, website socalcardcon.expofp.com) | 5,424 | all carousels of 2, Dec 2026, "⭐ Vendor…" spotlights | every carousel image returned | none |
+| westcoasthobbyexpo | yes (West Coast Hobby Expo, website westcoasthobbyexpo.com) | 308 | all carousels of 3, Dec 2026, one vendor named per post ("Cozy Q…", "Akuma P…") | every carousel image returned | none |
+| LACS | not run (handle not given yet) | | | | |
+
+What this means:
+- Both organizers can be added **by link**, and the screenshots come with it (no manual screenshots needed).
+- Both post **one vendor per post** in show week, so each post adds one vendor; the parser handles that already.
+- Captions have no `@` (as expected), so handles are read as plain words and confirmed with a lookup.
+- A link is found among the organizer's **last 50 posts**. SoCal posts many times a day in show week, so add its
+  posts the same day or use caption + screenshots for older ones. Phase 2's collector removes the problem.
+- Collab posts weren't checked (none in the last 5).
 
 Because `@` is stripped, handle detection can't rely on "@". Phase 2 parses candidate handles with Claude (it knows
 the post is a vendor announcement) and confirms each one with a business discovery lookup. Words like "vendor",
