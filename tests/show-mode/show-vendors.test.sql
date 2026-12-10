@@ -118,6 +118,17 @@ select pg_temp.ok('23b public list: a seller in the show whose profile Instagram
   (select v->>'dealer_handle' from jsonb_array_elements(public.get_show_vendors('sv_socal')->'vendors') v where v->>'username' = 'vintagevault') = 'vault_seller');
 select pg_temp.ok('23c ...but not for a show they aren''t in',
   not exists (select 1 from show_sellers where show_id = 'sv_wche' and seller_id = '5f000000-0000-0000-0000-000000000002'));
+reset role; reset session authorization;
+insert into inventory (id, seller_id, card_title, price, status, listing_status, category, subcategory) values
+  ('5f100000-0000-0000-0000-000000000001', '5f000000-0000-0000-0000-000000000002', 'Charizard PSA 9', 100, 'Available', 'active', 'TCG', 'Pokémon'),
+  ('5f100000-0000-0000-0000-000000000002', '5f000000-0000-0000-0000-000000000002', 'Wemby RC', 50, 'Available', 'active', null, 'Basketball'),
+  ('5f100000-0000-0000-0000-000000000003', '5f000000-0000-0000-0000-000000000002', 'Draft card', 50, 'Available', 'draft', 'Non-Sport', null);
+insert into show_inventory (show_id, card_id) select 'sv_socal', id from inventory where id::text like '5f100000-%';
+set session authorization authenticator; set role anon; set request.jwt.claim.sub = '';
+select pg_temp.ok('23d dealer categories from public listings at the show (category, else subcategory; drafts left out)',
+  public.get_show_vendors('sv_socal')->'dealer_categories'->'vault_seller' @> '["tcg","sports"]'::jsonb
+  and jsonb_array_length(public.get_show_vendors('sv_socal')->'dealer_categories'->'vault_seller') = 2
+  and public.get_show_vendors('sv_wche')->'dealer_categories' = '{}'::jsonb);
 select pg_temp.ok('24 public list: source credit',
   (select s->>'organizer' = 'socalcardcon' and s->>'permalink' = 'https://www.instagram.com/p/ABCDE1/'
      from jsonb_array_elements(public.get_show_vendors('sv_socal')->'sources') s));

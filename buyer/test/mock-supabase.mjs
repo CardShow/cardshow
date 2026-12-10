@@ -124,7 +124,8 @@ export async function start({ port = 0 } = {}) {
             announced_at: '2030-10-01T12:00:00Z', source_permalink: 'https://www.instagram.com/p/ABC123/', organizer: 'monstershow' },
           { username: 'pokepals', display_name: 'Poke Pals', categories: ['tcg'], claimed: true, dealer_handle: null,
             announced_at: '2030-10-02T12:00:00Z', source_permalink: 'https://www.instagram.com/p/ABC124/', organizer: 'monstershow' }],
-          sources: [{ organizer: 'monstershow', permalink: 'https://www.instagram.com/p/ABC124/', posted_at: '2030-10-02T12:00:00Z' }] });
+          sources: [{ organizer: 'monstershow', permalink: 'https://www.instagram.com/p/ABC124/', posted_at: '2030-10-02T12:00:00Z' }],
+          dealer_categories: { dealer_a: ['tcg'] } });
         if (j.p_show_id === 'show_csf77') return send(404, { code: 'PGRST202', message: 'Could not find the function' });
         return send(200, { show_id: j.p_show_id, count: 0, vendors: [], sources: [] });
       }

@@ -8146,7 +8146,10 @@ screenshots. Vendor lists per show: Remove / Restore / Make public / Hide everyw
   Dealers section: CardShow dealers first (chips with table numbers; "Confirmed" when the organizer announced them), then announced
   vendors not already among them (name, @handle → Instagram, Confirmed, categories, **This is my business** (unclaimed only) and
   **Remove me**, both `mailto:support@getcardshow.com` until Phase 4), "Announced by @organizer on Dec 9" linked to the post.
-  A missing `get_show_vendors` is ignored.
+  A missing `get_show_vendors` is ignored. Below it, **What you'll find**: tiles Sports / Pokémon & TCG / Non-sport & more with
+  vendor counts (a vendor can count in more than one): a dealer from `dealer_categories` (from `get_show_vendors`: categories of
+  their public listings at the show, else a known subcategory) plus the organizer's tags; an announced vendor from its own tags;
+  the rest "not sorted yet".
 - show.html: `SHOW_VENDORS_UI_LAUNCHED = false` constant, `?show_vendors=1` / `=0` per browser (localStorage `showVendorsTest`);
   the seller roster becomes one "Who's vending" list (`renderSellerRoster()`): the show's CardShow sellers first ("Cards on
   CardShow", plus Confirmed when the organizer announced them), then announced vendors not among them; the heading and hero
@@ -8161,7 +8164,7 @@ screenshots. Vendor lists per show: Remove / Restore / Make public / Hide everyw
   whether `media_url` / children came back, whether captions keep "@"). **Run it on socalcardcon, westcoasthobbyexpo and the LACS
   account before the pilot** (the Phase 0 live checks).
 
-**Tests:** `show-vendors.test.sh` (40 SQL checks, on the CSF test database + Instagram listings), `show-vendors.test.mjs` (35: job,
+**Tests:** `show-vendors.test.sh` (41 SQL checks, on the CSF test database + Instagram listings), `show-vendors.test.mjs` (35: job,
 API, helpers with Graph / Claude / DB faked), `show-vendors.e2e.mjs` (admin tab + show.html, iPhone 13 / Pixel 7 / Desktop Chrome),
 10 checks in `buyer/test/site.e2e.mjs`. `tests/show-mode/mock-supabase.js` gained `window.__rpcHook` (a test can answer any RPC).
 `csf-feed.e2e.mjs` fails at "show feed: last sync…" on the branch before this change too (not caused here).

@@ -422,6 +422,7 @@ declare
   v_has_dsa boolean := to_regclass('public.dealer_social_accounts') is not null;
   v_vendors jsonb;
   v_sources jsonb;
+  v_dealer_cats jsonb;
 begin
   if not exists (select 1 from public.shows where id = p_show_id) then return jsonb_build_object('error', 'not_found'); end if;
   execute format($q$
@@ -452,7 +453,25 @@ begin
        and exists (select 1 from public.show_vendors sv where sv.source_post_id = p.id and sv.status = 'confirmed' and not sv.suppressed)
      order by o.username, coalesce(p.posted_at, p.created_at) desc) x;
 
-  return jsonb_build_object('show_id', p_show_id, 'count', jsonb_array_length(v_vendors), 'vendors', v_vendors, 'sources', v_sources);
+  -- What each CardShow seller in the show sells (sports / tcg / other), from the categories of their public
+  -- listings at this show, for "What you'll find". Category first, else a known subcategory.
+  select coalesce(jsonb_object_agg(h, cats), '{}'::jsonb) into v_dealer_cats from (
+    select se.handle as h, jsonb_agg(distinct k.c) as cats
+      from public.show_sellers ss join public.sellers se on se.id = ss.seller_id
+      join public.inventory i on i.seller_id = se.id
+      cross join lateral (select case
+           when i.category = 'Sports' then 'sports' when i.category = 'TCG' then 'tcg' when i.category = 'Non-Sport' then 'other'
+           when i.subcategory ~* '^(marvel|star wars|disney|dc|star trek|other non-sport)$' then 'other'
+           when i.subcategory ~* '^(pok[eé]mon|magic|yu-gi-oh|one piece|disney lorcana|lorcana|digimon|dragon ball|gundam|flesh and blood|star wars unlimited|weiss schwarz|union arena|other tcg)' then 'tcg'
+           when i.subcategory ~* '^(baseball|basketball|football|hockey|soccer|golf|boxing|mma|wrestling|racing|tennis|other sport)' then 'sports'
+         end as c) k
+     where ss.show_id = p_show_id and se.handle is not null and k.c is not null
+       and (i.pickup_show_id = p_show_id or exists (select 1 from public.show_inventory si where si.show_id = p_show_id and si.card_id = i.id))
+       and public._listing_is_public(i.status, i.listing_status, i.early_access_until, to_jsonb(i)->>'trust_flag')
+     group by se.handle) d;
+
+  return jsonb_build_object('show_id', p_show_id, 'count', jsonb_array_length(v_vendors), 'vendors', v_vendors, 'sources', v_sources,
+                            'dealer_categories', v_dealer_cats);
 end $$;
 
 drop view if exists public.v_show_vendors_public;
