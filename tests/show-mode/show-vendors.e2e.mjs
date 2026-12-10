@@ -194,12 +194,16 @@ try {
     if (!on) {
       check('show.html: off → the seller list only, no announced vendors', (await p2.textContent('#sellerLabel')) === 'Confirmed Sellers'
         && (await p2.locator('#sellerRoster .seller-row').count()) === 1 && !/Z Cards/.test(t));
+      check('show.html: off → the category tiles count cards, labelled By category', (await p2.textContent('#sportLabel')) === 'By category');
     } else {
       check('show.html: one list: sellers and announced vendors, the seller once', (await p2.textContent('#sellerLabel')) === "Who's vending"
         && (await p2.locator('#sellerRoster .vendor-row').count()) === 3 && (await p2.textContent('#sellerCount')) === '3'
         && (await p2.textContent('#sellerNoun')) === 'Vendors', t);
       const first = await p2.locator('#sellerRoster .vendor-row').first().textContent();
       check('show.html: the CardShow seller comes first, marked as announced too', /tester/i.test(first) && /Cards on CardShow/.test(first) && /Confirmed/.test(first), first);
+      const tiles = await p2.$$eval('#sportGrid .sport-card', els => els.map(e => e.textContent.replace(/\s+/g, ' ').trim()));
+      check('show.html: What you\'ll find counts vendors by category', (await p2.textContent('#sportLabel')) === "What you'll find"
+        && tiles.some(t => /Sports 2 vendors/.test(t)) && tiles.some(t => /Pokémon & TCG 2 vendors/.test(t)) && tiles.length === 2, JSON.stringify(tiles));
       check('show.html: hero counts vendors', (await p2.textContent('#heroSellerCount')) === '3' && (await p2.textContent('#heroSellerLbl')) === 'Vendors');
       check('show.html: categories, claim only for unclaimed, remove-me only on announced vendors', /Pokémon & TCG/.test(t)
         && (await p2.locator('.vendor-claim').count()) === 1 && (await p2.locator('.vendor-remove').count()) === 2);

@@ -8151,6 +8151,10 @@ screenshots. Vendor lists per show: Remove / Restore / Make public / Hide everyw
   the seller roster becomes one "Who's vending" list (`renderSellerRoster()`): the show's CardShow sellers first ("Cards on
   CardShow", plus Confirmed when the organizer announced them), then announced vendors not among them; the heading and hero
   count say Vendors. Off: the old "Confirmed Sellers" list.
+  "Something for everyone" (`renderSportBreakdown()`) is labelled **What you'll find** and counts vendors per category
+  (Sports / Pokémon & TCG / Non-sport & more; a vendor can count in more than one): sellers from their listed cards' categories plus
+  the organizer's categories, announced vendors from theirs; vendors with neither are "not sorted yet". Off: card counts, labelled
+  "By category" (was "By Sport").
 - **Same vendor once:** `get_show_vendors` returns `dealer_handle` = the seller who verified that Instagram account, else a seller
   **in that show** whose profile Instagram is that handle. Both pages leave that vendor out of the announced rows.
 - `meta-graph-health` `{test:'discover', username}`: business discovery on any professional account (name, bio, last 5 posts' fields,
