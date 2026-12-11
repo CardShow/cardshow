@@ -62,6 +62,13 @@ const waUrl = found && store.whatsapp
   ? `https://wa.me/${store.whatsapp}?text=${encodeURIComponent(`Hi ${store.display_name}, I saw your cards on CardShow: ${pageUrl}`)}` : null;
 const igUrl = found && store.instagram ? `https://instagram.com/${encodeURIComponent(store.instagram.replace(/^@/, ''))}` : null;
 const todayIso = new Date().toISOString().slice(0, 10);
+// The dealer's linked X account, for stack-sale outreach. A failed lookup never breaks the storefront.
+let xAcct: any = null;
+if (found) {
+  try { const m = await rpc('get_seller_x_accounts', { p_handles: [store.handle] }); xAcct = m?.[store.handle] || null; } catch { xAcct = null; }
+}
+const xUrl = xAcct?.handle ? `https://x.com/${encodeURIComponent(xAcct.handle)}` : null;
+const xDmUrl = xAcct?.dm_url ? `${xAcct.dm_url}&text=${encodeURIComponent(`Hi ${store.display_name}, I saw your cards on CardShow: ${pageUrl}`)}` : null;
 ---
 <Base title={found ? `${store.display_name}'s cards` : 'Dealer not found'} canonical={found ? store.url : undefined}
       description={found ? `${store.listings} cards for sale from ${store.display_name} on CardShow.` : undefined} noindex={!found || page > 1 || filtered}>
@@ -79,9 +86,11 @@ const todayIso = new Date().toISOString().slice(0, 10);
           <h1>{store.display_name}</h1>
           <p class="muted">@{store.handle} · {store.listings} {store.listings === 1 ? 'card' : 'cards'} listed</p>
           {store.bio && <p class="store-bio">{store.bio}</p>}
-          {(waUrl || igUrl) && (
+          {(waUrl || igUrl || xUrl) && (
             <div class="store-contact">
               {waUrl && <a class="btn btn-primary" href={waUrl} rel="nofollow noopener" target="_blank">Message on WhatsApp</a>}
+              {xDmUrl && <a class="btn" href={xDmUrl} rel="nofollow noopener" target="_blank" data-x-dm>Message on X</a>}
+              {xUrl && <a class="btn" href={xUrl} rel="nofollow noopener" target="_blank" data-x-handle>@{xAcct.handle} on X</a>}
               {igUrl && <a class="btn" href={igUrl} rel="nofollow noopener" target="_blank">Instagram</a>}
             </div>
           )}

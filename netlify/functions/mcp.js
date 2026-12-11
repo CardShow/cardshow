@@ -99,7 +99,7 @@ const TOOLS = [
     name: 'get_event',
     title: 'Get a stack sale',
     description: 'A stack sale (a timed sale on X under a hashtag): name, start and end, whether it is upcoming, live or ended, ' +
-      'the host, the dealers taking part with their card counts and house rules (claim word, offers, shipping, payment kinds), ' +
+      'the host, the dealers taking part with their card counts, X handle (x.handle, x.url) and house rules (claim word, offers, shipping, payment kinds), ' +
       'and how many cards are listed. Then use search_cards with event to search its cards.',
     inputSchema: { type: 'object', properties: { event: { type: 'string', description: 'Slug or hashtag, e.g. thfstack26 or #THFstack26' } }, required: ['event'] },
     annotations: { readOnlyHint: true, openWorldHint: false },

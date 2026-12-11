@@ -1,4 +1,4 @@
--- X stack sales Phase 2 (20261229120000_x_stacks_events.sql). Run with x-stacks-events.test.sh.
+-- X stack sales Phase 2 (20261229120000_x_stacks_events.sql) + X handles (20261230120000_x_stacks_handles.sql). Run with x-stacks-events.test.sh.
 -- Setup copied from dealer-storefront.test.sql. Prints PASS or FAIL per check. Synthetic data only.
 \set ON_ERROR_STOP 1
 alter table inventory add column if not exists sold_date text, add column if not exists sale_notes text;
@@ -79,6 +79,8 @@ create table if not exists public.dealer_payment_methods (dealer_id uuid primary
 \i ../../supabase/migrations/20261228120000_x_stacks.sql
 \i ../../supabase/migrations/20261229120000_x_stacks_events.sql
 \i ../../supabase/migrations/20261229120000_x_stacks_events.sql
+\i ../../supabase/migrations/20261230120000_x_stacks_handles.sql
+\i ../../supabase/migrations/20261230120000_x_stacks_handles.sql
 grant usage on schema public to anon, authenticated, service_role;
 create function pg_temp.ok(label text, cond boolean) returns void language plpgsql as $$
 begin if coalesce(cond, false) then raise notice 'PASS  %', label; else raise notice 'FAIL  %', label; end if; end $$;
@@ -212,3 +214,20 @@ select pg_temp.ok('41 ended events stay public', get_stack_event('thfstack26')->
 reset role; reset session authorization;
 select pg_temp.ok('42 check query returns 9', (select count(*) = 9 from pg_proc where proname in ('stack_event_save', 'list_stack_events', 'stack_event_join',
   'stack_event_leave', 'stack_event_add_listings', 'stack_event_remove_listings', 'get_stack_event', 'my_stack_events', 'dealer_stack_events')));
+
+-- ── X handles on public pages (20261230120000) ──
+set session authorization authenticator;
+set role anon;
+select pg_temp.ok('43 public X accounts by handle: linked sellers only', get_seller_x_accounts(array['dealer_a','dealer_b','dealer_c','nobody'])->'dealer_a'->>'handle' = 'dealer_a_x'
+  and get_seller_x_accounts(array['dealer_a','dealer_b','dealer_c','nobody'])->'dealer_c'->>'url' = 'https://x.com/dealer_c_x'
+  and not (get_seller_x_accounts(array['dealer_b','nobody']) ? 'dealer_b'));
+select pg_temp.ok('44 message link uses the X user id', get_seller_x_accounts(array['dealer_a'])->'dealer_a'->>'dm_url' = 'https://x.com/messages/compose?recipient_id=101');
+select pg_temp.ok('45 sale page dealers carry their X handle', get_stack_event('thfstack26')->'sellers'->0->'x'->>'handle' = 'dealer_c_x');
+select pg_temp.ok('46 the helper is not public', not has_function_privilege('anon', '_xs_seller_x(uuid)', 'execute'));
+reset role; reset session authorization;
+update dealer_social_accounts set revoked_at = now() where seller_id = 'cccccccc-0000-0000-0000-000000000003';
+set session authorization authenticator;
+set role anon;
+select pg_temp.ok('47 a disconnected X account is no longer shown', get_seller_x_accounts(array['dealer_c']) = '{}'::jsonb
+  and coalesce(get_stack_event('thfstack26')->'sellers'->0->'x', 'null'::jsonb) = 'null'::jsonb);
+reset role; reset session authorization;

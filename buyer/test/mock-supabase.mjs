@@ -47,6 +47,10 @@ export function listings() {
   ];
 }
 
+// Dealer A has linked X (dealer B hasn't).
+export const X_DEALER_A = { handle: 'dealera_cards', user_id: '1234567', url: 'https://x.com/dealera_cards',
+  dm_url: 'https://x.com/messages/compose?recipient_id=1234567' };
+
 // A live stack sale with two dealers (dealer A has house rules and a logo).
 export function stackEvent() {
   return { slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['thfstack26', 'thfstacks'], status: 'live', phase: 'live',
@@ -55,6 +59,7 @@ export function stackEvent() {
     host: { handle: 'chuy', display_name: 'Chuy', url: '/d/chuy' },
     sellers: [
       { handle: 'dealer_a', display_name: 'Dealer A', url: '/d/dealer_a', logo_path: 'aaaaaaaa-0000-4000-8000-000000000001/logo-1.png', cards: 1,
+        x: X_DEALER_A,
         payment_kinds: ['paypal'], rules: { claim_word: 'take', accepts_offers: true, takes_beat_offers: true, gs_fee_pct: 0, shipping_rules: [],
           ships_with: 'USPS', holder_not_included: false } },
       { handle: 'dealer_b', display_name: 'Dealer B', url: '/d/dealer_b', cards: 1, payment_kinds: [], rules: null },
@@ -131,6 +136,10 @@ export async function start({ port = 0 } = {}) {
         if (h === 'dealer_a' || h === 'dealer_b') return send(200, [{ slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['thfstack26'],
           url: '/e/thfstack26', phase: 'live', cards: 1, starts_at: iso(now - 3600000), ends_at: iso(now + day) }]);
         return send(200, []);
+      }
+      if (name === 'get_seller_x_accounts') {
+        const hs = (j.p_handles || []).map(h => String(h).toLowerCase());
+        return send(200, hs.includes('dealer_a') ? { dealer_a: X_DEALER_A } : {});
       }
       if (name === 'get_seller_house_rules') {
         const h = String(j.p_handle || '').toLowerCase();

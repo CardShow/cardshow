@@ -168,6 +168,7 @@ js/x-stacks.js                    → Profile → "X stack sales": Connect / Dis
 supabase/migrations/20261229120000_x_stacks_events.sql → X stack sales Phase 2: stack_event_save/join/leave/add_listings, get_stack_event, my_/dealer_/list_stack_events, search_listings event/numbered/auto filters
 js/x-stack-events.js              → Admin "🧵 Stack sales" tab (platform owner) and the seller's Stack sales list + join dialog in Profile (same switch as js/x-stacks.js) — loaded after js/x-stacks.js
 buyer/src/pages/e/[slug].astro / buyer/src/lib/events.js → Stack sale hub /e/<slug> on the buyer site (proxied by _redirects)
+supabase/migrations/20261230120000_x_stacks_handles.sql → sellers' linked X handle + Message on X link: _xs_seller_x(), get_seller_x_accounts(handles), hub sellers carry x
 buyer/src/lib/houseRules.js / buyer/src/components/HouseRules.astro → "House rules" card on /d/<handle> (and the event hub from Phase 2); same lines as xsRulesLines() in js/x-stacks.js
 docs/ebay-integration-plan.md     → eBay backlog plan: comps, cross-listing, two-way delisting (not started)
 supabase/migrations/20261216120000_mcp_seller_phase3b.sql → Seller MCP Phase 3b: mcp_add_cards (details an assistant read from a chat photo), mcp_photo_links + mcp_photo_upload_link, photo batches 'collecting'
@@ -504,6 +505,7 @@ Until it runs, Profile → X stack sales (test switch only) says it's being set 
 storefronts show no House rules card. Its check query returns 6.
 Then `supabase/migrations/20261229120000_x_stacks_events.sql` (Phase 2: events, joining, the hub, event search filters; after the
 dealer storefront migration too). Until it runs, the Stack sales tab and list say they're being set up and `/e/<slug>` pages 404. Check query returns 9.
+Then `supabase/migrations/20261230120000_x_stacks_handles.sql` (sellers' X handles on buyer pages). Until it runs, pages simply show no X links. Check query returns 2.
 
 Required for Instagram listings (see "Instagram posts to listings"), after the marketplace migrations and the Show Mode
 sales migration: `supabase/migrations/20261219120000_ig_listings.sql`. Until it runs, Profile → Instagram listings says it's being
@@ -8204,7 +8206,26 @@ turned into the slug). Instructions mention stack sales. 5 tools now.
 - Events in sitemap.xml.
 - Hosts inviting sellers (status `invited` is unused).
 
-**Next:** Phase 3 (reading stack sale posts from X: hashtag search with the app's bearer token, daily budget).
+### X handles on buyer pages (session 2026-12-11)
+Stephen asked for the seller's X handle in card details for outreach, and a buying flow in the marketplace alongside X. Plan agreed
+(decisions 2026-12-11): (1) X handles on public pages, (2) Take + Stacks + checkout through orders (buyers don't need to link X; the
+X handle is asked at checkout, prefilled when linked; first claim wins, no seller confirm window), (3) read sellers' X posts into
+cards, (4) read "take" replies on X every ~5 minutes during live sales within the daily budget. **Step 1 is built:**
+- **Migration `20261230120000_x_stacks_handles.sql`** (after Phase 2; re-runnable; check query returns 2): `_xs_seller_x(seller)`
+  (not public): the verified, unrevoked X account as `{handle, user_id, url, dm_url}` (`dm_url` =
+  `https://x.com/messages/compose?recipient_id=<x_user_id>`). `_xs_seller_brief()` adds `x`, so `get_stack_event()` sellers carry it.
+  `get_seller_x_accounts(handles[])` (anon; max 50): `{handle: x}` for linked sellers only. Only what the seller made public by
+  linking; nothing about payments.
+- **Buyer site:** card page: "Message @handle on X" (prefilled with the card and its link) in How to buy and a "Dealer on X" row in
+  the details; storefront: "Message on X" + "@handle on X" next to WhatsApp / Instagram; hub: @handle under each dealer tile, and
+  the dealer box has "@handle on X" / "Message on X". A failed lookup never breaks a page. X's DM link only opens a chat when the
+  dealer accepts messages from people they don't follow.
+- **MCP:** `get_event` dealers include `x` (described in the tool).
+- **Tests:** `x-stacks-events.test.sh` 43–47 (47 now), `buyer/test/site.e2e.mjs` +5 (iPhone 13, Pixel 7, Desktop Chrome), `x-stacks-mcp.test.mjs` 11.
+- **Preview gotcha:** the main site's `_redirects` proxies `/e/*` to buyer **production**, so on a main-site deploy preview the sale page
+  404s until the buyer site is deployed from main; test on `deploy-preview-<PR>--cardshow-buyer.netlify.app/e/<slug>`.
+
+**Next:** step 2 (Take + Stacks + checkout), then Phase 3 (reading stack sale posts from X).
 
 ## Dealer storefront (session 2026-12-09)
 Every seller has a public page of their listed cards at **getcardshow.com/d/<handle>** (the buyer site's storefront,

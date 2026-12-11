@@ -12,7 +12,8 @@ const event = { id: 'e1', slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['
   starts_at: '2026-12-12T17:00:00Z', ends_at: '2026-12-14T05:00:00Z', cards: 3, sellers_count: 1,
   host: { handle: 'chuy', display_name: 'Chuy', url: '/d/chuy' },
   sellers: [{ handle: 'dealer_a', display_name: 'Dealer A', url: '/d/dealer_a', logo_path: 'a/logo.jpg', cards: 3,
-    rules: { claim_word: 'take', accepts_offers: true }, payment_kinds: ['paypal'] }] };
+    rules: { claim_word: 'take', accepts_offers: true }, payment_kinds: ['paypal'],
+    x: { handle: 'dealera_cards', url: 'https://x.com/dealera_cards', dm_url: 'https://x.com/messages/compose?recipient_id=1' } }] };
 const calls = [];
 const data = { rpc: async (name, args) => {
   calls.push([name, args]);
@@ -37,6 +38,7 @@ check('get_event: links absolute with ref, hashtags with #', e.url === 'https://
   && e.sellers[0].url === 'https://getcardshow.com/d/dealer_a?ref=agent-claude-user' && e.hashtags[0] === '#thfstack26');
 check('get_event: house rules and payment kinds, no ids or logo paths', e.sellers[0].rules.claim_word === 'take'
   && e.sellers[0].payment_kinds[0] === 'paypal' && !('id' in e) && !('logo_path' in e.sellers[0]));
+check('get_event: dealer X handle passed through for outreach', e.sellers[0].x?.handle === 'dealera_cards' && e.sellers[0].x.url === 'https://x.com/dealera_cards');
 r = await call('get_event', { event: 'nope' });
 check('get_event: unknown → not_found', r.structuredContent.error === 'not_found');
 r = await call('get_event', { event: 'bad tag!' });

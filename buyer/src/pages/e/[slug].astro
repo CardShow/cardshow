@@ -105,6 +105,7 @@ const description = found ? `${ev.name} (${tags.join(' ')}): ${ev.cards} cards f
               <a class={on ? 'ev-seller on' : 'ev-seller'} href={qs({ seller: s.handle, page: null })} aria-current={on ? 'true' : undefined}>
                 {logo ? <img class="ev-av" src={logo} alt="" width="44" height="44" loading="lazy" /> : <span class="ev-av">{initials(s.display_name)}</span>}
                 <span class="ev-sn">{s.display_name}</span>
+                {s.x?.handle && <span class="ev-sx" data-x-handle>@{s.x.handle}</span>}
                 <span class="ev-sc">{s.cards} {s.cards === 1 ? 'card' : 'cards'}</span>
               </a>
             );
@@ -114,6 +115,12 @@ const description = found ? `${ev.name} (${tags.join(' ')}): ${ev.cards} cards f
       {sellerNow && (
         <div class="ev-dealer">
           <p><b>{sellerNow.display_name}</b> · <a href={sellerNow.url}>See all their cards</a></p>
+          {sellerNow.x?.handle && (
+            <p class="ev-dx">
+              <a class="btn" href={`https://x.com/${encodeURIComponent(sellerNow.x.handle)}`} rel="nofollow noopener" target="_blank" data-x-handle>@{sellerNow.x.handle} on X</a>
+              {sellerNow.x.dm_url && <a class="btn" href={`${sellerNow.x.dm_url}&text=${encodeURIComponent(`Hi! I'm looking at your cards in the ${ev.name} sale on CardShow.`)}`} rel="nofollow noopener" target="_blank" data-x-dm>Message on X</a>}
+            </p>
+          )}
           <HouseRules data={{ rules: sellerNow.rules, payment_kinds: sellerNow.payment_kinds }} />
           {!sellerNow.rules && <p class="muted">This dealer hasn't posted house rules on CardShow. Check their posts on X.</p>}
         </div>
@@ -184,6 +191,9 @@ const description = found ? `${ev.name} (${tags.join(' ')}): ${ev.cards} cards f
   .ev-av { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; background: var(--card, #131828); display: flex; align-items: center;
     justify-content: center; font-weight: 700; }
   .ev-sn { font-size: 0.85rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ev-sx { font-size: 0.75rem; color: var(--accent); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ev-dx { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ev-dx .btn { min-height: 44px; display: inline-flex; align-items: center; color: inherit; }
   .ev-sc { font-size: 0.75rem; color: var(--muted-text, #9aa3c2); }
   .ev-dealer p { margin: 0 0 8px; }
   .ev-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 0 0 12px; }
