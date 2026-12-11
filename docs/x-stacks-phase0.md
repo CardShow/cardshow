@@ -45,16 +45,20 @@ X versions that share the private helpers, not rename the `ig_*` functions (they
 - **Callback URL:** X needs exact callback URLs registered. Deploy preview URLs change per PR, so register
   `https://getcardshow.com/x/callback` plus one fixed branch-deploy URL for testing. (Same lesson as the seller MCP's
   OAuth consent page, which could only be tested on production.)
-- **Pricing (pay-per-use, launched 2026-02-06; from third-party write-ups, not X's own page):** post reads $0.005
-  per post returned, user reads $0.010, billed per resource returned, not per request; monthly cap about 3M post reads.
-- **Credit balance: $45** (Stephen, 2026-12-11). At the estimate below that covers several pilot weekends. Still to
-  confirm on console.x.com: the plan (pay-per-use vs legacy Basic) and the per-post read price shown there.
+- **Pricing (confirmed 2026-12-11 from Stephen's console, pay-per-use plan):** Posts: Read $0.005 and User: Read
+  $0.010, each **per resource fetched** (not per request); DM Event: Read $0.010; Post: Create $0.015 and Content:
+  Create (summoned replies) $0.010 per request. v1 only uses Posts: Read and User: Read (one `GET /2/users/me` per
+  seller link, $0.01); nothing posts to X.
+- **Credit balance: $45** (Stephen, 2026-12-11), about 9,000 post reads. At the estimate below that covers several
+  pilot weekends.
 
 **Cost estimate for the pilot** (10 sellers, one weekend event): if they post 1,000 cards across ~400 posts and
 thread replies, every post is returned once (`since_id`), so about 400 × $0.005 = **$2**. Empty polls cost nothing
 (billing is per post returned). Deleted-post checks (section 6 of the spec, `GET /2/tweets?ids=`) cost $0.005 per post
 per check, so a daily check of 400 posts over 3 days is **$6**. Recommend checking only posts with untaken cards, and
 only while the event is live. A `X_DAILY_BUDGET_USD` of **$5** covers the pilot with room.
+Phase 7 reply takes add every reply in a watched thread as a post read: the four threads in section 9 had 1 to 5
+replies each, so roughly 3 replies per post adds about $6 a weekend at the same volume.
 
 ## 3. Search shape
 
