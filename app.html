@@ -3848,6 +3848,22 @@
     letter-spacing: 0.1em; text-transform: uppercase;
     color: var(--muted); margin-bottom: 0.3rem;
   }
+  /* X stack sales (js/x-stacks.js): Profile section + Stack sale rules dialog */
+  #xsProfileSection .xs-rules-sum { margin-top: 0.7rem; font-size: 0.82rem; }
+  .xs-modal .modal-body { display: grid; gap: 0.55rem; }
+  .xs-modal .xs-h { font-family: 'DM Mono', monospace; font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--accent); margin-top: 0.6rem; }
+  .xs-modal .drop-pref-opt { min-height: 44px; align-items: center; }
+  .xs-modal .modal-actions .btn { min-height: 44px; }
+  .xs-modal .modal-close { min-width: 44px; min-height: 44px; }
+  .xs-modal .ig-link { min-height: 44px; justify-self: start; }
+  .xs-tier { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.9fr) 44px; gap: 0.4rem; align-items: center; }
+  .xs-tier .show-input { min-width: 0; min-height: 44px; }
+  .xs-modal .or-row .show-input { flex: 0 1 11rem; min-width: 0; min-height: 44px; }
+  .xs-tier-head { font-size: 0.68rem; color: var(--muted-text, #9aa3c2); }
+  .xs-tier-del { width: 44px; height: 44px; background: none; border: 1px solid var(--border); border-radius: 10px; color: var(--muted-text, #9aa3c2); cursor: pointer; }
+  .xs-preview { margin: 0; padding: 0.7rem 0.9rem 0.7rem 1.6rem; border: 1px solid var(--border); border-radius: 12px; background: var(--surface);
+    font-size: 0.82rem; line-height: 1.5; }
   /* Dealer storefront (js/storefront.js) */
   #sfProfileSection .sf-label { display:block; font-size:0.72rem; color:var(--muted-text, #9aa3c2); margin:0.6rem 0 0.3rem; }
   #sfProfileSection .sf-link { color: var(--accent); overflow-wrap:anywhere; }
@@ -8905,6 +8921,7 @@
 <script src="/js/ig-review.js?v=20261208d"></script>
 <script src="/js/ig-sync.js?v=20261208a"></script>
 <script src="/js/storefront.js?v=20261209a"></script>
+<script src="/js/x-stacks.js?v=20261211a"></script>
 <script src="/js/seller-shell.js?v=20261209a"></script>
 <script>
 // ── STATE ──
@@ -15347,6 +15364,7 @@ async function signOut() {
   if (typeof moReset === 'function') moReset();
   if (typeof ordReset === 'function') ordReset();
   if (typeof sfReset === 'function') sfReset();
+  if (typeof xsReset === 'function') xsReset();
   const conflictEl = document.getElementById('smConflictOverlay'); if (conflictEl) { conflictEl.remove(); _smConflict = null; }
   await db.auth.signOut().catch(() => {});
   currentRole          = null;
@@ -22279,6 +22297,7 @@ function openProfile() {
   if (typeof caOpenInProfile === 'function') caOpenInProfile();
   if (typeof igOpenInProfile === 'function') igOpenInProfile();
   if (typeof sfOpenInProfile === 'function') sfOpenInProfile();
+  if (typeof xsOpenInProfile === 'function') xsOpenInProfile();
 
   document.getElementById('profileOverlay').classList.add('open');
 }

@@ -160,7 +160,12 @@ supabase/migrations/20261221120000_ig_listings_reader.sql → Instagram listings
 supabase/migrations/20261220120000_ig_listings_intake.sql → Instagram listings Phase 2: daily limits, ig_import_create_service / ig_listing_account_service (collector), ig_import_upload / ig_my_imports (app), mcp_import_cards_from_photos / mcp_import_submit / mcp_my_imports
 supabase/migrations/20261219120000_ig_listings.sql → dealer_social_accounts, dealer_listing_defaults, listing_imports / _images / _items, card_captures entry_point 'instagram', ig_* functions, set_listing_defaults()
 docs/ig-listings-phase0.md        → Instagram listings Phase 0 discovery report (answers to the spec's 11 questions)
-docs/x-stacks-phase0.md           → X instant listing for stack sales: Phase 0 discovery report (reuse map, X API cost, proposed spec changes)
+docs/x-stacks-phase0.md           → X instant listing for stack sales: Phase 0 discovery report (reuse map, X API cost, proposed spec changes; all approved 2026-12-11)
+supabase/migrations/20261228120000_x_stacks.sql → X stack sales Phase 1: dealer_social_accounts platform 'x' + x_user_id, x_oauth_states, x_api_usage, seller_house_rules + set_house_rules()/my_house_rules()/get_seller_house_rules(), stack_events / _sellers / _listings, listing_imports X sources — see "X stack sales"
+netlify/lib/x-oauth.js            → Sign in with X (OAuth 2.0 PKCE): authorize URL, code → token, GET /2/users/me, revoke; no token is stored
+netlify/functions/x-connect.js / x-callback.js → POST with a seller session → X sign-in URL; /x/callback (_redirects) links the account and sends the seller to /app.html?x_link=<result>
+js/x-stacks.js                    → Profile → "X stack sales": Connect / Disconnect X, Stack sale rules dialog (switch X_LISTINGS_UI_LAUNCHED, off; test with ?x_listings=1) — loaded after js/storefront.js
+buyer/src/lib/houseRules.js / buyer/src/components/HouseRules.astro → "House rules" card on /d/<handle> (and the event hub from Phase 2); same lines as xsRulesLines() in js/x-stacks.js
 docs/ebay-integration-plan.md     → eBay backlog plan: comps, cross-listing, two-way delisting (not started)
 supabase/migrations/20261216120000_mcp_seller_phase3b.sql → Seller MCP Phase 3b: mcp_add_cards (details an assistant read from a chat photo), mcp_photo_links + mcp_photo_upload_link, photo batches 'collecting'
 supabase/migrations/20261218120000_mcp_seller_phase4.sql → Seller MCP Phase 4: trades:write scope, mcp_log_trade, mcp_list_captures / mcp_get_capture, snap_resolve_sale + mcp_resolve_sale_capture, mcp_set_capture_type, mcp_show_report — see "Phase 4" under "Seller MCP server"
@@ -490,6 +495,10 @@ Then `20261211120000_marketplace_offer_rules.sql` (dealer offer rules, see "Deal
 and offers behave as before.
 Then `20261212120000_marketplace_orders.sql` (Buy Now and orders, see "Buy Now and orders"). Until it runs, Buy now says it couldn't place
 the order, the dealer app shows no orders, and the 5-minute job logs that `expire_orders` is missing and carries on.
+
+Required for X stack sales (see "X stack sales"), after the Instagram listings migrations: `supabase/migrations/20261228120000_x_stacks.sql`.
+Until it runs, Profile → X stack sales (test switch only) says it's being set up, the X callback can't link accounts, and
+storefronts show no House rules card. Its check query returns 6.
 
 Required for Instagram listings (see "Instagram posts to listings"), after the marketplace migrations and the Show Mode
 sales migration: `supabase/migrations/20261219120000_ig_listings.sql`. Until it runs, Profile → Instagram listings says it's being
@@ -1081,6 +1090,9 @@ Called from `fillFormFromVision` (vision) and several other card-creation paths 
 | `META_APP_ID` / `META_APP_SECRET` | Meta app. The pair is the app token for the oEmbed fallback in `social-source-check.js`; the secret will also verify webhook signatures (Phase 3) |
 | `META_GRAPH_VERSION` | Graph API version, `v23.0` |
 | `IG_LISTINGS_ENABLED` | Exactly `true` lets the tag collector verify dealers' Instagram accounts (Instagram listings; later phases also import their posts). Off by default |
+| `X_LISTINGS_ENABLED` | Exactly `true` lets sellers connect X (`x-connect` / `x-callback`); later phases also import stack sale posts. Off by default |
+| `X_CLIENT_ID` / `X_CLIENT_SECRET` | The X app's OAuth 2.0 client (Web App, confidential). Read only in `netlify/lib/x-oauth.js` |
+| `X_CALLBACK_URL` | Optional. The exact callback URL registered with X (default `<MARKETPLACE_SITE_URL>/x/callback`); set it on a test deploy, e.g. `https://deploy-preview-<PR>--card-show.netlify.app/x/callback` |
 | `IG_AUTO_LIST_ENABLED` | Exactly `true` lets the Instagram import job list cards automatically (pilot; also needs `marketplace_settings.ig_auto_list_enabled = true` and the dealer's toggle). Off by default; see "Phase 5" under "Instagram posts to listings" |
 | `MARKETPLACE_ENABLED` | Must be exactly `true` for the marketplace's scheduled jobs to run (`expire-listing-reservations`, `refresh-card-values`, `recalc-pricing-priorities`, `saved-search-alerts`). Off by default |
 | `MARKETPLACE_MCP_ENABLED` | Must be exactly `true` for the read-only MCP server at `/mcp` to answer. Off by default |
@@ -8044,6 +8056,67 @@ then allowed, wrong cert closes it, off clears dealers, day range), `ig-pilot-ad
 
 **Not built:** marking a wrong-cert listing that the dealer never corrected (only cert changes are caught); per-dealer gate or per-dealer
 auto-list control from the admin (dealers tick their own box); a CSV export of the metrics.
+
+## X stack sales (Phase 1 built, session 2026-12-11)
+
+Spec: "CardShow: X Instant Listing for Stack Sales — Build Spec v1" (Stephen, 2026-12-10, given in chat). Phase 0 report:
+`docs/x-stacks-phase0.md`; Stephen approved every proposed change and recommendation on 2026-12-11. Mirrors Instagram
+listings and adds stack events (hub per hashtag), house rules, Take, Stacks (invoices, shipping) and shipped proof.
+**Built: Phase 1** (data model, X account linking, house rules). Phases 2–7 are not started. One PR per phase, stop for review.
+
+**Approved changes to the spec** (section 10 of the report), the ones that shape the code:
+- **No stored X tokens**, no `offline.access`, no `social_oauth_tokens`. Linking reads `GET /2/users/me` once, then the
+  token is revoked. All later reads are public search with the app's bearer token (Phase 3).
+- **Payment methods stay in `dealer_payment_methods`** ("How buyers pay you"); house rules never copy them. Public views
+  show only which kinds a seller takes (PayPal, Venmo), never handles.
+- **A Stack becomes an `orders` row at invoice time** (raise the 20-card cap; `orders.source = 'x_stack'`, `sold_channel` stays `cardshow`).
+- **Take replaces Buy now and Hold on event cards while the event is live**; per-event take cap.
+- **An event is hashtags + a date window** (one hashtag ran two events); grace after the end (default 24h); pay within 48h.
+- Reply takes (Phase 7) apply on their own only when they match exactly one card and nobody made an offer in the thread.
+- Pilot answers: untaken cards stay listed after the event; hub shows joined sellers only; $5/day X budget; US shipping only;
+  300 photos/day for joined sellers during an event; Stephen creates the pilot event with Chuy as host.
+
+**X API** (pay-per-use, Stephen's console 2026-12-11): $0.005 per post read, $0.010 per user read, per resource fetched;
+$45 credit. v1 never posts. `x_api_usage` + `x_api_bump_service()` count reads per Pacific day (the callback counts its one user read).
+
+**Migration `20261228120000_x_stacks.sql`** (after the Instagram listings migrations; re-runnable; check query returns 6):
+- `dealer_social_accounts`: platform `'x'`, `x_user_id` (unique among active X rows); X rows must be OAuth-verified.
+  Instagram functions all filter `platform = 'instagram'`, so they're unaffected.
+- `x_oauth_states` (service only): sha256 of the state, seller, PKCE verifier, 10 minutes, single use.
+- `seller_house_rules` (read own; written only by `set_house_rules(jsonb)`): claim_word (one word), accepts_offers,
+  takes_beat_offers, gs_fee_pct (0–10, 2 decimals), shipping_rules `[{name, max_cards or null, cents}]` (≤6, stored
+  smallest first, unlimited last), free_over_cents, max_cards_per_stack, ships_with, holder_not_included, pay_within_hours
+  (1–336). Missing keys keep their value; errors `{error:'bad_field', field}`. `my_house_rules()` (+ payment kinds);
+  public `get_seller_house_rules(handle)` (anon; rules null when unset; kinds only).
+- `stack_events` (public read when live/ended; platform owner writes; the host may edit but not change host/slug), hashtags
+  stored lowercase without `#`. `stack_event_sellers` (own rows; public sees joined sellers of public events),
+  `stack_event_listings` (public for public events). No client writes on either: Phase 2 adds the join functions.
+- `listing_imports`: sources `x_hashtag` / `x_thread`, `event_id`, `external_author_id`, `conversation_id`, `post_label` ("Stack #16").
+- `x_link_account_service(seller, x_user_id, username)` (service role): `x_account_taken` (another seller has it),
+  `username_taken`, `bad_account`; a different X account replaces the seller's old one. `x_my_account()`, `x_disconnect()`
+  (cards already listed stay listed).
+
+**Connecting X:** Profile → X stack sales → **Connect X** (`js/x-stacks.js`) → `x-connect` (seller session, max 10 starts an hour,
+refuses assistant tokens) returns X's authorize URL (`tweet.read users.read`, PKCE S256) → X → `/x/callback` (`x-callback.js`):
+state checked and deleted, code exchanged (Basic auth with the client secret), users/me, token revoked, account linked →
+`/app.html?x_link=ok|cancelled|expired|taken|username_taken|not_enabled|failed`, which reopens Profile with a toast.
+X needs the exact callback URL registered: `https://getcardshow.com/x/callback`, plus `X_CALLBACK_URL` and that URL for a test deploy.
+
+**Stack sale rules** (Profile → Set/Edit stack sale rules, dialog `#xsRulesOverlay`): the fields above, shipping rows (add up to 6),
+"Edit payment methods" opens the existing "How buyers pay you" on top and the dialog then shows the new kinds, and a live
+"What buyers see" preview. The buyer site's storefront `/d/<handle>` shows a **House rules** card from the same settings
+(`houseRulesLines()`; the app's `xsRulesLines()` must stay word for word the same, checked in the e2e test). A failed rules
+lookup never breaks the storefront.
+
+**Tests:** `x-stacks.test.sh` (60 SQL checks: schema, no token columns, RLS, link rules, house-rule validation, public view without
+handles, event read/write rules, X import row, disconnect), `x-oauth.test.mjs` (28: connect + callback with X and the database
+faked; token never stored or logged), `x-stacks.e2e.mjs` (35 checks on iPhone 13, Pixel 7, Desktop Chrome), `buyer/test/houseRules.test.mjs`,
+2 storefront checks in `buyer/test/site.e2e.mjs`. The Instagram pilot SQL suite still passes with this migration on top of the full Instagram chain.
+
+**To try it:** run the migration; create the X app (Web App, callback URLs above); set `X_CLIENT_ID`, `X_CLIENT_SECRET`,
+`X_LISTINGS_ENABLED=true` (and `X_CALLBACK_URL` on a test deploy); open the app with `?x_listings=1`.
+
+**Next:** Phase 2 (create an event, join flow, hub `/e/<slug>`, storefront chips, MCP `event` filter).
 
 ## Dealer storefront (session 2026-12-09)
 Every seller has a public page of their listed cards at **getcardshow.com/d/<handle>** (the buyer site's storefront,

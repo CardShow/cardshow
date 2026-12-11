@@ -10,6 +10,8 @@
 /oauth/consent                                  /oauth-consent.html                              200
 # Short-lived photo link an assistant gives a dealer (seller MCP Phase 3b); the code is the key.
 /photo/*                                        /photo-link.html                                 200
+# Sign in with X (X stack sales): X sends sellers back here after they connect their account.
+/x/callback                                     /.netlify/functions/x-callback                   200
 # Android share target (Instagram imports). The installed app's service worker answers it; without one, open the app.
 /share-target                                   /app.html#/s/import/instagram                    303
 

@@ -155,8 +155,14 @@ try {
   check('storefront: Find me at shows with table and link', /Find me at/.test(await page.textContent('#storeShowsH'))
     && (await page.locator('.store-shows li').count()) === 1 && /Table 12/.test(await page.textContent('.store-shows li'))
     && (await page.getAttribute('.store-shows li a', 'href')) === '/s/monster-show-2026');
+  const rulesText = (await page.locator('.house-rules').count()) ? await page.textContent('.house-rules') : '';
+  check('storefront: House rules card from the seller\'s settings', /House rules/.test(rulesText)
+    && /Claim a card with "take"\. A take beats any offer\./.test(rulesText) && /PWE \$2 \(up to 3 cards\) · BMWT \$7/.test(rulesText)
+    && /Free shipping over \$50/.test(rulesText) && /Pay with PayPal or Venmo\. PayPal Goods & Services adds 3%/.test(rulesText)
+    && /Pay within 48 hours/.test(rulesText) && /Holders shown in the photos don't ship/.test(rulesText), rulesText);
   check('storefront: no sideways scroll', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await page.goto(BASE + '/d/dealer_b');
+  check('storefront: no House rules card when the seller has none', (await page.locator('.house-rules').count()) === 0);
   check('storefront: dealer without bio, logo or shows', (await page.locator('.store-logo').count()) === 0
     && (await page.locator('.store-bio').count()) === 0 && (await page.locator('.store-shows').count()) === 0
     && (await page.locator('.store-contact').count()) === 0);

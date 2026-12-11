@@ -1,0 +1,17 @@
+---
+// "House rules" card: a seller's stack sale rules (get_seller_house_rules). Nothing renders when they haven't set any.
+import { houseRulesLines } from '../lib/houseRules.js';
+const { data } = Astro.props as { data: any };
+const lines = data && data.rules ? houseRulesLines(data.rules, data.payment_kinds || []) : [];
+---
+{lines.length > 0 && (
+  <section class="house-rules" aria-labelledby="houseRulesH">
+    <h2 id="houseRulesH">House rules</h2>
+    <ul>{lines.map(l => <li>{l}</li>)}</ul>
+  </section>
+)}
+<style>
+  .house-rules { border: 1px solid var(--border, #1e2640); border-radius: 12px; padding: 12px 16px; margin: 0 0 20px; max-width: 720px; }
+  .house-rules h2 { font-size: 1.1rem; margin: 0 0 6px; }
+  .house-rules ul { margin: 0; padding-left: 1.2rem; line-height: 1.55; }
+</style>

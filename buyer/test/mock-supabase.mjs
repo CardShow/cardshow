@@ -101,6 +101,15 @@ export async function start({ port = 0 } = {}) {
         if (h === 'dealer_b') return send(200, { handle: 'dealer_b', display_name: 'Dealer B', listings: 1, url: '/d/dealer_b' });
         return send(200, { error: 'not_found' });
       }
+      if (name === 'get_seller_house_rules') {
+        const h = String(j.p_handle || '').toLowerCase();
+        if (h === 'dealer_a') return send(200, { handle: 'dealer_a', payment_kinds: ['paypal', 'venmo'], rules: {
+          claim_word: 'take', accepts_offers: true, takes_beat_offers: true, gs_fee_pct: 3,
+          shipping_rules: [{ name: 'PWE', max_cards: 3, cents: 200 }, { name: 'BMWT', max_cards: null, cents: 700 }],
+          free_over_cents: 5000, max_cards_per_stack: null, ships_with: 'USPS', holder_not_included: true, pay_within_hours: 48 } });
+        if (h === 'dealer_b') return send(200, { handle: 'dealer_b', rules: null, payment_kinds: [] });
+        return send(200, { error: 'not_found' });
+      }
       if (name === 'get_show_page') {
         const k = String(j.p_key || '');
         if (k === 'show_monster') return send(200, { redirect: '/s/monster-show-2026' });

@@ -8,6 +8,7 @@ import { PAGE_SIZE, SORTS, CATEGORIES, fromQuery } from '../../lib/search.js';
 import { env } from '../../lib/env.js';
 import { logoUrl, dateRange, place } from '../../lib/format.js';
 import CsfCredit from '../../components/CsfCredit.astro';
+import HouseRules from '../../components/HouseRules.astro';
 
 const handle = String(Astro.params.handle || '').slice(0, 40);
 // Filters from the URL (same names as /search): q, category, graded, min, max, sort, page. The dealer is fixed.
@@ -16,12 +17,14 @@ const sort = p.sort && p.sort !== 'distance' ? p.sort : 'newest';
 const params: any = { dealer: handle, sort, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE };
 for (const k of ['q', 'category', 'raw', 'price_min_cents', 'price_max_cents', 'deals_only']) if (p[k] !== undefined) params[k] = p[k];
 const filtered = ['q', 'category', 'raw', 'price_min_cents', 'price_max_cents', 'deals_only'].some(k => params[k] !== undefined);
-let store: any = null, result: any = { total: 0, results: [] }, failed = false;
+let store: any = null, result: any = { total: 0, results: [] }, failed = false, rules: any = null;
 if (/^[\w.-]{1,40}$/.test(handle)) {
   try {
-    [store, result] = await Promise.all([
+    // House rules are optional: a failure there (or before the X stacks migration) never breaks the page.
+    [store, result, rules] = await Promise.all([
       rpc('get_dealer_storefront', { p_handle: handle }),
       rpc('search_listings', { p: params }),
+      rpc('get_seller_house_rules', { p_handle: handle }).catch(() => null),
     ]);
   } catch (e: any) { failed = true; console.error('[storefront]', e?.message); }
 }
@@ -94,6 +97,7 @@ const todayIso = new Date().toISOString().slice(0, 10);
           </ul>
         </section>
       )}
+      <HouseRules data={rules} />
       <form method="get" class="store-filters" id="storeFilters" action={`/d/${handle}`}>
         <label class="field grow">Search their cards<input name="q" value={form.q || ''} placeholder="Player, set, card…" /></label>
         <label class="field">Category

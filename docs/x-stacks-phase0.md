@@ -3,6 +3,9 @@
 Spec: "CardShow: X Instant Listing for Stack Sales, Build Spec v1" (Stephen, 2026-12-10).
 No code changed. Stop for review before Phase 1.
 
+**Decided (Stephen, 2026-12-11): "Go with your recommendations."** Every change in section 10 and every
+recommendation in section 11 is approved. Phase 1 is built on that basis (see CLAUDE.md "X stack sales").
+
 Short version: most of the pipeline already exists from Instagram listings, holds, offers and orders. Four of the spec's
 pieces would duplicate something already built, so section 10 proposes reusing those instead. Some things need
 Stephen's X developer account, which this session can't reach. They are marked **(needs Stephen)**.
