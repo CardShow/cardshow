@@ -261,7 +261,67 @@ What they change:
 15. **"Stack 2" can be written on the photo** (C) as well as in the caption ("STACK # 16", B). The label comes from
     whichever has it.
 
-**Still nice to have:** one thread with buyers' "take" replies, to test reply wording for Phase 7.
+### Four posts with take replies (2026-12-11)
+
+Replies read through the same public mirror, no X credits.
+
+**E. @chuybaca, 2026-11-28** ([post](https://x.com/chuybaca/status/2126648802153017612)): "Cards priced as marked. Claim
+with "TAKE" and card name. Feel free to make offers, but a "TAKE" will beat any offers. Shipping is $2 PWE or $7 BMWT
+... Invoices will be sent out on Sunday, Nov 29th." Photo: two 1960 Topps Sandy Koufax #343 slabs, an SGC 5 and a
+BVG 5.5, with **prices written in circles on the photo, no "$"** ("195", "230"). Replies: a buyer offers "$180
+shipped for Sandy SGC 5?", the seller counters "$180 if you cover shipping?", the buyer replies "TAKE Sandy SGC 5",
+and the seller answers "Yours! Thank you for joining my stack sale." (The take was posted before the counter in the
+feed order, but 17 minutes after the offer.)
+
+**F. @chuybaca, 2026-11-29** ([post](https://x.com/chuybaca/status/2127075652923011535)): "FINAL SALES DAY!! Cards
+priced as marked. Flagg + 20% OFF! Bueckers + FREE SHIPPING! ... Invoices sent out TOMORROW." Photo: two raw cards in
+top loaders, "$130 /199" over a Paige Bueckers Rated Rookie and "$7" over a Cooper Flagg Topps Now. Reply: "Take
+Flagg", about 10 hours after the post.
+
+**G. @evildrprkchp, 2026-11-29** ([post](https://x.com/evildrprkchp/status/2126895304813519026)): "#86: $1 each
+#thfpro #THFstack26 #evilstacks". Photo: 10 raw LeBron James cards, no grid. Replies: "Take t minus" (the T-Minus
+insert); "Take 2 silver Select cards"; the seller: "Only bottom right is silver and yours"; the buyer: "Can i get the
+other one anyhow?"; the seller: "Sure!"
+
+**H. @evildrprkchp, 2026-11-28** ([post](https://x.com/evildrprkchp/status/2126815092616659199)): "#69: $2 each".
+Photo: 5 raw 1990–91 cards. Reply: "Take Bulls Teamwork & Shawn Kemp" (two cards in one reply; "Bulls Teamwork" is
+the SkyBox Pippen/Jordan card, which shows no player name on the front).
+
+What they change:
+16. **Take replies are short and loose.** Seen: "Take Flagg", "TAKE Sandy SGC 5", "Take t minus", "Take Bulls
+    Teamwork & Shawn Kemp", "Take 2 silver Select cards". The word is any case, first in the reply after the @
+    mentions. After it comes a last name, a first name, an insert name, a team/nickname, a parallel and set, or a
+    grade, and sometimes **two cards joined by "&"**. Phase 7's matcher has to score each candidate card on player,
+    insert/set/parallel words and grader+grade, split on "&" / "and" / ",", and handle counts ("2 ...").
+17. **The seller confirms in the replies.** Both sellers answer each take ("Yours!", "Only bottom right is silver
+    and yours", "Sure!"). That's the human check the spec's review step stands in for. **A reply take that doesn't
+    match exactly one card should never be applied on its own**: it goes to the seller as "@buyer wrote 'Take 2
+    silver Select cards'. Which cards?" with the post's cards to tick. In G the buyer asked for 2 cards, only 1
+    matched, and the seller gave both anyway; only the seller can decide that.
+18. **Offers and counters happen in replies, and a take can follow at a price nobody wrote down.** In E the buyer
+    offered $180 shipped, the seller countered $180 plus shipping, then the buyer typed "TAKE". The marked price was
+    $195, so the agreed price is unclear from the text. Reply takes after a price discussion must go to the seller
+    to set the price; the take is recorded at the marked price only when no offer is in the thread.
+19. **"Priced as marked": prices only on the photo,** sometimes with no "$" ("195" in a circle on the slab sleeve).
+    So for these sellers the photo price is the only price and must count like a caption price (the Instagram
+    reader's `caption_card` rule from 2026-12-08 already does this). The reader also has to keep **print runs apart
+    from prices**: "/199" under "$130" is the Bueckers print run, not a price.
+20. **Per-card promotions in the caption:** "Flagg + 20% OFF", "Bueckers + FREE SHIPPING". The first changes that
+    card's price ($7 becomes $5.60); the second changes how the stack's shipping is worked out. v1 should read these
+    into `caption_notes` and send the card to Needs a look with the note shown, not apply them automatically.
+21. **Invoices go out after the sale ends** ("Invoices sent out TOMORROW", "on Sunday, Nov 29th"). That matches the
+    spec's invoice-after-event model, and the date the seller states is a good default for the invoice step.
+22. **Takes arrive hours later,** including after a "final day" post (F's take came about 10 hours later, past
+    midnight UTC). The event window needs a grace period in the seller's time zone, not a cutoff at the hashtag's last
+    post.
+23. **Graders we must read:** BVG (Beckett's vintage label) as well as SGC, PSA, BGS. The card read already returns the
+    grader text; check that BVG maps to Beckett (GTCR's grader list only has "BGS"; send BGS for a BVG slab, same
+    open question as Beckett in the GTCR section).
+24. **Sellers add their own hashtags** (#evilstacks, #HPMStacks, #thfpro) and tag reposter accounts
+    (@CodiDaReposter). Search must key on the event hashtag only and ignore the rest; mentions are not sellers.
+25. **The cards themselves are mostly cheap raw cards** ($1–$2 each, 5–10 per photo), with a few slabs. The
+    CardSight cross-check budget won't cover every card in an event; Claude-only reads with CardSight saved for slabs
+    and higher prices is the right default.
 
 ## 10. Proposed changes to the spec
 
@@ -285,6 +345,14 @@ What they change:
 15. **Card read returns grid labels** ("B2") when the board has them (finding 12).
 16. **Caption and photo prices that disagree send the post to review**, never auto-list (finding 13).
 17. **Shipping tiers are `{name, max_cards or null, cents}`**, seeded from the seller's first post (finding 14).
+18. **Phase 7 reply takes never apply on their own unless the reply matches exactly one available card and no offer
+    is in the thread;** everything else goes to the seller to confirm (findings 16–18).
+19. **Photo prices count as the post's own price** for X imports, and print runs ("/199") are never read as prices
+    (finding 19).
+20. **Per-card promotions** ("20% OFF", "FREE SHIPPING") are read into notes and sent to review, not applied
+    (finding 20).
+21. **The event window ends with a grace period** in the seller's time zone (finding 22); the invoice step defaults
+    to the date the seller stated, when there is one (finding 21).
 
 ## 11. Open questions
 
