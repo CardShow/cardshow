@@ -224,8 +224,44 @@ What they change:
    `-is:retweet -is:quote` and `from:` handle that.
 9. **"Day 2"** confirms multi-day events with daily drops; the 15-minute poll fits.
 
-**Still nice to have:** the text of one seller's pinned rules post (screenshot), and one thread with replies, to test
-reply wording for Phase 7.
+### Two more from @smitherboss (2026-12-11)
+
+**C. Seller post, 2026-11-27** ([post](https://x.com/smitherboss/status/2126178588642951587)): "Please read pinned tweet
+for rules. Add $2 PWE 3card max or $7 unlimited shipping. #THFstack26 Good luck. Each card this stack is $2". One photo:
+9 raw WNBA Prizm cards on poster board, with **a grid drawn on the board** (columns 1–3, rows A–C, so each card has a
+spot like "B2"), and a sticky note on the photo: **"Stack 2 · $1 each"**.
+
+**D. Rules post, 2026-11-25** ([post](https://x.com/smitherboss/status/2125421491067953410)): text is only
+"STACK SALE INFO". **All the rules are in one image:** claim by typing "take", and on multi-card posts "take" plus the
+card description; offers welcome but "can be sniped by a take at full price"; PayPal (an email) and Venmo (a handle);
+"If you send payment via Goods and Services add 3% to your total"; USPS only; "Once item/items ship I'll send a
+picture of envelope or of in a package, with tracking #"; "Mags do not ship, they're just for show". Posted two days
+before the sale, **without the hashtag**.
+
+What they change:
+10. **The rules match the spec closely.** Take beats offers, G&S fee %, USPS, shipped-photo-plus-tracking and
+    "holders don't ship" are all here, from a real seller. That's good evidence the house-rules screen has the right
+    fields.
+11. **Rules are an image, and may not carry the hashtag.** Reading the pinned post (finding 7) has to read its
+    **image** with Claude, not only its text. The hashtag search never finds D. The seller confirms what was read.
+    The image includes payment handles; CardShow copies them into the private payment list for the seller to confirm,
+    never shows them on public pages (the seller posted them publicly, but the spec's rule 4 still applies on
+    CardShow).
+12. **Grid labels.** Sellers draw positions on the board ("A1"…"C3") so buyers can say "take B2". The card read should
+    return the label nearest each card (`position_label`), shown on the hub and used by Phase 7's reply matcher
+    before trying a player name.
+13. **The caption and the photo disagree on price.** C's caption says $2 each; the sticky note in the photo says
+    $1 each (and "Stack 2"). The Instagram rule (caption price wins, photo price only when the caption has none)
+    would silently list them at $2. For X, **when the caption and photo prices disagree, every card goes to Needs a
+    look** with both prices shown, and auto-list never runs on that post.
+14. **Shipping is in the post, not only the rules.** C's caption is the only place with shipping prices ("$2 PWE 3
+    card max or $7 unlimited"), a count limit plus an unlimited flat rate. House rules need tiers shaped like
+    `{name, max_cards or null, cents}`. When the seller has no tiers yet, the first post's shipping text fills them in
+    for the seller to confirm; after that, a post that differs is flagged (the spec's "house rules win").
+15. **"Stack 2" can be written on the photo** (C) as well as in the caption ("STACK # 16", B). The label comes from
+    whichever has it.
+
+**Still nice to have:** one thread with buyers' "take" replies, to test reply wording for Phase 7.
 
 ## 10. Proposed changes to the spec
 
@@ -245,6 +281,10 @@ reply wording for Phase 7.
     (section 9, finding 4).
 12. **Read the seller's pinned post on join** to pre-fill house rules (section 9, finding 7).
 13. **Event setup can import the host's vendor list** from their announcement post (section 9, finding 2).
+14. **Read the pinned rules image with Claude** (rules can be image-only and lack the hashtag) (findings 7, 11).
+15. **Card read returns grid labels** ("B2") when the board has them (finding 12).
+16. **Caption and photo prices that disagree send the post to review**, never auto-list (finding 13).
+17. **Shipping tiers are `{name, max_cards or null, cents}`**, seeded from the seller's first post (finding 14).
 
 ## 11. Open questions
 
