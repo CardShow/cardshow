@@ -3848,6 +3848,51 @@
     letter-spacing: 0.1em; text-transform: uppercase;
     color: var(--muted); margin-bottom: 0.3rem;
   }
+  /* X stack sales (js/x-stacks.js): Profile section + Stack sale rules dialog */
+  #xsProfileSection .xs-rules-sum { margin-top: 0.7rem; font-size: 0.82rem; }
+  .xs-modal .modal-body { display: grid; gap: 0.55rem; }
+  .xs-modal .xs-h { font-family: 'DM Mono', monospace; font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--accent); margin-top: 0.6rem; }
+  .xs-modal .drop-pref-opt { min-height: 44px; align-items: center; }
+  .xs-modal .modal-actions .btn { min-height: 44px; }
+  .xs-modal .modal-close { min-width: 44px; min-height: 44px; }
+  .xs-modal .ig-link { min-height: 44px; justify-self: start; }
+  .xs-tier { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.9fr) 44px; gap: 0.4rem; align-items: center; }
+  .xs-tier .show-input { min-width: 0; min-height: 44px; }
+  .xs-modal .or-row .show-input { flex: 0 1 11rem; min-width: 0; min-height: 44px; }
+  .xs-tier-head { font-size: 0.68rem; color: var(--muted-text, #9aa3c2); }
+  .xs-tier-del { width: 44px; height: 44px; background: none; border: 1px solid var(--border); border-radius: 10px; color: var(--muted-text, #9aa3c2); cursor: pointer; }
+  .xs-preview { margin: 0; padding: 0.7rem 0.9rem 0.7rem 1.6rem; border: 1px solid var(--border); border-radius: 12px; background: var(--surface);
+    font-size: 0.82rem; line-height: 1.5; }
+  /* X stack sales events (js/x-stack-events.js) */
+  .xe-events { margin-top: 0.9rem; display: grid; gap: 0.55rem; }
+  .xe-home-sales { display: grid; gap: 0.75rem; border-color: rgba(245,200,66,0.45); }
+  .xe-home-sale { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+  .xe-home-sale + .xe-home-sale { border-top: 1px solid var(--border); padding-top: 0.75rem; }
+  .xe-home-main { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 0.2rem; }
+  .xe-home-when { font: 600 0.72rem 'DM Mono', monospace; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); display: inline-flex; align-items: center; gap: 0.4rem; }
+  .xe-live-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px rgba(34,197,94,0.2); }
+  .xe-home-name { font-size: 1.1rem; color: var(--text); overflow-wrap: anywhere; }
+  .xe-home-sub { font-size: 0.85rem; color: var(--muted-text, #9aa3c2); overflow-wrap: anywhere; }
+  .xe-home-sub b { color: var(--text); }
+  .xe-home-cta { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+  .xe-home-cta .btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  @media (max-width: 767px) { .xe-home-cta { width: 100%; } .xe-home-cta .btn { flex: 1 1 auto; } }
+  .xe-h { font-family: 'DM Mono', monospace; font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+  .xe-row { border: 1px solid var(--border); border-radius: 10px; padding: 0.6rem 0.75rem; display: grid; gap: 0.25rem; font-size: 0.84rem; }
+  .xe-acts { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.3rem; }
+  .xe-acts .btn, .xe-link { min-height: 44px; display: inline-flex; align-items: center; }
+  .xe-steps { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 0.8rem; }
+  .xe-steps li { display: grid; gap: 0.35rem; }
+  .xe-steps li.xe-done b::after { content: ' ✓'; color: var(--accent); }
+  .xe-cards { display: grid; gap: 0.2rem; max-height: 50vh; overflow-y: auto; }
+  .xe-card span { overflow-wrap: anywhere; }
+  .xe-admin-row { border: 1px solid var(--border); border-radius: 10px; padding: 0.75rem 0.9rem; display: flex; gap: 0.75rem;
+    justify-content: space-between; flex-wrap: wrap; background: var(--card); }
+  .xe-admin-main { min-width: 0; flex: 1 1 260px; display: grid; gap: 0.2rem; }
+  .xe-admin-row .btn { min-height: 44px; width: auto; display: inline-flex; align-items: center; text-decoration: none; }
+  .xe-status { margin-left: 0.3rem; font-size: 0.7rem; }
+  .xs-modal textarea.show-input { min-height: 4.2rem; }
   /* Dealer storefront (js/storefront.js) */
   #sfProfileSection .sf-label { display:block; font-size:0.72rem; color:var(--muted-text, #9aa3c2); margin:0.6rem 0 0.3rem; }
   #sfProfileSection .sf-link { color: var(--accent); overflow-wrap:anywhere; }
@@ -6320,6 +6365,9 @@
           <button class="admin-tab" id="adminTabIgPilot" onclick="switchAdminTab('igpilot')" style="display:none">
             📸 Instagram
           </button>
+          <button class="admin-tab" id="adminTabStacks" onclick="switchAdminTab('stacks')" style="display:none">
+            🧵 Stack sales
+          </button>
           <button class="admin-tab" id="adminTabSocial" onclick="switchAdminTab('social')">
             📥 Social Sales
           </button>
@@ -6363,6 +6411,21 @@
         <div class="dir-filters" id="paFilters"></div>
         <input class="show-input" id="paSearch" type="search" placeholder="Search by player, set or title" oninput="paRender()" autocomplete="off">
         <div id="paList" class="dir-list"></div>
+      </div>
+
+      <!-- Platform owner: X stack sales (js/x-stack-events.js, see "X stack sales") -->
+      <div id="stackEventsPanel" style="display:none">
+        <div class="dir-head">
+          <div style="min-width:0">
+            <h2 class="dir-title">Stack sales</h2>
+            <div class="dir-sub">Timed sales on X under a hashtag. Sellers join with their X account; buyers search the sale at /e/&lt;link&gt;.</div>
+          </div>
+          <div class="dir-head-actions">
+            <button class="btn btn-ghost" onclick="xeAdminLoad()">↻ Refresh</button>
+            <button class="btn btn-primary" style="width:auto" onclick="xeAdminEdit(null)">+ New stack sale</button>
+          </div>
+        </div>
+        <div id="xeAdminList" class="dir-list"></div>
       </div>
 
       <!-- Platform owner: Instagram listings pilot (js/ig-pilot-admin.js, see "Phase 7" under "Instagram posts to listings") -->
@@ -8905,7 +8968,9 @@
 <script src="/js/ig-review.js?v=20261208d"></script>
 <script src="/js/ig-sync.js?v=20261208a"></script>
 <script src="/js/storefront.js?v=20261209a"></script>
-<script src="/js/seller-shell.js?v=20261209a"></script>
+<script src="/js/x-stacks.js?v=20261211a"></script>
+<script src="/js/x-stack-events.js?v=20261211b"></script>
+<script src="/js/seller-shell.js?v=20261211a"></script>
 <script>
 // ── STATE ──
 let inventory = [];
@@ -15347,6 +15412,7 @@ async function signOut() {
   if (typeof moReset === 'function') moReset();
   if (typeof ordReset === 'function') ordReset();
   if (typeof sfReset === 'function') sfReset();
+  if (typeof xsReset === 'function') xsReset();
   const conflictEl = document.getElementById('smConflictOverlay'); if (conflictEl) { conflictEl.remove(); _smConflict = null; }
   await db.auth.signOut().catch(() => {});
   currentRole          = null;
@@ -15378,6 +15444,7 @@ async function signOut() {
   const ipTabOut = document.getElementById('adminTabIgPilot');
   if (ipTabOut) ipTabOut.style.display = 'none';
   if (typeof ipReset === 'function') ipReset();
+  if (typeof xeReset === 'function') xeReset();
 
   document.getElementById('navTabSeller').style.display = '';
   document.getElementById('navTabSeller').textContent   = '⬡ Seller';
@@ -19696,6 +19763,10 @@ function switchAdminTab(tab) {
   const ipPanel = document.getElementById('igPilotPanel');
   if (ipTab) ipTab.classList.remove('active');
   if (ipPanel) ipPanel.style.display = 'none';
+  const xeTab   = document.getElementById('adminTabStacks');
+  const xePanel = document.getElementById('stackEventsPanel');
+  if (xeTab) xeTab.classList.remove('active');
+  if (xePanel) xePanel.style.display = 'none';
 
   if (tab === 'directory') {
     dirTab && dirTab.classList.add('active');
@@ -19709,6 +19780,10 @@ function switchAdminTab(tab) {
     ipTab && ipTab.classList.add('active');
     if (ipPanel) ipPanel.style.display = 'block';
     ipLoad();
+  } else if (tab === 'stacks' && _isPlatformAdmin) {
+    xeTab && xeTab.classList.add('active');
+    if (xePanel) xePanel.style.display = 'block';
+    xeAdminLoad();
   } else if (tab === 'social') {
     socialTab && socialTab.classList.add('active');
     if (socialPanel) socialPanel.style.display = 'block';
@@ -19778,6 +19853,7 @@ async function checkPlatformAdmin() {
   if (paTab0) paTab0.style.display = 'none';
   const ipTab0 = document.getElementById('adminTabIgPilot');
   if (ipTab0) ipTab0.style.display = 'none';
+  if (typeof xeAdminTabVisible === 'function') xeAdminTabVisible(false);
   if (typeof db === 'undefined') return;
   try {
     const { data, error } = await db.rpc('is_platform_admin');
@@ -19790,6 +19866,7 @@ async function checkPlatformAdmin() {
     if (typeof paRefreshBadge === 'function') paRefreshBadge();
     const ipTab = document.getElementById('adminTabIgPilot');
     if (ipTab) ipTab.style.display = '';
+    if (typeof xeAdminTabVisible === 'function') xeAdminTabVisible(true);
   } catch (_) { /* migration not run: no directory */ }
 }
 
@@ -22279,6 +22356,7 @@ function openProfile() {
   if (typeof caOpenInProfile === 'function') caOpenInProfile();
   if (typeof igOpenInProfile === 'function') igOpenInProfile();
   if (typeof sfOpenInProfile === 'function') sfOpenInProfile();
+  if (typeof xsOpenInProfile === 'function') xsOpenInProfile();
 
   document.getElementById('profileOverlay').classList.add('open');
 }

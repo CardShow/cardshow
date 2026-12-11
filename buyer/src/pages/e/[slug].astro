@@ -1,0 +1,255 @@
+---
+// /e/<slug> — a stack sale (timed sale run on X under a hashtag): header with countdown, host and how claims
+// work, the dealers taking part, search + filters over the cards in the sale, and "New since your last visit".
+// The key can also be a hashtag (/e/THFstack26): it redirects to the slug. Take buttons come later (Phase 5).
+import Base from '../../layouts/Base.astro';
+import ListingTile from '../../components/ListingTile.astro';
+import BundleBar from '../../components/BundleBar.astro';
+import HouseRules from '../../components/HouseRules.astro';
+import { rpc } from '../../lib/api.js';
+import { env } from '../../lib/env.js';
+import { fromQuery, PAGE_SIZE, SORTS, CATEGORIES } from '../../lib/search.js';
+import { logoUrl } from '../../lib/format.js';
+import { PRICE_BANDS, PHASE_LABEL, whenLine, sinceParam, initials } from '../../lib/events.js';
+
+const key = String(Astro.params.slug || '').slice(0, 100);
+const sp = Astro.url.searchParams;
+const { p, form, page } = fromQuery(sp);
+const band = PRICE_BANDS[sp.get('price') || ''] ? sp.get('price') : '';
+const since = sinceParam(sp.get('since'));
+const seller = /^[\w.-]{1,40}$/.test(sp.get('seller') || '') ? sp.get('seller') : '';
+const numbered = sp.get('numbered') === '1', autos = sp.get('auto') === '1';
+const sort = p.sort && p.sort !== 'distance' && p.sort !== 'best' ? p.sort : 'newest';
+
+let ev: any = null, result: any = { total: 0, results: [] }, failed = false;
+if (/^#?[\w-]{2,100}$/.test(key)) {
+  try {
+    ev = await rpc('get_stack_event', { p_key: key });
+    if (ev && !ev.error && ev.slug === key) {
+      const params: any = { event: ev.slug, sort, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE };
+      for (const k of ['q', 'category', 'raw']) if (p[k] !== undefined) params[k] = p[k];
+      if (seller) params.dealer = seller;
+      if (band) { const b: any = (PRICE_BANDS as any)[band]; if (b.min != null) params.price_min_cents = b.min; if (b.max != null) params.price_max_cents = b.max; }
+      if (numbered) params.numbered = true;
+      if (autos) params.auto = true;
+      if (since) params.listed_after = since;
+      result = await rpc('search_listings', { p: params });
+    }
+  } catch (e: any) { failed = true; console.error('[event]', e?.message); }
+}
+const found = ev && !ev.error;
+if (found && ev.slug !== key) return Astro.redirect(`/e/${ev.slug}${Astro.url.search}`, 301);
+if (failed) { Astro.locals.cache = 0; Astro.response.status = 503; }
+else if (!found) { Astro.response.status = 404; Astro.locals.cache = 30; }
+
+const sellers: any[] = found ? ev.sellers || [] : [];
+const sellerNow = seller ? sellers.find(s => s.handle.toLowerCase() === seller.toLowerCase()) : null;
+const filtered = !!(form.q || form.category || form.graded || seller || band || numbered || autos || since || sort !== 'newest');
+const pages = Math.max(1, Math.ceil((result.total || 0) / PAGE_SIZE));
+const base = found ? `/e/${ev.slug}` : '';
+const qs = (extra: Record<string, string | number | null> = {}) => {
+  const u = new URLSearchParams();
+  if (form.q) u.set('q', form.q);
+  if (seller) u.set('seller', seller);
+  if (form.category) u.set('category', form.category);
+  if (band) u.set('price', band);
+  if (form.graded) u.set('graded', form.graded);
+  if (numbered) u.set('numbered', '1');
+  if (autos) u.set('auto', '1');
+  if (since) u.set('since', since);
+  if (sort !== 'newest') u.set('sort', sort);
+  for (const [k, v] of Object.entries(extra)) { if (v === null) u.delete(k); else u.set(k, String(v)); }
+  const s = u.toString();
+  return s ? `${base}?${s}` : base;
+};
+const tags = found ? (ev.hashtags || []).map((h: string) => '#' + h) : [];
+const supa = env.supabaseUrl();
+const description = found ? `${ev.name} (${tags.join(' ')}): ${ev.cards} cards from ${ev.sellers_count} ${ev.sellers_count === 1 ? 'dealer' : 'dealers'}. Search the stack sale on CardShow.` : undefined;
+---
+<Base title={found ? `${ev.name} · ${tags[0]}` : failed ? 'Sale unavailable' : 'Sale not found'} description={description}
+      canonical={found ? base : undefined} noindex={!found || ev.status === 'draft' || filtered || page > 1} q={form.q || ''}>
+  {!found && (
+    <div class="gone">
+      <h1>{failed ? 'Couldn’t load this sale' : 'Sale not found'}</h1>
+      <a class="btn btn-primary" href="/search">Search cards</a>
+    </div>
+  )}
+  {found && (
+    <>
+      <header class="ev-head" data-phase={ev.phase} data-starts={ev.starts_at} data-ends={ev.ends_at}>
+        <div class="ev-tags">
+          <span class={`chip ev-phase ev-${ev.phase}`}>{PHASE_LABEL[ev.phase as keyof typeof PHASE_LABEL] || ev.phase}</span>
+          {ev.status === 'draft' && <span class="chip">Draft: only you can see this</span>}
+          {tags.map((t: string) => <span class="chip ev-tag">{t}</span>)}
+        </div>
+        <h1>{ev.name}</h1>
+        <p class="ev-when" id="evWhen">{whenLine(ev)}</p>
+        <p class="muted ev-sub">
+          {ev.cards} {ev.cards === 1 ? 'card' : 'cards'} from {ev.sellers_count} {ev.sellers_count === 1 ? 'dealer' : 'dealers'}
+          {ev.host && <> · Hosted by {ev.host.url ? <a href={ev.host.url}>{ev.host.display_name}</a> : ev.host.display_name}</>}
+        </p>
+        <p class="ev-how">Cards are claimed on X: reply to the dealer's post with their claim word. Each dealer's rules (shipping, payment, offers) are below their name.</p>
+        {ev.phase !== 'ended' && ev.status === 'live' && <p class="ev-join"><a href={`/app.html?join_event=${ev.slug}`} rel="nofollow">Selling in this sale? Join as a seller</a></p>}
+        {ev.raffle_note && <p class="ev-raffle"><b>From the host:</b> {ev.raffle_note} <span class="muted">CardShow doesn't run raffles or drawings.</span></p>}
+      </header>
+
+      {sellers.length > 0 && (
+        <nav class="ev-sellers" aria-label="Dealers in this sale">
+          <a class={!seller ? 'ev-seller on' : 'ev-seller'} href={qs({ seller: null, page: null })} aria-current={!seller ? 'true' : undefined}>
+            <span class="ev-av ev-all">All</span><span class="ev-sn">All dealers</span><span class="ev-sc">{ev.cards} cards</span>
+          </a>
+          {sellers.map(s => {
+            const logo = logoUrl(supa, s.logo_path);
+            const on = sellerNow && sellerNow.handle === s.handle;
+            return (
+              <a class={on ? 'ev-seller on' : 'ev-seller'} href={qs({ seller: s.handle, page: null })} aria-current={on ? 'true' : undefined}>
+                {logo ? <img class="ev-av" src={logo} alt="" width="44" height="44" loading="lazy" /> : <span class="ev-av">{initials(s.display_name)}</span>}
+                <span class="ev-sn">{s.display_name}</span>
+                {s.x?.handle && <span class="ev-sx" data-x-handle>@{s.x.handle}</span>}
+                <span class="ev-sc">{s.cards} {s.cards === 1 ? 'card' : 'cards'}</span>
+              </a>
+            );
+          })}
+        </nav>
+      )}
+      {sellerNow && (
+        <div class="ev-dealer">
+          <p><b>{sellerNow.display_name}</b> · <a href={sellerNow.url}>See all their cards</a></p>
+          {sellerNow.x?.handle && (
+            <p class="ev-dx">
+              <a class="btn" href={`https://x.com/${encodeURIComponent(sellerNow.x.handle)}`} rel="nofollow noopener" target="_blank" data-x-handle>@{sellerNow.x.handle} on X</a>
+              {sellerNow.x.dm_url && <a class="btn" href={`${sellerNow.x.dm_url}&text=${encodeURIComponent(`Hi! I'm looking at your cards in the ${ev.name} sale on CardShow.`)}`} rel="nofollow noopener" target="_blank" data-x-dm>Message on X</a>}
+            </p>
+          )}
+          <HouseRules data={{ rules: sellerNow.rules, payment_kinds: sellerNow.payment_kinds }} />
+          {!sellerNow.rules && <p class="muted">This dealer hasn't posted house rules on CardShow. Check their posts on X.</p>}
+        </div>
+      )}
+
+      <form method="get" class="ev-filters" id="evFilters" action={base}>
+        <label class="field grow">Search this sale<input name="q" value={form.q || ''} placeholder="Player, set, card…" /></label>
+        {seller && <input type="hidden" name="seller" value={seller} />}
+        {since && <input type="hidden" name="since" value={since} />}
+        <label class="field">Category
+          <select name="category"><option value="">Any</option>{CATEGORIES.map(c => <option selected={form.category === c}>{c}</option>)}</select>
+        </label>
+        <label class="field">Price
+          <select name="price"><option value="">Any</option>{Object.entries(PRICE_BANDS).map(([k, b]) => <option value={k} selected={band === k}>{b.label}</option>)}</select>
+        </label>
+        <label class="field">Graded or raw
+          <select name="graded">
+            <option value="">Either</option>
+            <option value="graded" selected={form.graded === 'graded'}>Graded</option>
+            <option value="raw" selected={form.graded === 'raw'}>Raw</option>
+          </select>
+        </label>
+        <label class="field">Sort
+          <select name="sort">
+            {Object.entries(SORTS).filter(([k]) => k !== 'best' && k !== 'distance').map(([k, v]) => <option value={k} selected={sort === k}>{v}</option>)}
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" name="numbered" value="1" checked={numbered} /> Numbered</label>
+        <label class="check"><input type="checkbox" name="auto" value="1" checked={autos} /> Autos</label>
+        <button class="btn btn-primary" type="submit">Show</button>
+      </form>
+
+      <p class="ev-new" id="evNew" hidden></p>
+      {since && <p class="ev-since" id="evSince"><b>New since your last visit</b> · {result.total} {result.total === 1 ? 'card' : 'cards'} · <a href={qs({ since: null, page: null })}>Show every card</a></p>}
+      {filtered && !since && <p class="muted results-line" id="evResults">{(result.total || 0).toLocaleString('en-US')} {result.total === 1 ? 'card' : 'cards'} match · <a href={base}>clear</a></p>}
+      {result.total === 0 && (
+        <div class="notice">{since ? 'Nothing new since your last visit.' : filtered ? 'No cards match. Try fewer filters.'
+          : ev.phase === 'upcoming' ? 'Cards show up here as dealers post them.' : 'No cards in this sale on CardShow yet.'}</div>
+      )}
+      <div class="grid">{result.results.map((l: any) => <ListingTile l={l} />)}</div>
+      {pages > 1 && (
+        <nav class="pager" aria-label="Pages">
+          {page > 1 ? <a class="btn" href={qs({ page: page - 1 })} rel="prev">← Previous</a> : <span />}
+          <span class="muted">Page {page} of {pages}</span>
+          {page < pages ? <a class="btn" href={qs({ page: page + 1 })} rel="next">Next →</a> : <span />}
+        </nav>
+      )}
+      <BundleBar />
+    </>
+  )}
+</Base>
+<style>
+  .gone { text-align: center; padding: 48px 0; }
+  .ev-head { margin: 0 0 16px; }
+  .ev-head h1 { margin: 8px 0 2px; overflow-wrap: anywhere; }
+  .ev-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ev-phase.ev-live { background: var(--accent); color: #07080c; }
+  .ev-tag { font-family: 'DM Mono', monospace; }
+  .ev-when { font-size: 1.1rem; color: var(--accent); margin: 0 0 4px; }
+  .ev-sub { margin: 0 0 8px; }
+  .ev-sub a, .ev-dealer a, .results-line a, .ev-since a, .ev-new a { color: var(--accent); }
+  .ev-how, .ev-raffle { margin: 4px 0; max-width: 70ch; }
+  .ev-join a { color: var(--accent); min-height: 44px; display: inline-flex; align-items: center; }
+  .ev-sellers { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0 10px; margin: 0 0 8px; scroll-snap-type: x proximity; }
+  .ev-seller { flex: 0 0 auto; width: 104px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 6px;
+    border: 1px solid var(--border, #1e2640); border-radius: 12px; color: inherit; text-decoration: none; scroll-snap-align: start; text-align: center; }
+  .ev-seller.on { border-color: var(--accent); }
+  .ev-av { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; background: var(--card, #131828); display: flex; align-items: center;
+    justify-content: center; font-weight: 700; }
+  .ev-sn { font-size: 0.85rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ev-sx { font-size: 0.75rem; color: var(--accent); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ev-dx { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ev-dx .btn { min-height: 44px; display: inline-flex; align-items: center; color: inherit; }
+  .ev-sc { font-size: 0.75rem; color: var(--muted-text, #9aa3c2); }
+  .ev-dealer p { margin: 0 0 8px; }
+  .ev-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 0 0 12px; }
+  .ev-filters .field { min-width: 130px; }
+  .ev-filters .grow { flex: 1 1 220px; }
+  .ev-filters .check { min-height: 44px; display: flex; align-items: center; gap: 6px; }
+  .ev-new, .ev-since, .results-line { margin: 0 0 12px; }
+  .ev-new a { display: inline-flex; align-items: center; min-height: 44px; }
+  @media (max-width: 640px) {
+    .ev-filters .field { flex: 1 1 calc(50% - 10px); min-width: 0; }
+    .ev-filters .grow { flex-basis: 100%; }
+    .ev-filters .btn { flex: 1 1 100%; }
+  }
+</style>
+<script>
+  import { whenLine, sinceParam } from '../../lib/events.js';
+  // Empty fields stay out of the URL.
+  const f = document.getElementById('evFilters') as HTMLFormElement | null;
+  f?.addEventListener('submit', () => {
+    for (const el of Array.from(f.elements) as HTMLInputElement[]) {
+      if (el.name && !String(el.value).trim()) el.disabled = true;
+      if (el.name === 'sort' && el.value === 'newest') el.disabled = true;
+    }
+  });
+  // Countdown: kept current without reloading.
+  const head = document.querySelector('.ev-head') as HTMLElement | null;
+  const whenEl = document.getElementById('evWhen');
+  if (head && whenEl) {
+    const tick = () => {
+      const now = Date.now(), ends = Date.parse(head.dataset.ends || ''), starts = Date.parse(head.dataset.starts || '');
+      let phase = head.dataset.phase || 'live';
+      if (phase === 'upcoming' && now >= starts) phase = 'live';
+      if (phase === 'live' && now >= ends) phase = 'ended';
+      whenEl.textContent = whenLine({ phase, starts_at: head.dataset.starts, ends_at: head.dataset.ends }, now);
+    };
+    setInterval(tick, 30000);
+  }
+  // "New since your last visit": remembered on this device per sale.
+  if (head) {
+    const slug = location.pathname.split('/')[2] || '';
+    const k = 'cardshowEventVisit:' + slug;
+    const params = new URLSearchParams(location.search);
+    let last: string | null = null;
+    try { last = localStorage.getItem(k); } catch (_) {}
+    const since = sinceParam(last);
+    const box = document.getElementById('evNew');
+    if (since && !params.has('since') && box) {
+      const u = new URLSearchParams(params); u.set('since', since); u.delete('page');
+      box.innerHTML = '';
+      const a = document.createElement('a');
+      a.href = location.pathname + '?' + u.toString();
+      a.id = 'evNewLink';
+      a.textContent = 'Show cards new since your last visit';
+      box.appendChild(a);
+      box.hidden = false;
+    }
+    if (!params.has('since')) { try { localStorage.setItem(k, new Date().toISOString()); } catch (_) {} }
+  }
+</script>

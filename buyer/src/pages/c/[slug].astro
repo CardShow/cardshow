@@ -32,6 +32,11 @@ const status = found ? l.listing_status : '';
 const pct = found && l.comp ? pctLabel(l.pct_of_comp) : '';
 const show = found ? l.show : null;
 const dealer = found ? l.dealer : null;
+// The dealer's linked X account (stack sales run on X): handle + a direct-message link. Never blocks the page.
+let xAcct: any = null;
+if (found && dealer?.handle) {
+  try { const m = await rpc('get_seller_x_accounts', { p_handles: [dealer.handle] }); xAcct = m?.[dealer.handle] || null; } catch { xAcct = null; }
+}
 const modes: string[] = found && Array.isArray(l.sale_modes) ? l.sale_modes : ['ship'];
 const ships = modes.includes('ship');
 const pickup = modes.includes('local_pickup');
@@ -47,6 +52,9 @@ const details = found ? [
 const msgText = found ? `Hi! I saw your ${l.title} on CardShow for ${money(l.price_cents)}. Is it still available?` : '';
 const waUrl = dealer?.whatsapp ? `https://wa.me/${dealer.whatsapp}?text=${encodeURIComponent(msgText)}` : null;
 const igUrl = dealer?.instagram ? `https://instagram.com/${encodeURIComponent(dealer.instagram)}` : null;
+const xMsgText = found ? `Hi! I saw your ${l.title} on CardShow (${site}${l.url}) for ${money(l.price_cents)}. Is it still available?` : '';
+const xDmUrl = xAcct?.dm_url ? `${xAcct.dm_url}&text=${encodeURIComponent(xMsgText)}` : null;
+const xUrl = xAcct?.handle ? `https://x.com/${encodeURIComponent(xAcct.handle)}` : null;
 const description = found
   ? `${l.title} · ${grade} · ${money(l.price_cents)}${l.comp ? ` (market ${money(l.comp.value_cents)})` : ''}${show ? ` · at ${show.name}${place(show) ? ', ' + place(show) : ''}` : ''}.`
   : 'This card isn’t listed any more.';
@@ -252,15 +260,18 @@ const jsonLd = found ? {
             )}
             <div class="contact">
               {waUrl && <a class="btn btn-primary" href={waUrl} rel="nofollow noopener" target="_blank">Message on WhatsApp</a>}
+              {xDmUrl && <a class="btn" href={xDmUrl} rel="nofollow noopener" target="_blank" data-x-dm>Message @{xAcct.handle} on X</a>}
+              {!xDmUrl && xUrl && <a class="btn" href={xUrl} rel="nofollow noopener" target="_blank">@{xAcct.handle} on X</a>}
               {igUrl && <a class="btn" href={igUrl} rel="nofollow noopener" target="_blank">Instagram @{dealer.instagram}</a>}
             </div>
-            {!waUrl && !igUrl && !show && <p class="muted small">This dealer hasn’t added contact details yet. See their other cards below.</p>}
+            {!waUrl && !igUrl && !xUrl && !show && <p class="muted small">This dealer hasn’t added contact details yet. See their other cards below.</p>}
           </section>
         )}
         {status === 'active' && l.accepts_offers !== false && dealer?.handle && <BundleBar dealer={dealer.handle} />}
 
         <dl class="details">
           {details.map(([k, v]) => <><dt>{k}</dt><dd>{v}</dd></>)}
+          {xUrl && <><dt>Dealer on X</dt><dd><a class="xlink" href={xUrl} rel="nofollow noopener" target="_blank" data-x-handle>@{xAcct.handle}</a></dd></>}
         </dl>
 
         <a class="dealer" href={dealer.url}>
@@ -302,6 +313,7 @@ const jsonLd = found ? {
   .details { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 18px 0 0; }
   .details dt { color: var(--muted); }
   .details dd { margin: 0; overflow-wrap: anywhere; }
+  .details .xlink { color: var(--accent); }
   .dealer { display: flex; flex-direction: column; margin-top: 18px; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius); text-decoration: none; }
   .dealer:hover { border-color: #33406a; }
   .hold { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }

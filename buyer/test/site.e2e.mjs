@@ -116,13 +116,18 @@ try {
   await wait(500);
   check('listing: asks for a fresh market value', mock.state.refresh.includes(CHAR));
   check('listing: no sideways scroll', await noSideScroll());
+  const xDm = await page.getAttribute('.contact a[data-x-dm]', 'href');
+  check('listing: Message the dealer on X, prefilled with the card and its link', /Message @dealera_cards on X/.test(await page.textContent('.contact'))
+    && xDm.startsWith('https://x.com/messages/compose?recipient_id=1234567&text=') && decodeURIComponent(xDm).includes(CHAR_URL), xDm);
+  check('listing: "Dealer on X" row links the handle', /Dealer on X\s*@dealera_cards/.test(await page.textContent('.details'))
+    && (await page.getAttribute('.details a[data-x-handle]', 'href')) === 'https://x.com/dealera_cards');
 
   res = await page.goto(BASE + `/c/${CHAR}-wrong-slug?ref=x`);
   check('old slug → canonical URL (301), query kept', page.url() === BASE + CHAR_URL + '?ref=x');
   await page.goto(BASE + '/c/33333333-3333-4333-8333-333333333333-wemby-prizm-bgs-9-5');
   check('on hold: chip, few-sales note, over market, no WhatsApp, LimitedAvailability', /On hold/.test(await page.textContent('.chips'))
     && /less certain/.test(await page.textContent('.comp')) && /12% over market/.test(await page.textContent('.comp'))
-    && !(await page.isVisible('a:has-text("WhatsApp")'))
+    && !(await page.isVisible('a:has-text("WhatsApp")')) && (await page.locator('[data-x-handle], [data-x-dm]').count()) === 0
     && JSON.parse(await page.textContent('script[type="application/ld+json"]')).offers.availability.endsWith('LimitedAvailability'));
   mock.state.refresh.length = 0;
   await page.goto(BASE + '/c/22222222-2222-4222-8222-222222222222-2024-prizm-jayden-daniels-silver');
@@ -151,12 +156,21 @@ try {
     && /Vintage baseball & Pokemon slabs/.test(await page.textContent('.store-bio'))
     && /^https:\/\/wa\.me\/15550102000\?text=/.test(await page.getAttribute('.store-contact a >> nth=0', 'href'))
     && decodeURIComponent(await page.getAttribute('.store-contact a >> nth=0', 'href')).includes('/d/dealer_a')
-    && (await page.getAttribute('.store-contact a >> nth=1', 'href')) === 'https://instagram.com/dealer_a');
+    && (await page.locator('.store-contact a[href="https://instagram.com/dealer_a"]').count()) === 1);
+  check('storefront: X handle and Message on X', (await page.getAttribute('.store-contact a[data-x-handle]', 'href')) === 'https://x.com/dealera_cards'
+    && /@dealera_cards on X/.test(await page.textContent('.store-contact'))
+    && (await page.getAttribute('.store-contact a[data-x-dm]', 'href')).startsWith('https://x.com/messages/compose?recipient_id=1234567&text='));
   check('storefront: Find me at shows with table and link', /Find me at/.test(await page.textContent('#storeShowsH'))
     && (await page.locator('.store-shows li').count()) === 1 && /Table 12/.test(await page.textContent('.store-shows li'))
     && (await page.getAttribute('.store-shows li a', 'href')) === '/s/monster-show-2026');
+  const rulesText = (await page.locator('.house-rules').count()) ? await page.textContent('.house-rules') : '';
+  check('storefront: House rules card from the seller\'s settings', /House rules/.test(rulesText)
+    && /Claim a card with "take"\. A take beats any offer\./.test(rulesText) && /PWE \$2 \(up to 3 cards\) · BMWT \$7/.test(rulesText)
+    && /Free shipping over \$50/.test(rulesText) && /Pay with PayPal or Venmo\. PayPal Goods & Services adds 3%/.test(rulesText)
+    && /Pay within 48 hours/.test(rulesText) && /Holders shown in the photos don't ship/.test(rulesText), rulesText);
   check('storefront: no sideways scroll', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await page.goto(BASE + '/d/dealer_b');
+  check('storefront: no House rules card when the seller has none', (await page.locator('.house-rules').count()) === 0);
   check('storefront: dealer without bio, logo or shows', (await page.locator('.store-logo').count()) === 0
     && (await page.locator('.store-bio').count()) === 0 && (await page.locator('.store-shows').count()) === 0
     && (await page.locator('.store-contact').count()) === 0);
@@ -164,6 +178,72 @@ try {
   check('storefront: handle case → canonical', page.url() === BASE + '/d/dealer_a');
   res = await page.goto(BASE + '/d/nobody');
   check('storefront: unknown dealer → 404', res.status() === 404);
+
+  // ── stack sale: storefront chip + toggle, hub /e/<slug> ──
+  await page.goto(BASE + '/d/dealer_a');
+  check('storefront: stack sale chip links to the hub', (await page.getAttribute('.ev-chip', 'href')) === '/e/thfstack26'
+    && /#thfstack26 · Live now · 1 card/.test(await page.textContent('.ev-chip')));
+  await page.click('.ev-toggle');
+  await page.waitForURL(/event=thfstack26/);
+  check('storefront: "Show only" toggle filters to the sale', /Showing only #thfstack26 cards/.test(await page.textContent('.ev-toggle'))
+    && (await tiles()) === 1 && mock.state.calls.filter(c => c.path.endsWith('/search_listings')).pop().body.p.event === 'thfstack26');
+  await page.click('.ev-toggle');
+  await page.waitForURL(u => !/event=/.test(String(u)));
+  check('storefront: toggle back shows every card', !/event=/.test(page.url()));
+  const ensure44 = async sel => page.$$eval(sel, els => els.filter(e => e.offsetParent).every(e => e.getBoundingClientRect().height >= 43.5));
+  check('storefront: chip and toggle are 44px', await ensure44('.ev-chip, .ev-toggle'));
+
+  await page.evaluate(() => localStorage.removeItem('cardshowEventVisit:thfstack26'));
+  res = await page.goto(BASE + '/e/thfstack26');
+  check('hub: 200, noindex before launch', res.status() === 200 && (await page.getAttribute('meta[name=robots]', 'content')).startsWith('noindex'));
+  const head = await page.textContent('.ev-head');
+  check('hub: name, phase, hashtags, countdown, host, counts', /THF Stack 26/.test(head) && /Live now/.test(head) && /#thfstack26/.test(head)
+    && /#thfstacks/.test(head) && /Ends in 1 day \d+ hour/.test(head) && /Hosted by Chuy/.test(head) && /2 cards from 2 dealers/.test(head), head);
+  check('hub: raffle note says CardShow doesn\'t run drawings', /From the host:/.test(head) && /CardShow doesn't run raffles or drawings/.test(head));
+  check('hub: seller strip with logo or initials and card counts', (await page.locator('.ev-seller').count()) === 3
+    && (await page.getAttribute('.ev-seller >> nth=1 >> img', 'src')).endsWith('store-logos/aaaaaaaa-0000-4000-8000-000000000001/logo-1.png')
+    && (await page.textContent('.ev-seller >> nth=2 >> .ev-av')).trim() === 'DB');
+  check('hub: dealer tiles show their X handle when linked', (await page.textContent('.ev-seller >> nth=1 >> .ev-sx')).trim() === '@dealera_cards'
+    && (await page.locator('.ev-seller >> nth=2 >> .ev-sx').count()) === 0);
+  check('hub: grid has the sale\'s cards', (await tiles()) === 2);
+  check('hub: sellers can join from the page', (await page.getAttribute('.ev-join a', 'href')) === '/app.html?join_event=thfstack26');
+  check('hub: no "new since" link on a first visit', await page.locator('#evNewLink').count() === 0);
+  await page.click('.ev-seller >> nth=1');
+  await page.waitForURL(/seller=dealer_a/);
+  const dealerBox = await page.textContent('.ev-dealer');
+  check('hub: picking a dealer filters and shows their house rules', (await tiles()) === 1 && /Claim a card with "take"/.test(dealerBox) && /Pay with PayPal/.test(dealerBox));
+  check('hub: dealer box links their X profile and Message on X', (await page.getAttribute('.ev-dealer a[data-x-handle]', 'href')) === 'https://x.com/dealera_cards'
+    && (await page.getAttribute('.ev-dealer a[data-x-dm]', 'href')).startsWith('https://x.com/messages/compose?recipient_id=1234567&text=')
+    && await ensure44('.ev-dx .btn'));
+  await page.goto(BASE + '/e/thfstack26?seller=dealer_b');
+  check('hub: a dealer with no rules says so', /hasn't posted house rules/.test(await page.textContent('.ev-dealer')));
+  await page.goto(BASE + '/e/thfstack26');
+  await page.selectOption('select[name=price]', '5-20');
+  await page.click('#evFilters button[type=submit]');
+  await page.waitForURL(/price=5-20/);
+  let sp = mock.state.calls.filter(c => c.path.endsWith('/search_listings')).pop().body.p;
+  check('hub: price band → min/max cents, empty fields left out of the URL', sp.price_min_cents === 500 && sp.price_max_cents === 2000 && sp.event === 'thfstack26'
+    && !new URL(page.url()).searchParams.has('q'));
+  await page.goto(BASE + '/e/thfstack26?numbered=1');
+  check('hub: numbered filter', (await tiles()) === 1 && (await page.locator('.tile[data-listing^="2222"]').count()) === 1 && (await page.isChecked('input[name=numbered]')));
+  await page.goto(BASE + '/e/thfstack26?auto=1&graded=graded');
+  sp = mock.state.calls.filter(c => c.path.endsWith('/search_listings')).pop().body.p;
+  check('hub: autos + graded filters', sp.auto === true && sp.raw === false && (await tiles()) === 1);
+  // second visit: the "new since" link appears and filters by listed time
+  await page.goto(BASE + '/e/thfstack26');
+  await page.waitForSelector('#evNewLink');
+  await page.evaluate(() => localStorage.setItem('cardshowEventVisit:thfstack26', new Date(Date.now() - 2 * 86400000).toISOString()));
+  await page.goto(BASE + '/e/thfstack26');
+  await page.click('#evNewLink');
+  await page.waitForURL(/since=/);
+  sp = mock.state.calls.filter(c => c.path.endsWith('/search_listings')).pop().body.p;
+  check('hub: "New since your last visit" filters by listed time', !!sp.listed_after && /New since your last visit/.test(await page.textContent('#evSince')) && (await tiles()) === 1);
+  check('hub: no sideways scroll', await noSideScroll());
+  check('hub: seller buttons and filters 44px', await ensure44('.ev-seller, .ev-filters .check, .ev-filters .btn'));
+  await page.goto(BASE + '/e/THFstacks');
+  check('hub: a hashtag redirects to the sale', page.url() === BASE + '/e/thfstack26');
+  res = await page.goto(BASE + '/e/nothing-here');
+  check('hub: unknown sale → 404', res.status() === 404);
 
   // ── show page ──
   res = await page.goto(BASE + '/s/monster-show-2026');
@@ -588,7 +668,7 @@ try {
   let rr = await page.request.get(BASE + '/robots.txt');
   const robots = await rr.text();
   check('robots.txt before launch: marketplace closed, no sitemap line, private pages closed', rr.status() === 200
-    && /text\/plain/.test(rr.headers()['content-type']) && /^Disallow: \/c\/$/m.test(robots) && /^Disallow: \/s\/$/m.test(robots) && /^Disallow: \/shows$/m.test(robots) && /^Disallow: \/account$/m.test(robots)
+    && /text\/plain/.test(rr.headers()['content-type']) && /^Disallow: \/c\/$/m.test(robots) && /^Disallow: \/s\/$/m.test(robots) && /^Disallow: \/shows$/m.test(robots) && /^Disallow: \/e\/$/m.test(robots) && /^Disallow: \/account$/m.test(robots)
     && !/Sitemap:/.test(robots), robots);
   rr = await page.request.get(BASE + '/sitemap.xml');
   const sm = await rr.text();
