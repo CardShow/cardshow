@@ -47,8 +47,8 @@ X versions that share the private helpers, not rename the `ig_*` functions (they
   OAuth consent page, which could only be tested on production.)
 - **Pricing (pay-per-use, launched 2026-02-06; from third-party write-ups, not X's own page):** post reads $0.005
   per post returned, user reads $0.010, billed per resource returned, not per request; monthly cap about 3M post reads.
-- **Current credit balance, app tier, and whether the account is on pay-per-use or a legacy Basic plan: (needs Stephen).**
-  Please check console.x.com and confirm the per-post read price shown there.
+- **Credit balance: $45** (Stephen, 2026-12-11). At the estimate below that covers several pilot weekends. Still to
+  confirm on console.x.com: the plan (pay-per-use vs legacy Basic) and the per-post read price shown there.
 
 **Cost estimate for the pilot** (10 sellers, one weekend event): if they post 1,000 cards across ~400 posts and
 thread replies, every post is returned once (`since_id`), so about 400 × $0.005 = **$2**. Empty polls cost nothing
@@ -181,8 +181,51 @@ What this means for the build:
 - **Takes happen in replies.** The buyer-side Take button only helps once buyers use the hub; Phase 7's reply takes
   are what matches how the hobby works today.
 
-**Still to do (needs Stephen):** paste or screenshot 5 recent posts (THF event and Chuy's latest, including one
-thread and the pinned rules post), so the caption prompt is built and tested against real wording before Phase 4.
+### Two #THFstack26 posts Stephen sent (2026-12-11)
+
+Read through a public post mirror (api.fxtwitter.com, no X credits used), photos viewed.
+
+**A. Host post, @chuybaca, 2026-12-10** ([post](https://x.com/chuybaca/status/2130891399688282444)):
+"If you're looking for great deals on Pokémon cards this weekend, than follow #THFstack26 … give a follow to the
+confirmed vendors below! Deals all weekend long! @evildrprkchp @smitherboss @EandE_Shop @HGoobs @chuybaca". One photo:
+a promo graphic ("#THF Stack26 · Stack Sale · HPM Collectibles · Pokémon all weekend long"), no cards.
+
+**B. Seller post, @dbergs73, 2026-11-28** ([post](https://x.com/dbergs73/status/2126703947662479528)):
+"Day 2 of #THFstack26 Sale! PLEASE READ PINNED TWEET FOR RULES · STACK # 16 · 2025 Resurgence Inserts! · $1 EACH!
+Comment "TAKE" + player name. @CodiDaReposter #THFpro". Two photos: 11 raw football inserts in toploaders on a
+display tray (two at the top partly cut off), and a "Vendor Spotlight" graphic ("#THF Stack26 · The Hobby Family Stack
+Sale · Multiple vendors · One hashtag · Endless stacks · Black Friday Weekend November 27th–29th").
+
+What they change:
+1. **One hashtag, several events.** #THFstack26 was the Black Friday sports weekend (Nov 27–29) and is now a Pokémon
+   weekend (Dec 12–14, from A). So an event is **hashtag + date window**, not hashtag alone. Two events can share a
+   hashtag; a post belongs to the event whose window holds its `created_at`. The unique key on `stack_events` is the
+   slug, never the hashtag.
+2. **The host's post is the vendor list.** A lists the confirmed vendors by @handle. Phase 2's event setup can take
+   a pasted host post (or its @handles) to pre-fill who to invite. Only sellers who connect X and join are imported,
+   as the spec says.
+3. **Promo graphics come with card photos.** Both posts carry a branded graphic, and A has no cards at all. The
+   reader must drop photos with no cards (it already can: `photoCards()` keeps only featured cards), and **a post with
+   no cards must end as `ignored`, not `failed`**, with no notice to the seller. Today the Instagram job fails it
+   ("We couldn't find any cards in these photos"), which would flood the review inbox during an event.
+4. **"STACK #16" means the seller's numbered post,** not the buyer's basket. The spec's "Stack" (a buyer's running tab
+   with one seller) collides with the hobby's own word. Recommend: call the buyer's basket **"Your stack with @seller"**
+   in buyer copy but keep the seller's post number as `post_label` ("Stack #16") on the import, shown on the hub so
+   buyers can match what they saw on X.
+5. **Takes are by player name, not number.** "Comment TAKE + player name". Phase 7's reply matcher matches the name
+   against that post's cards (11 here, two from the same team); an unclear name goes to the seller to confirm.
+6. **Prices per post, not per card.** "$1 EACH" covers all 11; no per-card prices. The Instagram "each" price rule
+   applies. Cards partly out of frame (the two cut off at the top) must come through as Needs a look, not guessed.
+7. **Rules live in the pinned post.** B says so in capitals. Recommend reading the seller's pinned post once when they
+   join (`GET /2/users/:id?expansions=pinned_tweet_id`, one user read + one post read, ~$0.015) and pre-filling house
+   rules from it for the seller to confirm. Couldn't read dbergs73's pinned post here (the mirror doesn't serve it).
+8. **Repost accounts and side hashtags** (@CodiDaReposter, #THFpro) appear in seller posts. They don't matter for
+   import (only joined sellers' own posts are read), but quote-reposts by those accounts must not be imported:
+   `-is:retweet -is:quote` and `from:` handle that.
+9. **"Day 2"** confirms multi-day events with daily drops; the 15-minute poll fits.
+
+**Still nice to have:** the text of one seller's pinned rules post (screenshot), and one thread with replies, to test
+reply wording for Phase 7.
 
 ## 10. Proposed changes to the spec
 
@@ -196,6 +239,12 @@ thread and the pinned rules post), so the caption prompt is built and tested aga
 7. **House rules add** `free_over_cents` and `max_cards_per_stack` (section 9).
 8. **`dealer_social_accounts.platform` gains `'x'`** (its username check `^[a-z0-9._]{1,30}$` already fits X
    usernames lowercased; `verify_method 'oauth'` already exists).
+9. **An event is hashtag + date window;** the same hashtag can run several events (section 9, finding 1).
+10. **A post with no cards is ignored quietly** for X imports, not failed (section 9, finding 3).
+11. **Keep the seller's "Stack #16" label** on the import (`post_label`); buyer copy says "Your stack with @seller"
+    (section 9, finding 4).
+12. **Read the seller's pinned post on join** to pre-fill house rules (section 9, finding 7).
+13. **Event setup can import the host's vendor list** from their announcement post (section 9, finding 2).
 
 ## 11. Open questions
 
@@ -204,7 +253,7 @@ The spec's five, with my recommendations:
 2. **Untaken cards after the event:** stay listed on the storefront (as normal listings with Buy now / Hold back on).
 3. **Hub sellers:** joined sellers only in v1. Listing non-joined accounts by name invites confusion ("why can't I
    take this?").
-4. **Daily X budget:** $5 for the pilot (section 2).
+4. **Daily X budget:** $5 for the pilot (section 2); the $45 balance covers several pilot weekends.
 5. **Reply takes:** after the pilot, as the spec says, but it's the feature most likely to decide adoption (section 9).
 
 New ones:
