@@ -1,0 +1,227 @@
+// X stack sales Phase 2: platform owner's Stack sales tab and the seller's join flow (js/x-stack-events.js).
+//   node x-stack-events.e2e.mjs "iPhone 13"     (also "Pixel 7", "Desktop Chrome"; pages served from disk)
+import { chromium, devices } from 'playwright';
+import fs from 'fs';
+import path from 'path';
+const mock = fs.readFileSync(new URL('./mock-supabase.js', import.meta.url), 'utf8');
+const ROOT = new URL('../../', import.meta.url).pathname;
+const BASE = 'http://cardshow.test';
+const deviceName = process.argv[2] || 'iPhone 13';
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+let fails = 0;
+const check = (label, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${label} ${ok ? '' : extra}`); };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+// Server side of the Phase 1 + 2 functions, kept in localStorage (__xe) like the rest of the mock.
+const extra = `;(() => { const orig = window.supabase.createClient; window.supabase.createClient = function () {
+  const c = orig.apply(this, arguments); const rpc = c.rpc;
+  const st = () => JSON.parse(localStorage.getItem('__xe') || 'null') || { acc: null, rules: null, events: [], members: {}, cards: {} };
+  const put = s => localStorage.setItem('__xe', JSON.stringify(s));
+  const pub = (s, e) => ({ ...e, sellers_count: Object.values(s.members[e.slug] || {}).filter(v => v === 'joined').length,
+    cards: (s.cards[e.slug] || []).length, url: '/e/' + e.slug });
+  c.rpc = (n, a) => {
+    const known = ['x_my_account', 'my_house_rules', 'set_house_rules', 'my_stack_events', 'get_stack_event', 'stack_event_join',
+      'stack_event_leave', 'stack_event_add_listings', 'stack_event_remove_listings', 'list_stack_events', 'stack_event_save'];
+    if (!known.includes(n)) return rpc(n, a);
+    window.__mockLog.push({ table: 'rpc', op: n, payload: a });
+    const s = st(); let data;
+    const ev = k => s.events.find(e => e.slug === String(k || '').toLowerCase().replace(/^#/, '') || (e.hashtags || []).includes(String(k).toLowerCase().replace(/^#/, '')));
+    if (n === 'x_my_account') data = { account: s.acc };
+    if (n === 'my_house_rules') data = { rules: s.rules, payment_kinds: [] };
+    if (n === 'set_house_rules') { s.rules = a.p_rules; data = { ok: true, rules: a.p_rules }; }
+    if (n === 'my_stack_events') data = { events: s.events.filter(e => e.status === 'live' || s.members[e.slug]?.u1).map(e => ({ ...pub(s, e),
+      my_status: s.members[e.slug]?.u1 || null, my_cards: (s.cards[e.slug] || []).length, can_join: e.status === 'live' })) };
+    if (n === 'get_stack_event') { const e = ev(a.p_key); data = e && e.status !== 'draft' ? pub(s, e) : { error: 'not_found' }; }
+    if (n === 'stack_event_join') {
+      const e = ev(a.p_slug);
+      if (!e) data = { error: 'not_found' };
+      else if (!s.acc) data = { error: 'x_not_connected' };
+      else if (!s.rules && !a.p_use_event_rules) data = { error: 'rules_needed' };
+      else { if (!s.rules) s.rules = { ...e.default_rules }; (s.members[e.slug] ||= {}).u1 = 'joined'; data = { ok: true, event: pub(s, e) }; }
+    }
+    if (n === 'stack_event_leave') { s.members[a.p_slug].u1 = 'left'; const k = (s.cards[a.p_slug] || []).length; s.cards[a.p_slug] = []; data = { ok: true, cards_removed: k }; }
+    if (n === 'stack_event_add_listings') { const l = (s.cards[a.p_slug] ||= []); let added = 0; a.p_ids.forEach(id => { if (!l.includes(id)) { l.push(id); added++; } }); data = { ok: true, added, skipped: [] }; }
+    if (n === 'stack_event_remove_listings') { s.cards[a.p_slug] = (s.cards[a.p_slug] || []).filter(id => !a.p_ids.includes(id)); data = { ok: true, removed: a.p_ids.length }; }
+    if (n === 'list_stack_events') data = { events: s.events.map(e => pub(s, e)), platform_owner: true };
+    if (n === 'stack_event_save') {
+      const p = a.p;
+      if (p.id) { const e = s.events.find(x => x.id === p.id); Object.assign(e, p.status ? { status: p.status, phase: p.status === 'ended' ? 'ended' : e.phase } : p,
+          p.hashtags ? { hashtags: String(p.hashtags).split(/[\\s,]+/).map(h => h.replace(/^#/, '').toLowerCase()).filter(Boolean) } : {}); data = { ok: true, event: pub(s, e) }; }
+      else {
+        const tags = String(p.hashtags).split(/[\\s,]+/).map(h => h.replace(/^#/, '').toLowerCase()).filter(Boolean);
+        if (s.events.some(e => e.hashtags.some(h => tags.includes(h)))) data = { error: 'hashtag_overlap', hashtag: tags[0], event: 'old-sale' };
+        else { const e = { id: 'ev' + (s.events.length + 1), slug: p.slug || tags[0], name: p.name, hashtags: tags, starts_at: p.starts_at, ends_at: p.ends_at,
+          grace_hours: Number(p.grace_hours), status: 'draft', phase: 'upcoming', raffle_note: p.raffle_note || null, default_rules: p.default_rules,
+          host: p.host_handle ? { handle: p.host_handle, display_name: p.host_handle } : null };
+          s.events.push(e); data = { ok: true, event: pub(s, e) }; }
+      }
+    }
+    put(s);
+    return Promise.resolve({ data, error: null });
+  };
+  return c; }; })();`;
+
+async function setup({ url = '/app.html', xe = null, admin = false } = {}) {
+  const ctx = await browser.newContext({ ...devices[deviceName], serviceWorkers: 'block' });
+  const today = new Date().toLocaleDateString('en-CA');
+  await ctx.addInitScript(([today, xe]) => {
+    localStorage.setItem('smExited:tester', 'show_a|' + today); window.confirm = () => true;
+    localStorage.setItem('xListingsTest', '1');
+    if (xe && !localStorage.getItem('__xe')) localStorage.setItem('__xe', JSON.stringify(xe));
+  }, [today, xe]);
+  await ctx.route(BASE + '/**', r => {
+    let p = decodeURIComponent(new URL(r.request().url()).pathname);
+    if (p.endsWith('/')) p += 'index.html';
+    const f = path.join(ROOT, p);
+    if (f.startsWith(ROOT) && fs.existsSync(f) && fs.statSync(f).isFile()) r.fulfill({ path: f });
+    else r.fulfill({ status: 404, body: '' });
+  });
+  await ctx.route('**/.netlify/functions/**', r => {
+    if (r.request().url().includes('x-connect')) return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, url: 'https://x.com/i/oauth2/authorize?s=1' }) });
+    r.fulfill({ contentType: 'application/json', body: '{}' });
+  });
+  await ctx.route('https://x.com/**', r => r.fulfill({ contentType: 'text/html', body: '<h1>X</h1>' }));
+  await ctx.route('**/supabase-js@2*', r => r.fulfill({ contentType: 'application/javascript', body: mock + extra }));
+  await ctx.route('https://fonts.**', r => r.fulfill({ body: '' }));
+  const page = await ctx.newPage();
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.goto(BASE + url); await wait(400);
+  await page.evaluate(admin => {
+    const S = window.__srv;
+    S.inventory.forEach(r => { if (r.status !== 'Sold') r.listing_status = 'active'; });
+    S.stack_event_listings = [];
+    if (admin) { S.admins = [{ id: 'u1' }]; S.platform_admins = [{ id: 'u1' }]; S.shows = []; authRoleSelected = 'admin';
+      document.getElementById('authAdminEmail').value = 't@x.com'; document.getElementById('authAdminPass').value = 'password1'; }
+    else { document.getElementById('authEmail').value = 't@x.com'; document.getElementById('authPassword').value = 'password1'; }
+    localStorage.setItem('__srv', JSON.stringify(S));
+  }, admin);
+  await page.evaluate(() => submitAuth()); await wait(2500);
+  return { ctx, page, errors };
+}
+const xe = (s) => (s.page).evaluate(() => JSON.parse(localStorage.getItem('__xe')));
+const small = (page, sel) => page.$$eval(sel, els => els.filter(e => e.offsetParent && getComputedStyle(e).visibility !== 'hidden')
+  .filter(e => e.getBoundingClientRect().height < 43.5).map(e => (e.getAttribute('aria-label') || e.textContent || e.name || '').trim().slice(0, 30)));
+const noSide = page => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+
+// ── Platform owner: create, publish, copy link ──
+{
+  const s = await setup({ admin: true, xe: { acc: null, rules: null, events: [{ id: 'ev0', slug: 'old-sale', name: 'Old', hashtags: ['oldtag'],
+    starts_at: new Date(Date.now() - 9e8).toISOString(), ends_at: new Date(Date.now() - 8e8).toISOString(), status: 'ended', phase: 'ended' }], members: {}, cards: {} } });
+  const { page } = s;
+  check('owner: Stack sales tab shown (switch on)', await page.isVisible('#adminTabStacks'));
+  await page.click('#adminTabStacks'); await wait(400);
+  check('owner: list shows existing sales', /Old/.test(await page.textContent('#xeAdminList')) && /Ended/.test(await page.textContent('#xeAdminList')));
+  await page.click('text=+ New stack sale'); await wait(300);
+  await page.fill('#xeEditForm [name=name]', 'THF Stack 26');
+  await page.fill('#xeEditForm [name=hashtags]', '#oldtag');
+  await page.fill('#xeEditForm [name=starts_at]', '2030-12-12T10:00');
+  await page.fill('#xeEditForm [name=ends_at]', '2030-12-13T21:00');
+  await page.fill('#xeEditForm [name=host_handle]', 'chuy');
+  await page.fill('#xeEditForm [name=raffle_note]', 'Raffle on the host\'s X.');
+  await page.click('#xeEditSave'); await wait(400);
+  check('owner: hashtag already used → plain error', /#oldtag is already used by \/e\/old-sale/.test(await page.textContent('#xeEditErr')));
+  await page.fill('#xeEditForm [name=hashtags]', '#THFstack26, #THFstacks');
+  await page.fill('#xeEditForm [name=claim_word]', 'Sold!');
+  await page.click('#xeEditSave'); await wait(300);
+  check('owner: claim word checked in the form', /claim word/.test(await page.textContent('#xeEditErr')));
+  await page.fill('#xeEditForm [name=claim_word]', 'sold');
+  check('owner: form controls 44px', (await small(page, '#xeEditOverlay .btn, #xeEditOverlay .show-input, #xeEditOverlay .modal-close')).length === 0,
+    JSON.stringify(await small(page, '#xeEditOverlay .btn, #xeEditOverlay .show-input, #xeEditOverlay .modal-close')));
+  await page.click('#xeEditSave'); await wait(600);
+  const saved = (await xe(s)).events.find(e => e.slug === 'thfstack26');
+  const call = await page.evaluate(() => window.__mockLog.filter(l => l.op === 'stack_event_save').pop().payload.p);
+  check('owner: saved as a draft with hashtags, host, rules, ISO times', saved && saved.status === 'draft' && call.host_handle === 'chuy'
+    && call.default_rules.claim_word === 'sold' && call.default_rules.pay_within_hours === 48 && /Z$/.test(call.starts_at), JSON.stringify(call));
+  check('owner: draft row has Publish, no join link', /Draft/.test(await page.textContent('.xe-admin-row[data-slug="thfstack26"]'))
+    && await page.isVisible('.xe-admin-row[data-slug="thfstack26"] >> text=Publish') && !(await page.isVisible('.xe-admin-row[data-slug="thfstack26"] >> text=Copy join link')));
+  await page.click('.xe-admin-row[data-slug="thfstack26"] >> text=Publish'); await wait(600);
+  check('owner: publish → live', (await xe(s)).events.find(e => e.slug === 'thfstack26').status === 'live');
+  await ctx_clip(page);
+  await page.click('.xe-admin-row[data-slug="thfstack26"] >> text=Copy join link'); await wait(300);
+  const clip = await page.evaluate(() => window.__clip || '');
+  check('owner: join link copied', clip === BASE + '/app.html?join_event=thfstack26', clip);
+  check('owner: page link goes to /e/<slug>', (await page.getAttribute('.xe-admin-row[data-slug="thfstack26"] a', 'href')).endsWith('/e/thfstack26'));
+  check('owner: admin rows 44px, no sideways scroll', (await small(page, '.xe-admin-row .btn')).length === 0 && await noSide(page));
+  await page.evaluate(() => { localStorage.setItem('xListingsTest', '0'); checkPlatformAdmin(); }); await wait(400);
+  check('owner: switch off → no tab', !(await page.isVisible('#adminTabStacks')));
+  check('owner: no page errors', s.errors.length === 0, JSON.stringify(s.errors));
+  await s.ctx.close();
+}
+async function ctx_clip(page) {
+  await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: t => { window.__clip = t; return Promise.resolve(); } } }); });
+}
+
+// ── Seller: join link → connect X → back → join with the host's rules → add cards → leave ──
+const live = { id: 'ev1', slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['thfstack26'], starts_at: new Date(Date.now() - 36e5).toISOString(),
+  ends_at: new Date(Date.now() + 864e5).toISOString(), status: 'live', phase: 'live', raffle_note: 'Raffle on the host\'s X.',
+  default_rules: { claim_word: 'sold', accepts_offers: true, pay_within_hours: 48 }, host: { handle: 'chuy', display_name: 'Chuy' } };
+{
+  const s = await setup({ url: '/app.html?join_event=THFstack26', xe: { acc: null, rules: null, events: [live], members: {}, cards: {} } });
+  const { page } = s;
+  check('join link: removed from the URL', !/join_event/.test(page.url()));
+  await page.waitForSelector('#xeJoinOverlay.open', { timeout: 5000 }).catch(() => {});
+  let txt = (await page.textContent('#xeJoinOverlay')).replace(/\s+/g, ' ');
+  check('join dialog opens after sign-in: name, tag, host, steps', /Join THF Stack 26/.test(txt) && /#thfstack26/.test(txt) && /Host Chuy/.test(txt)
+    && /1\. Connect X/.test(txt) && /2\. Set your house rules/.test(txt) && /From the host: Raffle/.test(txt), txt);
+  check('join dialog: suggested rules shown, Join disabled until X is connected', /Claim a card with "sold"/.test(txt) && await page.isDisabled('#xeJoinBtn'));
+  check('join dialog: controls 44px, no sideways scroll', (await small(page, '#xeJoinOverlay .btn, #xeJoinOverlay .modal-close, #xeJoinOverlay .ig-link')).length === 0 && await noSide(page),
+    JSON.stringify(await small(page, '#xeJoinOverlay .btn, #xeJoinOverlay .modal-close, #xeJoinOverlay .ig-link')));
+  await page.click('#xeJoinOverlay button:has-text("Connect X")');
+  await page.waitForURL(/x\.com/);
+  check('Connect X from the dialog goes to X and remembers the sale', /x\.com/.test(page.url()));
+  // back from X: the account is linked
+  await page.goto(BASE + '/manifest.webmanifest');
+  await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('__xe')); s.acc = { username: 'dealer_x' }; localStorage.setItem('__xe', JSON.stringify(s)); });
+  await page.goto(BASE + '/app.html?x_link=ok'); await wait(400);
+  // the seller's session is restored on load (no sign-in again)
+  await page.waitForSelector('#xeJoinOverlay.open', { timeout: 6000 }).catch(() => {});
+  txt = (await page.textContent('#xeJoinOverlay')).replace(/\s+/g, ' ');
+  check('back from X: join dialog reopens, X connected', /Connected · @dealer_x/.test(txt) && !(await page.isDisabled('#xeJoinBtn'))
+    && /Use these rules and join/.test(await page.textContent('#xeJoinBtn')), txt);
+  await page.click('#xeJoinBtn'); await wait(800);
+  const st = await xe(s);
+  const jc = await page.evaluate(() => window.__mockLog.filter(l => l.op === 'stack_event_join').pop().payload);
+  check('joined with the host\'s rules', st.members.thfstack26.u1 === 'joined' && jc.p_use_event_rules === true && st.rules.claim_word === 'sold'
+    && !(await page.evaluate(() => localStorage.getItem('xsJoinPending'))));
+  await page.evaluate(() => openProfile()); await wait(800);
+  let prof = (await page.textContent('#xeProfileEvents')).replace(/\s+/g, ' ');
+  check('Profile: the sale with "You\'re in" and Add cards / Leave', /THF Stack 26/.test(prof) && /You're in · 0 cards/.test(prof)
+    && await page.isVisible('#xeProfileEvents >> text=Add cards') && await page.isVisible('#xeProfileEvents >> text=Leave'), prof);
+  await page.click('#xeProfileEvents >> text=Add cards'); await wait(500);
+  const boxes = await page.locator('#xeAddList input[type=checkbox]').count();
+  check('Add cards: only listed, unsold cards', boxes === 2, String(boxes));
+  await page.fill('#xeAddSearch', 'crews');
+  check('Add cards: search narrows the list', (await page.locator('#xeAddList .xe-card:visible').count()) === 1);
+  await page.check('#xeAddList input[value=c1]');
+  await page.click('#xeAddSave'); await wait(800);
+  check('Add cards: saved through stack_event_add_listings', (await xe(s)).cards.thfstack26.join() === 'c1');
+  await page.evaluate(() => openProfile()); await wait(600);
+  check('Profile: card count updated', /You're in · 1 card in the sale/.test(await page.textContent('#xeProfileEvents')));
+  check('Profile: sale page link', (await page.getAttribute('#xeProfileEvents a.xe-link', 'href')).endsWith('/e/thfstack26'));
+  await page.click('#xeProfileEvents >> text=Leave'); await wait(800);
+  check('Leave: left, cards off the sale, Join offered again', (await xe(s)).members.thfstack26.u1 === 'left'
+    && await page.isVisible('#xeProfileEvents >> text=Join'));
+  check('seller: profile list 44px', (await small(page, '#xeProfileEvents .btn, #xeProfileEvents .xe-link')).length === 0);
+  check('seller: no page errors', s.errors.length === 0, JSON.stringify(s.errors));
+  await s.ctx.close();
+}
+// ── Seller with own rules joins straight from Profile; switch off hides everything ──
+{
+  const s = await setup({ xe: { acc: { username: 'dealer_x' }, rules: { claim_word: 'take', accepts_offers: false }, events: [live], members: {}, cards: {} } });
+  const { page } = s;
+  await page.evaluate(() => openProfile()); await wait(800);
+  await page.click('#xeProfileEvents >> text=Join'); await wait(600);
+  const txt = (await page.textContent('#xeJoinOverlay')).replace(/\s+/g, ' ');
+  check('own rules: "Check your house rules" with their lines, plain Join', /Check your house rules/.test(txt) && /Claim a card with "take"/.test(txt)
+    && /No offers/.test(txt) && (await page.textContent('#xeJoinBtn')).trim() === 'Join the sale');
+  await page.click('#xeJoinBtn'); await wait(600);
+  const jc = await page.evaluate(() => window.__mockLog.filter(l => l.op === 'stack_event_join').pop().payload);
+  check('own rules: joined without replacing them', jc.p_use_event_rules === false && (await xe(s)).rules.claim_word === 'take');
+  await page.evaluate(() => { localStorage.setItem('xListingsTest', '0'); closeProfile(); openProfile(); }); await wait(500);
+  check('switch off: no X section, no stack sales', !(await page.isVisible('#xsProfileSection')) && !(await page.isVisible('#xeProfileEvents')));
+  check('no page errors', s.errors.length === 0, JSON.stringify(s.errors));
+  await s.ctx.close();
+}
+await browser.close();
+console.log(fails ? `${fails} FAILED (${deviceName})` : `all passed (${deviceName})`);
+process.exit(fails ? 1 : 0);

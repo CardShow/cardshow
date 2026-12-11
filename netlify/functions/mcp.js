@@ -34,6 +34,8 @@ const INSTRUCTIONS = 'CardShow lists trading cards for sale at physical card sho
   'shows near a place and date. Some shows come from The Card Shop Finder (source "csf", or attribution set): whenever you ' +
   'mention one, credit it as "via The Card Shop Finder" linked to its source_url exactly as given; time_start/time_end are local ' +
   'times (missing = hours TBD) and admission_price is in dollars (0 = free entry). ' +
+  'Stack sales are timed online sales run on X under a hashtag (e.g. #THFstack26): use get_event for the sale, its dealers and their ' +
+  'house rules, and search_cards with event to search its cards. ' +
   'This server is read-only: send the person to the listing URL to buy, hold or make an offer.';
 
 const FILTER_PROPS = {
@@ -58,6 +60,9 @@ const FILTER_PROPS = {
   date_from: { type: 'string', description: 'YYYY-MM-DD: show runs on or after' },
   date_to: { type: 'string', description: 'YYYY-MM-DD: show starts on or before' },
   dealer: { type: 'string', description: 'Dealer handle' },
+  event: { type: 'string', description: 'A stack sale: its slug or hashtag, e.g. thfstack26 or #THFstack26 (see get_event)' },
+  numbered: { type: 'boolean', description: 'Only numbered cards (a serial number or print run)' },
+  auto: { type: 'boolean', description: 'Only autographed cards' },
   sort: { type: 'string', enum: ['best', 'price_asc', 'price_desc', 'deal', 'newest', 'distance'] },
   limit: { type: 'integer', minimum: 1, maximum: 50, description: 'Default 20' },
   offset: { type: 'integer', minimum: 0 },
@@ -88,6 +93,15 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: {
       near: FILTER_PROPS.near, state: FILTER_PROPS.state, date_from: FILTER_PROPS.date_from, date_to: FILTER_PROPS.date_to,
       limit: { type: 'integer', minimum: 1, maximum: 50 } } },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'get_event',
+    title: 'Get a stack sale',
+    description: 'A stack sale (a timed sale on X under a hashtag): name, start and end, whether it is upcoming, live or ended, ' +
+      'the host, the dealers taking part with their card counts and house rules (claim word, offers, shipping, payment kinds), ' +
+      'and how many cards are listed. Then use search_cards with event to search its cards.',
+    inputSchema: { type: 'object', properties: { event: { type: 'string', description: 'Slug or hashtag, e.g. thfstack26 or #THFstack26' } }, required: ['event'] },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   {
@@ -145,8 +159,26 @@ function searchParams(args) {
   for (const k of Object.keys(FILTER_PROPS)) if (args[k] !== undefined && args[k] !== null && args[k] !== '') p[k] = args[k];
   if (args.query) p.q = String(args.query).slice(0, 200);
   if (args.near) p.near = resolveNear(args.near);
+  if (p.event !== undefined) p.event = eventKey(p.event);
   p.limit = Math.min(Math.max(parseInt(args.limit ?? 20, 10) || 20, 1), 50);
   return p;
+}
+
+// "#THFstack26" → "thfstack26". Throws a tool error for something that can't be a slug or hashtag.
+function eventKey(v) {
+  const k = String(v ?? '').trim().replace(/^#+/, '').toLowerCase();
+  if (!/^[a-z0-9_-]{2,100}$/.test(k)) throw toolError('event must be a stack sale slug or hashtag, e.g. thfstack26');
+  return k;
+}
+
+// Stack sale as returned to agents: links absolute, money in dollars too.
+function shapeEvent(e, client) {
+  if (!e || e.error) return e;
+  const out = { ...e, url: linkify(e.url, client), hashtags: (e.hashtags || []).map(h => '#' + h) };
+  if (e.host) out.host = { ...e.host, ...(e.host.url ? { url: linkify(e.host.url, client) } : {}) };
+  if (Array.isArray(e.sellers)) out.sellers = e.sellers.map(s => ({ ...s, url: linkify(s.url, client), logo_path: undefined }));
+  delete out.id;
+  return out;
 }
 
 // near: {zip} or {city, state} → {lat, lng} from the Census Gazetteer. Throws a tool error for an unknown place.
@@ -190,6 +222,12 @@ async function callTool(name, args, { data, client }) {
     // Ask for a fresh value in the background if this one is overdue (never waits).
     data.rpc('request_card_value_refresh', { p_listing_id: args.listing_id }).then(() => {}, () => {});
     return { result: shapeListing(res, client), ids: [res.id] };
+  }
+  if (name === 'get_event') {
+    const { data: res, error } = await data.rpc('get_stack_event', { p_key: eventKey(args.event) });
+    if (error) throw new Error(error.message);
+    if (!res || res.error) return { result: { error: 'not_found' }, ids: [] };
+    return { result: shapeEvent(res, client), ids: [] };
   }
   if (name === 'list_upcoming_shows') {
     const p = {};
@@ -307,4 +345,4 @@ async function handle(event, deps = {}) {
 }
 
 exports.handler = (event) => handle(event);
-exports._test = { handle, TOOLS, shapeListing, clientSlug, searchParams };
+exports._test = { handle, TOOLS, shapeListing, shapeEvent, clientSlug, searchParams, eventKey };

@@ -165,6 +165,9 @@ supabase/migrations/20261228120000_x_stacks.sql → X stack sales Phase 1: deale
 netlify/lib/x-oauth.js            → Sign in with X (OAuth 2.0 PKCE): authorize URL, code → token, GET /2/users/me, revoke; no token is stored
 netlify/functions/x-connect.js / x-callback.js → POST with a seller session → X sign-in URL; /x/callback (_redirects) links the account and sends the seller to /app.html?x_link=<result>
 js/x-stacks.js                    → Profile → "X stack sales": Connect / Disconnect X, Stack sale rules dialog (switch X_LISTINGS_UI_LAUNCHED, off; test with ?x_listings=1) — loaded after js/storefront.js
+supabase/migrations/20261229120000_x_stacks_events.sql → X stack sales Phase 2: stack_event_save/join/leave/add_listings, get_stack_event, my_/dealer_/list_stack_events, search_listings event/numbered/auto filters
+js/x-stack-events.js              → Admin "🧵 Stack sales" tab (platform owner) and the seller's Stack sales list + join dialog in Profile (same switch as js/x-stacks.js) — loaded after js/x-stacks.js
+buyer/src/pages/e/[slug].astro / buyer/src/lib/events.js → Stack sale hub /e/<slug> on the buyer site (proxied by _redirects)
 buyer/src/lib/houseRules.js / buyer/src/components/HouseRules.astro → "House rules" card on /d/<handle> (and the event hub from Phase 2); same lines as xsRulesLines() in js/x-stacks.js
 docs/ebay-integration-plan.md     → eBay backlog plan: comps, cross-listing, two-way delisting (not started)
 supabase/migrations/20261216120000_mcp_seller_phase3b.sql → Seller MCP Phase 3b: mcp_add_cards (details an assistant read from a chat photo), mcp_photo_links + mcp_photo_upload_link, photo batches 'collecting'
@@ -499,6 +502,8 @@ the order, the dealer app shows no orders, and the 5-minute job logs that `expir
 Required for X stack sales (see "X stack sales"), after the Instagram listings migrations: `supabase/migrations/20261228120000_x_stacks.sql`.
 Until it runs, Profile → X stack sales (test switch only) says it's being set up, the X callback can't link accounts, and
 storefronts show no House rules card. Its check query returns 6.
+Then `supabase/migrations/20261229120000_x_stacks_events.sql` (Phase 2: events, joining, the hub, event search filters; after the
+dealer storefront migration too). Until it runs, the Stack sales tab and list say they're being set up and `/e/<slug>` pages 404. Check query returns 9.
 
 Required for Instagram listings (see "Instagram posts to listings"), after the marketplace migrations and the Show Mode
 sales migration: `supabase/migrations/20261219120000_ig_listings.sql`. Until it runs, Profile → Instagram listings says it's being
@@ -8057,7 +8062,7 @@ then allowed, wrong cert closes it, off clears dealers, day range), `ig-pilot-ad
 **Not built:** marking a wrong-cert listing that the dealer never corrected (only cert changes are caught); per-dealer gate or per-dealer
 auto-list control from the admin (dealers tick their own box); a CSV export of the metrics.
 
-## X stack sales (Phase 1 built, session 2026-12-11)
+## X stack sales (Phases 1–2 built, session 2026-12-11)
 
 Spec: "CardShow: X Instant Listing for Stack Sales — Build Spec v1" (Stephen, 2026-12-10, given in chat). Phase 0 report:
 `docs/x-stacks-phase0.md`; Stephen approved every proposed change and recommendation on 2026-12-11. Mirrors Instagram
@@ -8116,7 +8121,81 @@ faked; token never stored or logged), `x-stacks.e2e.mjs` (35 checks on iPhone 13
 **To try it:** run the migration; create the X app (Web App, callback URLs above); set `X_CLIENT_ID`, `X_CLIENT_SECRET`,
 `X_LISTINGS_ENABLED=true` (and `X_CALLBACK_URL` on a test deploy); open the app with `?x_listings=1`.
 
-**Next:** Phase 2 (create an event, join flow, hub `/e/<slug>`, storefront chips, MCP `event` filter).
+### Phase 2 — stack sale events, joining, the hub (session 2026-12-11)
+**Migration `20261229120000_x_stacks_events.sql`** (after Phase 1; re-runnable; check query returns 9):
+- `stack_event_save(p jsonb)`: the platform owner creates and edits; the host edits their own event (not the host or link).
+  - Fields: name, hashtags (array or "#a, #b"; stored lowercase without #), host_handle / host_name, starts_at / ends_at
+    (at most 31 days apart), grace_hours, default_rules (only seller_house_rules keys), raffle_note, status draft / live / ended.
+  - The link (slug) is made from the first hashtag when not given, numbered if taken.
+  - A hashtag can't be on two events whose windows (plus grace) overlap (`hashtag_overlap`).
+  - Status `live` means published: sellers can join and buyers see the hub. The phase (upcoming / live / ended) comes from the times.
+- `list_stack_events()`: the platform owner sees all events, a host sees theirs.
+- `stack_event_join(slug, use_event_rules)`: the seller needs a connected X account (`x_not_connected`) and saved house rules
+  (`rules_needed`, which returns the event's suggested rules). With `use_event_rules` true, the suggested rules are saved
+  through `set_house_rules()` first. Refused when the event isn't published or has ended.
+  `stack_event_leave(slug)`: takes the seller's cards out of the sale; they stay listed.
+- `stack_event_add_listings(slug, ids)` / `_remove_listings`: a joined seller puts their own on-sale cards (active or held, not
+  flagged) into the sale before it ends. This is for cards already listed; Phase 4 adds cards from X posts automatically.
+- `get_stack_event(key)` (public; key = slug or hashtag) returns:
+  - the event and its phase, with the host's handle, name and logo;
+  - card count (only listings buyers can see);
+  - joined sellers, each with card count, public house rules and payment kinds (never handles).
+  Drafts are visible only to the platform owner and the host.
+- `my_stack_events()`: the seller's events plus published events still open to join.
+- `dealer_stack_events(handle)` (public): events the dealer joined that haven't ended, plus grace hours. Used for the storefront chip.
+- `search_listings()`: same as 20261205120000 plus three filters:
+  - `event` (slug: only cards added to that public event; unknown → 0 results);
+  - `numbered` (has a serial number or print run);
+  - `auto` (Features contains Auto).
+
+**App (`js/x-stack-events.js`, xe*, behind `xsEnabled()`):**
+- **Admin → 🧵 Stack sales** (platform owner, `#adminTabStacks` / `#stackEventsPanel`), with + New stack sale / Edit:
+  - Form: name, hashtags, link, start and end (`datetime-local`, sent as ISO), grace hours, host handle or name, suggested
+    rules (claim word, take offers, pay within hours), raffle note.
+  - Saves as a draft. Row actions: Publish, End now, Copy join link (`/app.html?join_event=<slug>`), Open page.
+- **Profile → X stack sales → Stack sales** (`#xeProfileEvents`, added after `xsRenderProfile`): each sale shows its phase and
+  times, "You're in · N cards", Join, Add cards (a list of the seller's listed cards with search; ticked = in the sale), Open
+  the sale page, Leave.
+- **Join dialog** (`#xeJoinOverlay`), two steps:
+  1. Connect X: stores the sale in `xsJoinPending`, goes to X, and the dialog reopens after `x_link`.
+  2. House rules: the seller's own rules ("Join the sale"), or the host's suggested ones ("Use these rules and join"), or Set my own rules.
+  A join link (`?join_event=`) is kept through sign-in (up to 2 minutes of waiting) and cleared from the URL.
+
+**Buyer site:**
+- **`/e/<slug>`** (`src/pages/e/[slug].astro`, `/e/*` proxied in `_redirects`, closed in robots.txt before launch):
+  - Header: phase chip, hashtags, name, countdown (updated every 30s), "N cards from M dealers · Hosted by …".
+  - How claims work today: reply on X with the dealer's claim word. Take buttons are Phase 5.
+  - The host's raffle note, with "CardShow doesn't run raffles or drawings".
+  - "Selling in this sale? Join as a seller" (→ the join link).
+  - Seller strip: logo or initials, card count. Picking a dealer filters the cards and shows their House rules.
+  - Filters: search, category, price band (`PRICE_BANDS` in `src/lib/events.js`), graded / raw, sort, Numbered, Autos.
+  - Grid and pages as on storefronts.
+  - **New since your last visit**: the last visit per sale is kept on this device (`cardshowEventVisit:<slug>`). On the next
+    visit a link adds `?since=` (→ `listed_after`). Kept for everyone on the device, not only signed-in buyers.
+  - A hashtag URL (`/e/THFstacks`) redirects to the slug; drafts are noindex.
+- **Storefront `/d/<handle>`:** a chip per joined sale (`#tag · Live now · N cards` → the hub) and "Show only #tag cards"
+  (`?event=<slug>`, kept by the filter form).
+
+**MCP (`/mcp`):** new tool `get_event` (slug or hashtag): event, phase, host, dealers with house rules and payment kinds; links
+get `?ref=agent-…`; no ids or logo paths. `search_cards` / `get_show_inventory` take `event`, `numbered`, `auto` (a hashtag is
+turned into the slug). Instructions mention stack sales. 5 tools now.
+
+**Tests:**
+- `x-stacks-events.test.sh` (42 SQL checks): create, validation, overlap, slug, drafts, host edit limits, join without X / without
+  rules / with the event's rules, add / skip cards, public hub with no payment handles, hashtag lookup, search filters, storefront
+  chip, leave, end, permissions.
+- `x-stacks-mcp.test.mjs` (10); `marketplace-pricing.test.mjs` now expects 5 tools.
+- `x-stack-events.e2e.mjs` (33 checks; iPhone 13, Pixel 7, Desktop Chrome): admin create / overlap error / publish / join link /
+  switch off; seller join link → Connect X → back → join with the host's rules → add cards → leave; own rules; switch off.
+- Buyer: `test/events.test.mjs`, about 30 new checks in `site.e2e.mjs` (all three devices).
+
+**Not built here:**
+- The hub grid fills only from cards sellers add (Phase 4 adds cards from X posts).
+- Host editing from the app: the database allows it, but there's no UI yet.
+- Events in sitemap.xml.
+- Hosts inviting sellers (status `invited` is unused).
+
+**Next:** Phase 3 (reading stack sale posts from X: hashtag search with the app's bearer token, daily budget).
 
 ## Dealer storefront (session 2026-12-09)
 Every seller has a public page of their listed cards at **getcardshow.com/d/<handle>** (the buyer site's storefront,

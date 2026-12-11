@@ -171,6 +171,67 @@ try {
   res = await page.goto(BASE + '/d/nobody');
   check('storefront: unknown dealer → 404', res.status() === 404);
 
+  // ── stack sale: storefront chip + toggle, hub /e/<slug> ──
+  await page.goto(BASE + '/d/dealer_a');
+  check('storefront: stack sale chip links to the hub', (await page.getAttribute('.ev-chip', 'href')) === '/e/thfstack26'
+    && /#thfstack26 · Live now · 1 card/.test(await page.textContent('.ev-chip')));
+  await page.click('.ev-toggle');
+  await page.waitForURL(/event=thfstack26/);
+  check('storefront: "Show only" toggle filters to the sale', /Showing only #thfstack26 cards/.test(await page.textContent('.ev-toggle'))
+    && (await tiles()) === 1 && mock.state.calls.filter(c => c.path.endsWith('/search_listings')).pop().body.p.event === 'thfstack26');
+  await page.click('.ev-toggle');
+  await page.waitForURL(u => !/event=/.test(String(u)));
+  check('storefront: toggle back shows every card', !/event=/.test(page.url()));
+  const ensure44 = async sel => page.$$eval(sel, els => els.filter(e => e.offsetParent).every(e => e.getBoundingClientRect().height >= 43.5));
+  check('storefront: chip and toggle are 44px', await ensure44('.ev-chip, .ev-toggle'));
+
+  await page.evaluate(() => localStorage.removeItem('cardshowEventVisit:thfstack26'));
+  res = await page.goto(BASE + '/e/thfstack26');
+  check('hub: 200, noindex before launch', res.status() === 200 && (await page.getAttribute('meta[name=robots]', 'content')).startsWith('noindex'));
+  const head = await page.textContent('.ev-head');
+  check('hub: name, phase, hashtags, countdown, host, counts', /THF Stack 26/.test(head) && /Live now/.test(head) && /#thfstack26/.test(head)
+    && /#thfstacks/.test(head) && /Ends in 1 day \d+ hour/.test(head) && /Hosted by Chuy/.test(head) && /2 cards from 2 dealers/.test(head), head);
+  check('hub: raffle note says CardShow doesn\'t run drawings', /From the host:/.test(head) && /CardShow doesn't run raffles or drawings/.test(head));
+  check('hub: seller strip with logo or initials and card counts', (await page.locator('.ev-seller').count()) === 3
+    && (await page.getAttribute('.ev-seller >> nth=1 >> img', 'src')).endsWith('store-logos/aaaaaaaa-0000-4000-8000-000000000001/logo-1.png')
+    && (await page.textContent('.ev-seller >> nth=2 >> .ev-av')).trim() === 'DB');
+  check('hub: grid has the sale\'s cards', (await tiles()) === 2);
+  check('hub: sellers can join from the page', (await page.getAttribute('.ev-join a', 'href')) === '/app.html?join_event=thfstack26');
+  check('hub: no "new since" link on a first visit', await page.locator('#evNewLink').count() === 0);
+  await page.click('.ev-seller >> nth=1');
+  await page.waitForURL(/seller=dealer_a/);
+  const dealerBox = await page.textContent('.ev-dealer');
+  check('hub: picking a dealer filters and shows their house rules', (await tiles()) === 1 && /Claim a card with "take"/.test(dealerBox) && /Pay with PayPal/.test(dealerBox));
+  await page.goto(BASE + '/e/thfstack26?seller=dealer_b');
+  check('hub: a dealer with no rules says so', /hasn't posted house rules/.test(await page.textContent('.ev-dealer')));
+  await page.goto(BASE + '/e/thfstack26');
+  await page.selectOption('select[name=price]', '5-20');
+  await page.click('#evFilters button[type=submit]');
+  await page.waitForURL(/price=5-20/);
+  let sp = mock.state.calls.filter(c => c.path.endsWith('/search_listings')).pop().body.p;
+  check('hub: price band → min/max cents, empty fields left out of the URL', sp.price_min_cents === 500 && sp.price_max_cents === 2000 && sp.event === 'thfstack26'
+    && !new URL(page.url()).searchParams.has('q'));
+  await page.goto(BASE + '/e/thfstack26?numbered=1');
+  check('hub: numbered filter', (await tiles()) === 1 && (await page.locator('.tile[data-listing^="2222"]').count()) === 1 && (await page.isChecked('input[name=numbered]')));
+  await page.goto(BASE + '/e/thfstack26?auto=1&graded=graded');
+  sp = mock.state.calls.filter(c => c.path.endsWith('/search_listings')).pop().body.p;
+  check('hub: autos + graded filters', sp.auto === true && sp.raw === false && (await tiles()) === 1);
+  // second visit: the "new since" link appears and filters by listed time
+  await page.goto(BASE + '/e/thfstack26');
+  await page.waitForSelector('#evNewLink');
+  await page.evaluate(() => localStorage.setItem('cardshowEventVisit:thfstack26', new Date(Date.now() - 2 * 86400000).toISOString()));
+  await page.goto(BASE + '/e/thfstack26');
+  await page.click('#evNewLink');
+  await page.waitForURL(/since=/);
+  sp = mock.state.calls.filter(c => c.path.endsWith('/search_listings')).pop().body.p;
+  check('hub: "New since your last visit" filters by listed time', !!sp.listed_after && /New since your last visit/.test(await page.textContent('#evSince')) && (await tiles()) === 1);
+  check('hub: no sideways scroll', await noSideScroll());
+  check('hub: seller buttons and filters 44px', await ensure44('.ev-seller, .ev-filters .check, .ev-filters .btn'));
+  await page.goto(BASE + '/e/THFstacks');
+  check('hub: a hashtag redirects to the sale', page.url() === BASE + '/e/thfstack26');
+  res = await page.goto(BASE + '/e/nothing-here');
+  check('hub: unknown sale → 404', res.status() === 404);
+
   // ── show page ──
   res = await page.goto(BASE + '/s/monster-show-2026');
   check('show page: 200, name, dates, place, card count', res.status() === 200 && /Monster Show/.test(await page.textContent('h1'))
@@ -594,7 +655,7 @@ try {
   let rr = await page.request.get(BASE + '/robots.txt');
   const robots = await rr.text();
   check('robots.txt before launch: marketplace closed, no sitemap line, private pages closed', rr.status() === 200
-    && /text\/plain/.test(rr.headers()['content-type']) && /^Disallow: \/c\/$/m.test(robots) && /^Disallow: \/s\/$/m.test(robots) && /^Disallow: \/shows$/m.test(robots) && /^Disallow: \/account$/m.test(robots)
+    && /text\/plain/.test(rr.headers()['content-type']) && /^Disallow: \/c\/$/m.test(robots) && /^Disallow: \/s\/$/m.test(robots) && /^Disallow: \/shows$/m.test(robots) && /^Disallow: \/e\/$/m.test(robots) && /^Disallow: \/account$/m.test(robots)
     && !/Sitemap:/.test(robots), robots);
   rr = await page.request.get(BASE + '/sitemap.xml');
   const sm = await rr.text();

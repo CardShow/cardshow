@@ -9,6 +9,7 @@ import { env } from '../../lib/env.js';
 import { logoUrl, dateRange, place } from '../../lib/format.js';
 import CsfCredit from '../../components/CsfCredit.astro';
 import HouseRules from '../../components/HouseRules.astro';
+import { PHASE_LABEL } from '../../lib/events.js';
 
 const handle = String(Astro.params.handle || '').slice(0, 40);
 // Filters from the URL (same names as /search): q, category, graded, min, max, sort, page. The dealer is fixed.
@@ -16,8 +17,11 @@ const { p, form, page } = fromQuery(Astro.url.searchParams);
 const sort = p.sort && p.sort !== 'distance' ? p.sort : 'newest';
 const params: any = { dealer: handle, sort, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE };
 for (const k of ['q', 'category', 'raw', 'price_min_cents', 'price_max_cents', 'deals_only']) if (p[k] !== undefined) params[k] = p[k];
-const filtered = ['q', 'category', 'raw', 'price_min_cents', 'price_max_cents', 'deals_only'].some(k => params[k] !== undefined);
-let store: any = null, result: any = { total: 0, results: [] }, failed = false, rules: any = null;
+// ?event=<slug>: only the cards this dealer put in that stack sale.
+const eventSlug = /^[a-z0-9][a-z0-9-]{2,59}$/.test(Astro.url.searchParams.get('event') || '') ? Astro.url.searchParams.get('event') : '';
+if (eventSlug) params.event = eventSlug;
+const filtered = ['q', 'category', 'raw', 'price_min_cents', 'price_max_cents', 'deals_only', 'event'].some(k => params[k] !== undefined);
+let store: any = null, result: any = { total: 0, results: [] }, failed = false, rules: any = null, events: any[] = [];
 if (/^[\w.-]{1,40}$/.test(handle)) {
   try {
     // House rules are optional: a failure there (or before the X stacks migration) never breaks the page.
@@ -26,6 +30,9 @@ if (/^[\w.-]{1,40}$/.test(handle)) {
       rpc('search_listings', { p: params }),
       rpc('get_seller_house_rules', { p_handle: handle }).catch(() => null),
     ]);
+    // Stack sales they joined (optional, like the rules).
+    const ev = await rpc('dealer_stack_events', { p_handle: handle }).catch(() => null);
+    events = Array.isArray(ev) ? ev : [];
   } catch (e: any) { failed = true; console.error('[storefront]', e?.message); }
 }
 const found = store && !store.error;
@@ -41,8 +48,9 @@ const qs = (extra: Record<string, string | number> = {}) => {
   if (form.min) sp.set('min', form.min);
   if (form.max) sp.set('max', form.max);
   if (form.deals) sp.set('deals', '1');
+  if (eventSlug) sp.set('event', eventSlug);
   if (sort !== 'newest') sp.set('sort', sort);
-  for (const [k, v] of Object.entries(extra)) sp.set(k, String(v));
+  for (const [k, v] of Object.entries(extra)) { if (v === '') sp.delete(k); else sp.set(k, String(v)); }
   const s = sp.toString();
   return `/d/${handle}${s ? '?' + s : ''}`;
 };
@@ -97,6 +105,22 @@ const todayIso = new Date().toISOString().slice(0, 10);
           </ul>
         </section>
       )}
+      {events.length > 0 && (
+        <section class="store-events" aria-label="Stack sales">
+          {events.map((e: any) => {
+            const tag = '#' + (e.hashtags?.[0] || e.slug);
+            const on = eventSlug === e.slug;
+            return (
+              <div class="store-event">
+                <a class="chip ev-chip" href={e.url}>{tag} · {PHASE_LABEL[e.phase as keyof typeof PHASE_LABEL] || e.phase}{e.cards ? ` · ${e.cards} ${e.cards === 1 ? 'card' : 'cards'}` : ''}</a>
+                <a class="ev-toggle" href={on ? qs({ event: '' }) : qs({ event: e.slug })} aria-pressed={on ? 'true' : 'false'}>
+                  {on ? `Showing only ${tag} cards · show all` : `Show only ${tag} cards`}
+                </a>
+              </div>
+            );
+          })}
+        </section>
+      )}
       <HouseRules data={rules} />
       <form method="get" class="store-filters" id="storeFilters" action={`/d/${handle}`}>
         <label class="field grow">Search their cards<input name="q" value={form.q || ''} placeholder="Player, set, card…" /></label>
@@ -118,6 +142,7 @@ const todayIso = new Date().toISOString().slice(0, 10);
           </select>
         </label>
         <label class="check"><input type="checkbox" name="deals" value="1" checked={!!form.deals} /> Deals only</label>
+        {eventSlug && <input type="hidden" name="event" value={eventSlug} />}
         <button class="btn btn-primary" type="submit">Show</button>
       </form>
       {filtered && <p class="muted results-line" id="storeResults">{(result.total || 0).toLocaleString('en-US')} {result.total === 1 ? 'card' : 'cards'} match · <a href={`/d/${handle}`}>clear</a></p>}
@@ -152,6 +177,10 @@ const todayIso = new Date().toISOString().slice(0, 10);
   .store-shows li a { display: flex; flex-direction: column; gap: 2px; color: inherit; text-decoration: none; }
   .store-shows .ss-date, .store-shows .ss-table { font-size: 0.85rem; color: var(--accent); }
   .store-shows li > :global(.csf-credit) { font-size: 0.8rem; }
+  .store-events { display: flex; flex-direction: column; gap: 8px; margin: 0 0 16px; }
+  .store-event { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .ev-chip { font-family: 'DM Mono', monospace; min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; color: inherit; }
+  .ev-toggle { color: var(--accent); min-height: 44px; display: inline-flex; align-items: center; }
   .store-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 0 0 12px; }
   .store-filters .field { min-width: 130px; }
   .store-filters .money { min-width: 0; width: 100px; }

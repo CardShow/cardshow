@@ -5,7 +5,7 @@
 
 // Never useful to a search engine, before or after launch.
 const PRIVATE = ['/app', '/app.html', '/account', '/bundle', '/.netlify/', '/mcp', '/trade-board', '/seller-browse'];
-const MARKETPLACE = ['/search', '/shows', '/c/', '/d/', '/s/'];
+const MARKETPLACE = ['/search', '/shows', '/c/', '/d/', '/s/', '/e/'];
 
 export function buildRobots({ indexing, site }) {
   const lines = ['# getcardshow.com', 'User-agent: *', 'Allow: /'];
