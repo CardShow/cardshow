@@ -19,6 +19,15 @@ const extra = `;(() => { const orig = window.supabase.createClient; window.supab
   const put = s => localStorage.setItem('__xe', JSON.stringify(s));
   const pub = (s, e) => ({ ...e, sellers_count: Object.values(s.members[e.slug] || {}).filter(v => v === 'joined').length,
     cards: (s.cards[e.slug] || []).length, url: '/e/' + e.slug });
+  const from = c.from.bind(c);
+  c.from = t => {
+    if (t !== 'stack_event_listings') return from(t);
+    const f = []; const q = { select() { return q; }, eq(k, v) { f.push(r => r[k] === v); return q; }, in(k, v) { f.push(r => v.includes(r[k])); return q; },
+      then(res, rej) { const s = st(); const rows = [];
+        Object.entries(s.cards).forEach(([slug, ids]) => { const e = s.events.find(x => x.slug === slug); if (e) ids.forEach(id => rows.push({ event_id: e.id, inventory_id: id })); });
+        return Promise.resolve({ data: rows.filter(r => f.every(fn => fn(r))), error: null }).then(res, rej); } };
+    return q;
+  };
   c.rpc = (n, a) => {
     const known = ['x_my_account', 'my_house_rules', 'set_house_rules', 'my_stack_events', 'get_stack_event', 'stack_event_join',
       'stack_event_leave', 'stack_event_add_listings', 'stack_event_remove_listings', 'list_stack_events', 'stack_event_save'];
@@ -220,6 +229,45 @@ const live = { id: 'ev1', slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['
   await page.evaluate(() => { localStorage.setItem('xListingsTest', '0'); closeProfile(); openProfile(); }); await wait(500);
   check('switch off: no X section, no stack sales', !(await page.isVisible('#xsProfileSection')) && !(await page.isVisible('#xeProfileEvents')));
   check('no page errors', s.errors.length === 0, JSON.stringify(s.errors));
+  await s.ctx.close();
+}
+// ── Seller dashboard: live sale card on Home, #tag chips in Inventory ──
+{
+  const soon = { ...live, id: 'ev2', slug: 'nextstack', name: 'Next Stack', hashtags: ['nextstack'], starts_at: new Date(Date.now() + 2 * 864e5).toISOString(),
+    ends_at: new Date(Date.now() + 3 * 864e5).toISOString(), phase: 'upcoming' };
+  const done = { ...live, id: 'ev3', slug: 'oldstack', name: 'Old Stack', hashtags: ['oldstack'], starts_at: new Date(Date.now() - 3 * 864e5).toISOString(),
+    ends_at: new Date(Date.now() - 864e5).toISOString(), status: 'ended', phase: 'ended' };
+  const s = await setup({ xe: { acc: { username: 'dealer_x' }, rules: { claim_word: 'sold' }, events: [live, soon, done],
+    members: { thfstack26: { u1: 'joined' }, nextstack: { u1: 'joined' }, oldstack: { u1: 'joined' } },
+    cards: { thfstack26: ['c1'], nextstack: ['c2'], oldstack: ['c2'] } } });
+  const { page } = s;
+  await page.evaluate(() => { location.hash = '#/s/home'; }); await wait(900);
+  await page.waitForSelector('#xeHomeSale .xe-home-sale', { timeout: 5000 }).catch(() => {});
+  const txt = ((await page.textContent('#xeHomeSale').catch(() => '')) || '').replace(/\s+/g, ' ');
+  check('Home: card for the live joined sale', await page.isVisible('#xeHomeSale') && /Live now · Ends in 23h/.test(txt) && /THF Stack 26/.test(txt)
+    && /#thfstack26/.test(txt) && /Hosted by Chuy/.test(txt) && /1 card of yours in the sale/.test(txt), txt);
+  check('Home: upcoming and ended sales get no card', (await page.locator('#xeHomeSale .xe-home-sale').count()) === 1 && !/Next Stack|Old Stack/.test(txt));
+  check('Home: card sits right under the next show card', await page.evaluate(() => document.getElementById('ss2NextShow').nextElementSibling.id === 'xeHomeSale'));
+  check('Home: sale page link', (await page.getAttribute('#xeHomeSale a', 'href')).endsWith('/e/thfstack26'));
+  check('Home: buttons 44px, no sideways scroll', (await small(page, '#xeHomeSale .btn')).length === 0 && await noSide(page),
+    JSON.stringify(await small(page, '#xeHomeSale .btn')));
+  await page.click('#xeHomeSale button:has-text("Add cards")'); await wait(600);
+  check('Home: Add cards opens the dialog with the card ticked', await page.isVisible('#xeAddOverlay.open') && await page.isChecked('#xeAddList input[value=c1]'));
+  await page.check('#xeAddList input[value=c2]'); await page.click('#xeAddSave'); await wait(900);
+  check('Home: count updates after adding', /2 cards of yours in the sale/.test(await page.textContent('#xeHomeSale')));
+  await page.evaluate(() => { location.hash = '#/s/inventory'; }); await wait(900);
+  const chipsOf = id => page.evaluate(id => { const i = inventory.findIndex(c => c._dbId === id);
+    return [...(document.querySelectorAll(`#inv-row-${i} .xe-chip-tag`) || [])].map(e => e.textContent); }, id);
+  const c1 = await chipsOf('c1'), c2 = await chipsOf('c2');
+  check('Inventory: #tag chip on a card in the live sale', c1.join() === '#thfstack26', JSON.stringify(c1));
+  check('Inventory: chips for live and upcoming sales, none for an ended one', c2.join() === '#thfstack26,#nextstack', JSON.stringify(c2));
+  const others = await page.evaluate(() => inventory.filter(c => !['c1', 'c2'].includes(c._dbId)).map(c => inventory.indexOf(c))
+    .some(i => document.querySelector(`#inv-row-${i} .xe-chip-tag`)));
+  check('Inventory: no chip on cards not in a sale', !others);
+  check('no sideways scroll on Inventory', await noSide(page));
+  await page.evaluate(() => { localStorage.setItem('xListingsTest', '0'); location.hash = '#/s/home'; }); await wait(900);
+  check('switch off: no Home card', !(await page.isVisible('#xeHomeSale')));
+  check('dashboard: no page errors', s.errors.length === 0, JSON.stringify(s.errors));
   await s.ctx.close();
 }
 await browser.close();

@@ -8189,6 +8189,15 @@ turned into the slug). Instructions mention stack sales. 5 tools now.
   switch off; seller join link → Connect X → back → join with the host's rules → add cards → leave; own rules; switch off.
 - Buyer: `test/events.test.mjs`, about 30 new checks in `site.e2e.mjs` (all three devices).
 
+**Seller dashboard (added 2026-12-11, after Stephen tried joining):**
+- **Home:** a card right under the next-show card (`#xeHomeSale`, `xeRenderHomeSale()`) for each joined sale that is live now: "Live now ·
+  Ends in 23h 12m" (updated every 30s; the card goes when the sale ends), name, hashtags, host, "N cards of yours in the sale" (hint to add
+  cards when 0), **Add cards** (the same dialog as Profile) and **Open the sale page**. Upcoming and ended sales get no card.
+- **Inventory:** a `#tag` chip (`.xe-chip-tag`, `xeCardTagChips()`) next to the show chips on each card in a joined sale that hasn't ended.
+- Data: `xeLoadMine()` (`my_stack_events`) plus `stack_event_listings` for the joined sales (`_xeLoadCardTags()`); reloaded from
+  `ss2RenderHome()` (`xeDashRefresh()`) when older than 2 minutes, and after Join / Leave / Add cards. Same switch (`xsEnabled()`), v2 shell only.
+- Tests: 13 checks added to `x-stack-events.e2e.mjs` (all three devices).
+
 **Not built here:**
 - The hub grid fills only from cards sellers add (Phase 4 adds cards from X posts).
 - Host editing from the app: the database allows it, but there's no UI yet.

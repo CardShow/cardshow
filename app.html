@@ -3866,6 +3866,18 @@
     font-size: 0.82rem; line-height: 1.5; }
   /* X stack sales events (js/x-stack-events.js) */
   .xe-events { margin-top: 0.9rem; display: grid; gap: 0.55rem; }
+  .xe-home-sales { display: grid; gap: 0.75rem; border-color: rgba(245,200,66,0.45); }
+  .xe-home-sale { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+  .xe-home-sale + .xe-home-sale { border-top: 1px solid var(--border); padding-top: 0.75rem; }
+  .xe-home-main { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 0.2rem; }
+  .xe-home-when { font: 600 0.72rem 'DM Mono', monospace; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); display: inline-flex; align-items: center; gap: 0.4rem; }
+  .xe-live-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px rgba(34,197,94,0.2); }
+  .xe-home-name { font-size: 1.1rem; color: var(--text); overflow-wrap: anywhere; }
+  .xe-home-sub { font-size: 0.85rem; color: var(--muted-text, #9aa3c2); overflow-wrap: anywhere; }
+  .xe-home-sub b { color: var(--text); }
+  .xe-home-cta { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+  .xe-home-cta .btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  @media (max-width: 767px) { .xe-home-cta { width: 100%; } .xe-home-cta .btn { flex: 1 1 auto; } }
   .xe-h { font-family: 'DM Mono', monospace; font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
   .xe-row { border: 1px solid var(--border); border-radius: 10px; padding: 0.6rem 0.75rem; display: grid; gap: 0.25rem; font-size: 0.84rem; }
   .xe-acts { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.3rem; }
@@ -8957,8 +8969,8 @@
 <script src="/js/ig-sync.js?v=20261208a"></script>
 <script src="/js/storefront.js?v=20261209a"></script>
 <script src="/js/x-stacks.js?v=20261211a"></script>
-<script src="/js/x-stack-events.js?v=20261211a"></script>
-<script src="/js/seller-shell.js?v=20261209a"></script>
+<script src="/js/x-stack-events.js?v=20261211b"></script>
+<script src="/js/seller-shell.js?v=20261211a"></script>
 <script>
 // ── STATE ──
 let inventory = [];

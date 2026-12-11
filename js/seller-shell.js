@@ -186,6 +186,7 @@ function _ss2Build() {
     <div class="ss2-head"><h1 class="ss2-title">Home</h1><p class="ss2-lede" id="ss2HomeLede"></p></div>
     <div class="ss2-home" id="ss2HomeBody">
       <div class="ss2-card ss2-next" id="ss2NextShow"></div>
+      <div class="ss2-card xe-home-sales" id="xeHomeSale" style="display:none"></div>
       <div class="ss2-card ss2-rows" id="ss2HomeNeeds" style="display:none"></div>
       <div class="ss2-card ss2-flow" id="ss2Flow" style="display:none"></div>
       <div class="ss2-kpis" id="ss2Kpis">
@@ -885,6 +886,7 @@ function _ss2AddWhereChips(c) {
     const day = r ? new Date(r.start + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
     chips.push(`<span class="ss2-chip-show" title="${_ss2Esc(s.name || '')}">${_ss2Esc([day, (s.name || 'Show').slice(0, 18)].filter(Boolean).join(' · '))}</span>`);
   }
+  if (typeof xeCardTagChips === 'function') chips.push(...xeCardTagChips(c));   // #tag of a joined stack sale
   if (_ss2Mk() && typeof mkImageOk === 'function' && !mkImageOk(c) && c.item_type !== 'sealed') chips.push('<span class="ss2-chip-warn">No photo</span>');
   if (!chips.length && !_ss2Listed(c)) chips.push('<span class="ss2-chip-muted">Not for sale yet</span>');
   const d = document.createElement('div');
@@ -1345,6 +1347,7 @@ function ss2RenderHome(needCount) {
   }
   ss2RenderFlow();
   _ss2RenderKpis(inv);
+  if (typeof xeDashRefresh === 'function') xeDashRefresh();   // live stack sale card (js/x-stack-events.js)
 }
 
 // Your selling flow: 4 steps over the Getting started list's own state (gs).

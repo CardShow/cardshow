@@ -67,12 +67,16 @@ function _xeBox() {
 }
 
 async function xeLoadMine() {
+  _xeDashLoading = true;
   try {
     const { data, error } = await db.rpc('my_stack_events');
     if (error || data?.error) throw error || new Error(data.error);
     _xeEvents = data.events || [];
   } catch (_) { _xeEvents = null; }
+  try { await _xeLoadCardTags(); } catch (_) {}
+  _xeDashLoading = false; _xeDashLoadedAt = Date.now();
   xeRenderMine();
+  _xeAfterDashLoad();
 }
 
 function xeRenderMine() {
@@ -449,6 +453,99 @@ document.addEventListener('keydown', e => {
 
 function xeReset() {
   _xeEvents = undefined; _xeAdmin = undefined;
+  _xeCardTags = new Map(); _xeDashLoadedAt = 0;
+  if (_xeTick) { clearInterval(_xeTick); _xeTick = null; }
+  const hb = document.getElementById('xeHomeSale'); if (hb) { hb.innerHTML = ''; hb.style.display = 'none'; }
   xeCloseJoin(); xeCloseAdd(); xeCloseEdit();
   xeAdminTabVisible(false);
+}
+
+// ── Seller dashboard (js/seller-shell.js): a card on Home while a joined sale is live,
+//    and a #tag chip on Inventory rows for cards in a joined sale that hasn't ended. ──
+let _xeCardTags = new Map();        // inventory id -> ['#tag', ...]
+let _xeDashLoading = false, _xeDashLoadedAt = 0, _xeTick = null;
+const XE_DASH_REFRESH_MS = 2 * 60 * 1000;
+
+function _xeJoinedOpen() {
+  const now = Date.now();
+  return (_xeEvents || []).filter(e => e.my_status === 'joined' && e.status !== 'draft' && now < new Date(e.ends_at).getTime());
+}
+function _xeJoinedLive() {
+  const now = Date.now();
+  return _xeJoinedOpen().filter(e => e.status === 'live' && now >= new Date(e.starts_at).getTime());
+}
+async function _xeLoadCardTags() {
+  const evs = _xeJoinedOpen(), m = new Map();
+  if (evs.length) {
+    const { data, error } = await db.from('stack_event_listings').select('event_id, inventory_id').in('event_id', evs.map(e => e.id));
+    if (error) throw error;
+    (data || []).forEach(r => {
+      const e = evs.find(x => x.id === r.event_id);
+      const tag = e && e.hashtags && e.hashtags[0] ? '#' + e.hashtags[0] : (e ? e.name : '');
+      if (!tag) return;
+      const list = m.get(r.inventory_id) || [];
+      if (!list.includes(tag)) list.push(tag);
+      m.set(r.inventory_id, list);
+    });
+  }
+  _xeCardTags = m;
+}
+
+// Chips for one Inventory row (called from _ss2AddWhereChips).
+function xeCardTagChips(c) {
+  if (!xsEnabled() || !c || !c._dbId) return [];
+  return (_xeCardTags.get(c._dbId) || []).map(t =>
+    `<span class="ss2-chip-show xe-chip-tag" title="In the ${_xsEsc(t)} stack sale">${_xsEsc(t)}</span>`);
+}
+
+function _xeLeft(ms) {
+  if (ms <= 60000) return 'less than a minute';
+  const m = Math.floor(ms / 60000), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
+  if (d) return `${d}d ${h}h`;
+  if (h) return `${h}h ${mm}m`;
+  return `${mm}m`;
+}
+
+// Called at the end of ss2RenderHome(): loads the seller's sales when needed and draws the card.
+function xeDashRefresh() {
+  if (!xsEnabled()) { const b = document.getElementById('xeHomeSale'); if (b) b.style.display = 'none'; return; }
+  const stale = !_xeDashLoadedAt || Date.now() - _xeDashLoadedAt > XE_DASH_REFRESH_MS;
+  if (!_xeDashLoading && (_xeEvents === undefined || (stale && document.visibilityState !== 'hidden'))) xeLoadMine();
+  xeRenderHomeSale();
+}
+
+function xeRenderHomeSale() {
+  const box = document.getElementById('xeHomeSale');
+  if (!box) return;
+  const live = xsEnabled() ? _xeJoinedLive() : [];
+  if (!live.length) { box.innerHTML = ''; box.style.display = 'none'; return; }
+  box.style.display = '';
+  box.innerHTML = live.map(e => {
+    const n = e.my_cards || 0;
+    return `<div class="xe-home-sale" data-slug="${_xsEsc(e.slug)}">
+      <div class="xe-home-main">
+        <span class="xe-home-when"><span class="xe-live-dot" aria-hidden="true"></span>Live now · Ends in <span data-xe-ends="${_xsEsc(e.ends_at)}">${_xeLeft(new Date(e.ends_at) - Date.now())}</span></span>
+        <b class="xe-home-name">${_xsEsc(e.name)}</b>
+        <span class="xe-home-sub">${_xsEsc(_xeTags(e))}${e.host?.display_name ? ' · Hosted by ' + _xsEsc(e.host.display_name) : ''}</span>
+        <span class="xe-home-sub"><b>${n}</b> ${n === 1 ? 'card' : 'cards'} of yours in the sale${n ? '' : '. Add your listed cards so buyers find them on the sale page.'}</span>
+      </div>
+      <div class="xe-home-cta">
+        <button type="button" class="btn btn-primary ss2-cta" onclick="xeOpenAddCards('${_xsEsc(e.slug)}')">Add cards</button>
+        <a class="btn btn-ghost ss2-cta" href="${_xeSite()}/e/${_xsEsc(e.slug)}" target="_blank" rel="noopener">Open the sale page</a>
+      </div>
+    </div>`;
+  }).join('');
+  if (!_xeTick) _xeTick = setInterval(_xeTickNow, 30000);
+}
+function _xeTickNow() {
+  const spans = document.querySelectorAll('#xeHomeSale [data-xe-ends]');
+  if (!spans.length) { clearInterval(_xeTick); _xeTick = null; return; }
+  let over = false;
+  spans.forEach(sp => { const ms = new Date(sp.dataset.xeEnds) - Date.now(); if (ms <= 0) over = true; else sp.textContent = _xeLeft(ms); });
+  if (over) xeRenderHomeSale();
+}
+
+function _xeAfterDashLoad() {
+  xeRenderHomeSale();
+  if (typeof _ss2On !== 'undefined' && _ss2On && _ss2Route === 'inventory' && typeof applyInventoryFilters === 'function') applyInventoryFilters();
 }
