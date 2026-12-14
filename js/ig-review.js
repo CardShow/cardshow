@@ -25,7 +25,7 @@ const IGR_OVERRIDE_KEY = { card_set: 'set' };   // ig_import_add_items calls the
 
 function _igrEsc(s) { return typeof _igEsc === 'function' ? _igEsc(s) : String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
 function _igrMoney(c) { return c == null ? '' : '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 }); }
-function _igrOn() { return typeof igEnabled === 'function' && igEnabled(); }
+function _igrOn() { return (typeof igEnabled === 'function' && igEnabled()) || (typeof xsEnabled === 'function' && xsEnabled()); }
 function _igrMk() { return typeof _ss2Mk === 'function' ? _ss2Mk() : (typeof mkEnabled === 'function' && mkEnabled()); }
 function _igrPhone() { return window.matchMedia && window.matchMedia('(max-width: 767px)').matches; }
 

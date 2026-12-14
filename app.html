@@ -3760,6 +3760,17 @@
     color: var(--text); padding: 0.6rem 0.7rem; font: inherit; font-size: 0.9rem; min-height: 44px; }
   textarea.igi-input { resize: vertical; }
   .igi-opt { align-items: flex-start; gap: 0.55rem; min-height: 44px; }
+  .xc-box { border: 1px solid var(--border); border-radius: 12px; padding: 0.9rem 1rem; margin: 0 0 1rem; background: var(--card); }
+  .xc-box:empty { display: none; }
+  .xc-head .btn { min-height: 44px; }
+  .xc-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem; }
+  .xc-line { font-size: 0.85rem; color: var(--text); margin-top: 0.35rem; overflow-wrap: anywhere; }
+  .xc-warn { color: #f59e0b; }
+  .xc-sale { font-size: 0.82rem; color: var(--muted-text, var(--muted)); margin-top: 0.25rem; overflow-wrap: anywhere; }
+  .igi-from { display: inline-flex; gap: 0; margin-top: 0.6rem; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .igi-from-btn { min-height: 44px; min-width: 96px; padding: 0 1rem; background: transparent; color: var(--muted-text, var(--muted));
+    border: 0; font: inherit; font-weight: 600; cursor: pointer; }
+  .igi-from-btn.on { background: var(--accent); color: #07080c; }
   .igi-opt input { margin-top: 0.2rem; }
   .igi-opt .igi-muted { display: block; }
   .igi-save { min-height: 48px; margin-top: 0.4rem; }
@@ -6437,6 +6448,7 @@
             <button class="btn btn-primary" style="width:auto" onclick="xeAdminEdit(null)">+ New stack sale</button>
           </div>
         </div>
+        <div id="xcAdminBox" class="xc-box"></div>
         <div id="xeAdminList" class="dir-list"></div>
       </div>
 
@@ -8976,14 +8988,14 @@
 <script src="/js/ig-pilot-admin.js?v=20261209b"></script>
 <script src="/js/connected-assistants.js?v=20261130p4"></script>
 <script src="/js/ig-listings.js?v=20261209c"></script>
-<script src="/js/ig-import.js?v=20261208b"></script>
-<script src="/js/ig-review.js?v=20261208d"></script>
+<script src="/js/ig-import.js?v=20261214a"></script>
+<script src="/js/ig-review.js?v=20261214a"></script>
 <script src="/js/ig-sync.js?v=20261208a"></script>
 <script src="/js/storefront.js?v=20261209a"></script>
 <script src="/js/x-stacks.js?v=20261211a"></script>
-<script src="/js/x-stack-events.js?v=20261211b"></script>
+<script src="/js/x-stack-events.js?v=20261214a"></script>
 <script src="/js/x-stack-stacks.js?v=20261214a"></script>
-<script src="/js/seller-shell.js?v=20261211a"></script>
+<script src="/js/seller-shell.js?v=20261214a"></script>
 <script>
 // ── STATE ──
 let inventory = [];

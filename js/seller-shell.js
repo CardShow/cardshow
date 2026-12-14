@@ -484,7 +484,8 @@ function _ss2Last() {
 }
 function _ss2Valid(r) {
   return SS2_ROUTES.includes(r) && (r !== 'market' || _ss2Mk())
-    && (r !== 'import' || (typeof igEnabled === 'function' && igEnabled()));   // Instagram imports (js/ig-import.js)
+    && (r !== 'import' || (typeof igEnabled === 'function' && igEnabled())       // Instagram imports (js/ig-import.js)
+        || (typeof xsEnabled === 'function' && xsEnabled()));                   // and "From X" (X stack sales)
 }
 function _ss2Replace(path) {
   history.replaceState(null, '', location.pathname + location.search + '#/s/' + path);
@@ -505,6 +506,12 @@ function ss2Route() {
     const tab = new URLSearchParams(query).get('tab');
     if (tab && SS2_MK_TABS.some(t => t.id === tab)) _ss2MkTab = tab;
     _ss2Replace('market' + (sub ? '/' + sub : ''));
+    return;
+  }
+  if (route === 'import' && query) {        // #/s/import/x?event=<slug>: the "From X" form for that sale
+    const q = new URLSearchParams(query);
+    if (typeof igImportPreset === 'function') igImportPreset({ from: sub === 'x' ? 'x' : q.get('from'), event: q.get('event') });
+    _ss2Replace('import/' + (sub || 'instagram'));
     return;
   }
   if (route === 'inventory' && query) {
@@ -569,7 +576,7 @@ function _ss2Show(path) {
     if (a) a.style.display = review ? 'none' : '';
     if (b) b.style.display = review ? '' : 'none';
     if (review && typeof igReviewRender === 'function') igReviewRender();
-    else if (typeof igImportRender === 'function') igImportRender();
+    else if (typeof igImportRender === 'function') igImportRender(sub);
   }
   if (!(_ss2Route === 'import' && sub === 'review') && typeof igReviewLeave === 'function') igReviewLeave();
   if (_ss2Route === 'sales' && typeof shRenderBaseline === 'function') {

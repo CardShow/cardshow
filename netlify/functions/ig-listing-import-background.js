@@ -237,7 +237,7 @@ async function handle(event, deps = {}) {
   const got = String(header(event, 'x-cardshow-ig-import'));
   const want = L.jobToken(key);
   if (got.length !== want.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want))) return { statusCode: 403, body: '' };
-  if (!L.enabled()) return { statusCode: 202, body: '' };
+  if (!L.readerEnabled()) return { statusCode: 202, body: '' };
   let body = {};
   try { body = JSON.parse(event.body || '{}'); } catch { return { statusCode: 400, body: '' }; }
   const importId = body.import_id ? String(body.import_id) : null;

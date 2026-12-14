@@ -85,6 +85,11 @@
 [functions."ig-listing-import-sweep"]
   schedule = "*/10 * * * *"
 
+# X stack sales Phase 3: read joined sellers' stack sale posts from X during live sales (needs X_LISTINGS_ENABLED=true
+# and X_BEARER_TOKEN; stops at X_DAILY_BUDGET_USD a day).
+[functions."x-stack-collector"]
+  schedule = "*/15 * * * *"
+
 # Instagram listings Phase 6: daily check that dealers' posts are still up and their captions unchanged.
 [functions."ig-listing-source-check"]
   schedule = "37 10 * * *"

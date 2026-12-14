@@ -88,6 +88,7 @@ function xeRenderMine() {
     const joined = e.my_status === 'joined';
     const acts = [];
     if (joined && e.can_join) acts.push(`<button type="button" class="btn btn-ghost ig-btn" onclick="xeOpenAddCards('${e.slug}')">Add cards</button>`);
+    if (joined && e.can_join) acts.push(`<button type="button" class="btn btn-ghost ig-btn" onclick="xeAddPost('${e.slug}')">Add a post by hand</button>`);
     if (!joined && e.can_join) acts.push(`<button type="button" class="btn btn-primary ig-btn" onclick="xeOpenJoin('${e.slug}')">Join</button>`);
     acts.push(`<a class="ig-link xe-link" href="${_xeSite()}/e/${e.slug}" target="_blank" rel="noopener">Open the sale page</a>`);
     if (joined) acts.push(`<button type="button" class="ig-link ig-danger xe-link" onclick="xeLeave('${e.slug}')">Leave</button>`);
@@ -317,6 +318,66 @@ async function xeAdminLoad() {
     return;
   }
   xeAdminRender();
+  xcAdminLoad();
+}
+
+// ── Platform owner: reading posts from X (Phase 3, netlify/functions/x-stack-admin.js) ──
+let _xcStatus = null;
+async function _xcCall(action) {
+  const { data } = await db.auth.getSession();
+  const token = data && data.session && data.session.access_token;
+  const r = await fetch('/.netlify/functions/x-stack-admin', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token || ''}` }, body: JSON.stringify({ action }) });
+  let body = null;
+  try { body = await r.json(); } catch (_) {}
+  if (!r.ok) throw new Error((body && (body.message || body.error)) || `HTTP ${r.status}`);
+  return body;
+}
+async function xcAdminLoad() {
+  const box = document.getElementById('xcAdminBox');
+  if (!box) return;
+  try { _xcStatus = await _xcCall('status'); }
+  catch (e) { _xcStatus = { failed: e.message }; }
+  xcAdminRender();
+}
+const XC_STOPPED = { budget: 'stopped at the daily budget', time: 'out of time (the rest next run)', x_auth: 'X refused the app\'s token',
+  rate_limited: 'X rate limit', error: 'failed' };
+function xcAdminRender() {
+  const box = document.getElementById('xcAdminBox');
+  if (!box || !_xcStatus) return;
+  const s = _xcStatus;
+  if (s.failed) {
+    box.innerHTML = `<div class="xc-head"><b>Reading posts from X</b></div><div class="xc-line ig-muted">${
+      /platform_owner_only|403/.test(s.failed) ? 'Only the platform owner can see this.' : 'Couldn\'t load the X reading status. Try Refresh.'}</div>`;
+    return;
+  }
+  const $ = c => '$' + (c / 100).toFixed(2);
+  const warn = [];
+  if (!s.enabled) warn.push('X_LISTINGS_ENABLED isn\'t true, so nothing is read.');
+  if (!s.bearer_set) warn.push('X_BEARER_TOKEN isn\'t set.');
+  const last = (s.runs || [])[0];
+  const lastLine = last ? `Last run ${new Date(last.started_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`
+    + ` (${last.trigger === 'manual' ? 'by hand' : 'scheduled'}): ${last.posts_read} ${last.posts_read === 1 ? 'post' : 'posts'} read, ${last.imported} imported`
+    + `${last.thread_imports ? ` (${last.thread_imports} from threads)` : ''}${last.stopped ? ', ' + _xsEsc(XC_STOPPED[last.stopped] || last.stopped) : ''}` : 'No runs yet.';
+  const sales = (s.sales || []).map(x => `<div class="xc-sale"><b>${_xsEsc(x.name)}</b> · ${x.sellers_reading} of ${x.sellers} ${x.sellers === 1 ? 'seller' : 'sellers'} read so far`
+    + ` · ${x.threads} ${x.threads === 1 ? 'thread' : 'threads'} followed · ${x.imports} ${x.imports === 1 ? 'post' : 'posts'} imported</div>`).join('');
+  box.innerHTML = `<div class="xc-head"><b>Reading posts from X</b>
+      <button type="button" class="btn btn-ghost" id="xcRunBtn" style="width:auto" onclick="xcAdminRun()" ${s.enabled && s.bearer_set ? '' : 'disabled'}>Check X now</button></div>
+    ${warn.map(w => `<div class="xc-line xc-warn">${w}</div>`).join('')}
+    <div class="xc-line">Today: ${$(s.today.cost_cents)} of ${$(s.budget_cents)} (${s.today.post_reads} ${s.today.post_reads === 1 ? 'post' : 'posts'} read)${s.today.alert_sent_at ? ' · <span class="xc-warn">budget reached, reading stopped for today</span>' : ''}</div>
+    <div class="xc-line">${lastLine}</div>
+    ${sales || '<div class="xc-sale">No sale is being read right now (published sales are read from a day before they start until an hour after they end).</div>'}`;
+}
+async function xcAdminRun() {
+  const btn = document.getElementById('xcRunBtn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }
+  try {
+    const out = await _xcCall('collect');
+    const sm = out.summary || {};
+    if (out.skipped) showToast(`Not read: ${out.skipped}`);
+    else showToast(`${sm.posts_read || 0} ${sm.posts_read === 1 ? 'post' : 'posts'} read, ${sm.imported || 0} imported${sm.stopped ? ' · ' + (XC_STOPPED[sm.stopped] || sm.stopped) : ''}`);
+  } catch (e) { showToast('Couldn\'t check X: ' + e.message); }
+  await xcAdminLoad();
 }
 
 function xeAdminRender() {
@@ -514,6 +575,13 @@ function xeDashRefresh() {
   xeRenderHomeSale();
 }
 
+// "Add a post by hand": the import screen's "From X" form with this sale picked (for a post CardShow didn't pick up).
+function xeAddPost(slug) {
+  if (typeof closeProfile === 'function') { try { closeProfile(); } catch (_) {} }
+  if (typeof ss2Go === 'function' && typeof _ss2On !== 'undefined' && _ss2On) { ss2Go('import/x?event=' + encodeURIComponent(slug)); return; }
+  showToast('Open the seller dashboard to add a post.');
+}
+
 function xeRenderHomeSale() {
   const box = document.getElementById('xeHomeSale');
   if (!box) return;
@@ -528,9 +596,11 @@ function xeRenderHomeSale() {
         <b class="xe-home-name">${_xsEsc(e.name)}</b>
         <span class="xe-home-sub">${_xsEsc(_xeTags(e))}${e.host?.display_name ? ' · Hosted by ' + _xsEsc(e.host.display_name) : ''}</span>
         <span class="xe-home-sub"><b>${n}</b> ${n === 1 ? 'card' : 'cards'} of yours in the sale${n ? '' : '. Add your listed cards so buyers find them on the sale page.'}</span>
+        <span class="xe-home-sub">Your posts with ${_xsEsc(_xeTags(e))} on X, and your replies in their threads, come in for you to review.</span>
       </div>
       <div class="xe-home-cta">
         <button type="button" class="btn btn-primary ss2-cta" onclick="xeOpenAddCards('${_xsEsc(e.slug)}')">Add cards</button>
+        <button type="button" class="btn btn-ghost ss2-cta" onclick="xeAddPost('${_xsEsc(e.slug)}')">Add a post by hand</button>
         <a class="btn btn-ghost ss2-cta" href="${_xeSite()}/e/${_xsEsc(e.slug)}" target="_blank" rel="noopener">Open the sale page</a>
       </div>
     </div>`;

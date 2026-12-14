@@ -31,7 +31,7 @@ const extra = `;(() => { const orig = window.supabase.createClient; window.supab
   c.rpc = (n, a) => {
     const known = ['x_my_account', 'my_house_rules', 'set_house_rules', 'my_stack_events', 'get_stack_event', 'stack_event_join',
       'stack_event_leave', 'stack_event_add_listings', 'stack_event_remove_listings', 'list_stack_events', 'stack_event_save',
-      'dealer_stacks', 'send_stack_invoice', 'release_stack_item'];
+      'dealer_stacks', 'send_stack_invoice', 'release_stack_item', 'x_import_upload', 'ig_my_imports'];
     if (!known.includes(n)) return rpc(n, a);
     window.__mockLog.push({ table: 'rpc', op: n, payload: a });
     const s = st(); let data;
@@ -61,6 +61,12 @@ const extra = `;(() => { const orig = window.supabase.createClient; window.supab
       else { const sub = k.items.filter(i => i.status !== 'released').reduce((x, i) => x + i.price_cents, 0); const ship = a.p_shipping_cents ?? 500;
         k.status = 'invoiced'; k.items.forEach(i => { if (i.status === 'held') i.status = 'invoiced'; });
         k.order = { status: 'awaiting_payment', total_cents: sub + ship }; data = { ok: true, order_id: 'o-' + k.id, total_cents: sub + ship }; } }
+    if (n === 'x_import_upload') { (s.xImports ||= []).push(a); data = { ok: true, import: { id: a.p_import_id, source: 'upload', status: 'received',
+      image_count: a.p_images.length, permalink: a.p_permalink, created_at: new Date().toISOString() } }; }
+    if (n === 'ig_my_imports') data = { ok: true, imports: (s.xImports || []).map(x => ({ id: x.p_import_id, source: 'upload', status: 'received',
+      image_count: x.p_images.length, permalink: x.p_permalink ? 'https://x.com/dealer_x/status/' + x.p_permalink.match(/status\\/([0-9]+)/)[1] : null,
+      created_at: new Date().toISOString() })),
+      limits: { max_images: 10, daily_images: 100, images_today: 0, daily_imports: 20, imports_today: 0 }, list_when_ready_available: false };
     if (n === 'list_stack_events') data = { events: s.events.map(e => pub(s, e)), platform_owner: true };
     if (n === 'stack_event_save') {
       const p = a.p;
@@ -96,6 +102,15 @@ async function setup({ url = '/app.html', xe = null, admin = false } = {}) {
     else r.fulfill({ status: 404, body: '' });
   });
   await ctx.route('**/.netlify/functions/**', r => {
+    if (r.request().url().includes('x-stack-admin')) {
+      const b = JSON.parse(r.request().postData() || '{}'); xcCalls.push(b.action);
+      const ran = xcCalls.includes('collect');
+      const runs = ran ? [{ started_at: new Date().toISOString(), trigger: 'manual', posts_read: 3, imported: 2, thread_imports: 1, stopped: null }] : [];
+      const body = b.action === 'collect' ? { ok: true, summary: { posts_read: 3, imported: 2 } }
+        : { enabled: true, bearer_set: true, budget_cents: 500, today: { post_reads: ran ? 3 : 0, cost_cents: ran ? 2 : 0 },
+            runs, sales: [{ name: 'THF Stack 26', sellers: 3, sellers_reading: 2, threads: 1, imports: 2 }] };
+      return r.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+    }
     if (r.request().url().includes('x-connect')) return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, url: 'https://x.com/i/oauth2/authorize?s=1' }) });
     r.fulfill({ contentType: 'application/json', body: '{}' });
   });
@@ -117,6 +132,7 @@ async function setup({ url = '/app.html', xe = null, admin = false } = {}) {
   await page.evaluate(() => submitAuth()); await wait(2500);
   return { ctx, page, errors };
 }
+const xcCalls = [];
 const xe = (s) => (s.page).evaluate(() => JSON.parse(localStorage.getItem('__xe')));
 const small = (page, sel) => page.$$eval(sel, els => els.filter(e => e.offsetParent && getComputedStyle(e).visibility !== 'hidden')
   .filter(e => e.getBoundingClientRect().height < 43.5).map(e => (e.getAttribute('aria-label') || e.textContent || e.name || '').trim().slice(0, 30)));
@@ -130,6 +146,15 @@ const noSide = page => page.evaluate(() => document.documentElement.scrollWidth 
   check('owner: Stack sales tab shown (switch on)', await page.isVisible('#adminTabStacks'));
   await page.click('#adminTabStacks'); await wait(400);
   check('owner: list shows existing sales', /Old/.test(await page.textContent('#xeAdminList')) && /Ended/.test(await page.textContent('#xeAdminList')));
+  await page.waitForSelector('#xcAdminBox .xc-head', { timeout: 4000 }).catch(() => {});
+  let xc = (await page.textContent('#xcAdminBox')).replace(/\s+/g, ' ');
+  check('owner: "Reading posts from X": budget, no runs yet, the live sale', /Reading posts from X/.test(xc) && /Today: \$0\.00 of \$5\.00/.test(xc)
+    && /No runs yet/.test(xc) && /THF Stack 26 · 2 of 3 sellers read so far · 1 thread followed · 2 posts imported/.test(xc), xc);
+  await page.click('#xcRunBtn'); await wait(700);
+  xc = (await page.textContent('#xcAdminBox')).replace(/\s+/g, ' ');
+  check('owner: Check X now runs the collector, then shows the run', xcCalls.includes('collect') && /3 posts read, 2 imported \(1 from threads\)/.test(xc)
+    && /Today: \$0\.02/.test(xc), xc);
+  check('owner: X box button 44px', (await small(page, '#xcAdminBox .btn')).length === 0);
   await page.click('text=+ New stack sale'); await wait(300);
   await page.fill('#xeEditForm [name=name]', 'THF Stack 26');
   await page.fill('#xeEditForm [name=hashtags]', '#oldtag');
@@ -278,6 +303,44 @@ const live = { id: 'ev1', slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['
   await page.evaluate(() => { localStorage.setItem('xListingsTest', '0'); location.hash = '#/s/home'; }); await wait(900);
   check('switch off: no Home card', !(await page.isVisible('#xeHomeSale')));
   check('dashboard: no page errors', s.errors.length === 0, JSON.stringify(s.errors));
+  await s.ctx.close();
+}
+// ── Seller: a post by hand (Phase 3: "From X" on the import screen) ──
+{
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAEklEQVR4nGM4oaHxHx9mGBkKAOdkhcFs8Kk4AAAAAElFTkSuQmCC', 'base64');
+  const s = await setup({ xe: { acc: { username: 'dealer_x' }, rules: { claim_word: 'take' }, events: [live], members: { thfstack26: { u1: 'joined' } }, cards: {} } });
+  const { page } = s;
+  await page.evaluate(() => { location.hash = '#/s/home'; }); await wait(900);
+  await page.waitForSelector('#xeHomeSale .xe-home-sale', { timeout: 5000 }).catch(() => {});
+  const ht = (await page.textContent('#xeHomeSale')).replace(/\s+/g, ' ');
+  check('Home sale card: says posts with the tag come in for review', /Your posts with #thfstack26 on X, and your replies in their threads, come in for you to review/.test(ht), ht);
+  await page.click('#xeHomeSale button:has-text("Add a post by hand")'); await wait(900);
+  let t = (await page.textContent('#igImportRoot')).replace(/\s+/g, ' ');
+  check('By hand: the import screen opens on "From X" with the sale picked', await page.evaluate(() => location.hash === '#/s/import/x')
+    && /Add cards from an X post/.test(t) && (await page.inputValue('#igiSale')) === 'thfstack26' && /Post text/.test(t), t);
+  check('By hand: Instagram / X choice, no "List when ready" for X', await page.isVisible('.igi-from') && (await page.$$('input[name=igiLwr]')).length === 1);
+  await page.setInputFiles('.igi-add input[type=file]', [{ name: 'a.png', mimeType: 'image/png', buffer: PNG }]); await wait(300);
+  await page.fill('#igiCaption', 'Stack #4 #THFstack26 1. Wemby $8');
+  await page.fill('#igiLink', 'https://www.instagram.com/p/abc');
+  await page.click('.igi-save'); await wait(300);
+  check('By hand: an Instagram link is refused for an X post', /x\.com\/you\/status/.test(await page.textContent('#igImportRoot .igi-err')));
+  await page.fill('#igiLink', 'https://twitter.com/dealer_x/status/1800000000000000123?s=20');
+  await page.click('.igi-save'); await wait(1800);
+  const up = await page.evaluate(() => window.__mockLog.filter(l => l.op === 'x_import_upload').map(l => l.payload));
+  check('By hand: saved through x_import_upload with text, link, photo and the sale', up.length === 1 && up[0].p_event_slug === 'thfstack26'
+    && /Stack #4/.test(up[0].p_caption) && /status\/1800000000000000123/.test(up[0].p_permalink)
+    && up[0].p_images.length === 1 && /\/imports\/[0-9a-f-]+\/0\.(jpg|png)$/.test(up[0].p_images[0].path), JSON.stringify(up));
+  await wait(600);
+  t = (await page.textContent('#igImportRoot')).replace(/\s+/g, ' ');
+  check('By hand: the recent list says "From X" and links to X', /From X · 1 photo/.test(t) && /View on X/.test(t), t);
+  check('By hand: the form stays on X with the sale for the next post', /Add cards from an X post/.test(t) && (await page.inputValue('#igiSale')) === 'thfstack26');
+  check('By hand: controls 44px, no sideways scroll', (await small(page, '#igImportRoot .igi-from-btn, #igImportRoot .igi-save, #igImportRoot select')).length === 0 && await noSide(page),
+    JSON.stringify(await small(page, '#igImportRoot .igi-from-btn, #igImportRoot .igi-save, #igImportRoot select')));
+  await page.click('.igi-from-btn:has-text("Instagram")'); await wait(300);
+  check('By hand: switching to Instagram puts the Instagram form back', /Add cards from an Instagram post/.test(await page.textContent('#igImportRoot')) && !(await page.isVisible('#igiSale')));
+  await page.evaluate(() => openProfile()); await wait(800);
+  check('Profile: "Add a post by hand" on a joined sale', await page.isVisible('#xeProfileEvents >> text=Add a post by hand'));
+  check('By hand: no page errors', s.errors.length === 0, JSON.stringify(s.errors));
   await s.ctx.close();
 }
 // ── Seller: Stacks (Take, step 2) ──

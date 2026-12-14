@@ -172,6 +172,10 @@ supabase/migrations/20261230120000_x_stacks_handles.sql → sellers' linked X ha
 supabase/migrations/20261231120000_x_stacks_take.sql → X stack sales step 2: Take (take_listing, first take wins), stacks / stack_items / stack_notices, send_stack_invoice (stack → order, source 'x_stack'), my_stacks / dealer_stacks, listing_take_state, expire_stacks; Hold and Buy now refused on cards in a live sale — see "Take and Stacks"
 js/x-stack-stacks.js              → Seller side of Take: Home "Stacks" card, Stacks dialog (Let it go, shipping, Send invoice, Reply on X) — loaded after js/x-stack-events.js
 netlify/lib/stack-notices.js / netlify/functions/stack-notify-now.js → Stack emails through Loops (take / ready to pay / let go / stack empty), reusing the two hold emails
+supabase/migrations/20270101120000_x_stacks_collector.sql → X stack sales Phase 3: listing_imports.x_post_id, cursors (stack_event_sellers.x_since_id, x_threads), x_collector_runs, x_import_create_service, x_import_upload ("From X") — see "Phase 3" under "X stack sales"
+netlify/lib/x-search.js           → X recent search (app bearer token): hashtag / thread queries ≤512 chars, photo links, post ids
+netlify/functions/x-stack-collector.js → Scheduled (every 15 min, needs X_LISTINGS_ENABLED=true + X_BEARER_TOKEN): joined sellers' stack sale posts and their thread replies → listing_imports, within X_DAILY_BUDGET_USD
+netlify/functions/x-stack-admin.js → Platform owner POST {action:'status'|'collect'}: Admin → Stack sales → "Reading posts from X" and Check X now
 buyer/src/lib/houseRules.js / buyer/src/components/HouseRules.astro → "House rules" card on /d/<handle> (and the event hub from Phase 2); same lines as xsRulesLines() in js/x-stacks.js
 docs/ebay-integration-plan.md     → eBay backlog plan: comps, cross-listing, two-way delisting (not started)
 supabase/migrations/20261216120000_mcp_seller_phase3b.sql → Seller MCP Phase 3b: mcp_add_cards (details an assistant read from a chat photo), mcp_photo_links + mcp_photo_upload_link, photo batches 'collecting'
@@ -511,6 +515,8 @@ dealer storefront migration too). Until it runs, the Stack sales tab and list sa
 Then `supabase/migrations/20261230120000_x_stacks_handles.sql` (sellers' X handles on buyer pages). Until it runs, pages simply show no X links. Check query returns 2.
 Then `supabase/migrations/20261231120000_x_stacks_take.sql` (Take, Stacks, invoices; after the orders migration too). Until it runs, card pages show
 Buy now / Hold as before (the take-state lookup fails quietly), the Stacks card never appears and the 5-minute job logs that `expire_stacks` is missing. Check query returns 9.
+Then `supabase/migrations/20270101120000_x_stacks_collector.sql` (Phase 3: reading posts from X; after the Instagram review migration too, or run it again
+after it). Until it runs the collector fails with a run error and "From X" says it's being set up. Check query returns 8.
 
 Required for Instagram listings (see "Instagram posts to listings"), after the marketplace migrations and the Show Mode
 sales migration: `supabase/migrations/20261219120000_ig_listings.sql`. Until it runs, Profile → Instagram listings says it's being
@@ -1104,6 +1110,8 @@ Called from `fillFormFromVision` (vision) and several other card-creation paths 
 | `IG_LISTINGS_ENABLED` | Exactly `true` lets the tag collector verify dealers' Instagram accounts (Instagram listings; later phases also import their posts). Off by default |
 | `X_LISTINGS_ENABLED` | Exactly `true` lets sellers connect X (`x-connect` / `x-callback`); later phases also import stack sale posts. Off by default |
 | `X_CLIENT_ID` / `X_CLIENT_SECRET` | The X app's OAuth 2.0 client (Web App, confidential). Read only in `netlify/lib/x-oauth.js` |
+| `X_BEARER_TOKEN` | The X app's bearer token (app-only), for recent search. Read only in `netlify/lib/x-search.js`. Without it the collector reads nothing |
+| `X_DAILY_BUDGET_USD` | Daily cap on X reads (default 5). The collector stops at it and emails the platform owner once a day (`LOOPS_PRICING_ALERT_ID` / `PRICING_ALERT_EMAIL`) |
 | `X_CALLBACK_URL` | Optional. The exact callback URL registered with X (default `<MARKETPLACE_SITE_URL>/x/callback`); set it on a test deploy, e.g. `https://deploy-preview-<PR>--card-show.netlify.app/x/callback` |
 | `IG_AUTO_LIST_ENABLED` | Exactly `true` lets the Instagram import job list cards automatically (pilot; also needs `marketplace_settings.ig_auto_list_enabled = true` and the dealer's toggle). Off by default; see "Phase 5" under "Instagram posts to listings" |
 | `MARKETPLACE_ENABLED` | Must be exactly `true` for the marketplace's scheduled jobs to run (`expire-listing-reservations`, `refresh-card-values`, `recalc-pricing-priorities`, `saved-search-alerts`). Off by default |
@@ -8273,7 +8281,64 @@ take wins, no seller confirm window; reply takes on X come later (Phase 7).
   rests on the row lock (`for update`), checked one after the other.
 - **Not built:** reply takes on X (Phase 7), Take on hub tiles (tap the card), combining stacks across sales, a seller confirm step.
 
-**Next:** Phase 3 (reading stack sale posts from X into cards).
+### Phase 3 — getting posts in from X (session 2026-12-14)
+**Migration `20270101120000_x_stacks_collector.sql`** (after the take migration and the Instagram review migration; re-runnable; check query returns 8):
+- `listing_imports.x_post_id` (unique): one import per X post, whether the collector or the seller brought it in.
+- Cursors: `stack_event_sellers.x_since_id` / `x_checked_at` (hashtag search per seller), `x_threads` (event, conversation, seller,
+  root import, since_id; a seller reads their own rows, the platform owner all). `x_collector_runs` (one row per run with reads, cost,
+  imports, skipped counts, why it stopped; platform owner reads; kept 30 days).
+- Photo caps for X imports: 300 a day per seller, 3,000 for the platform (`x_import_dealer_daily_images`, `x_import_platform_daily_images`;
+  counted over every import that day). Over the cap an import waits for the next day, like Instagram.
+- Service role: `x_collector_targets_service()` (published sales from a day before the start to an hour after the end, with joined sellers
+  that have a connected X account and their cursors, and the followed threads), `x_imported_ids_service(ids)`,
+  `x_import_create_service(p)` (author must be the seller's connected X account and the seller in the sale; a thread reply needs a followed
+  thread of that seller; a hashtag post that starts its own thread starts following it; post label "Stack #16" from the text; link cleaned to
+  `https://x.com/<user>/status/<id>`; text up to 10,000 characters), `x_cursor_update_service(p)` (only forward, ids compared as numbers),
+  `x_collector_log_service(p)`, `x_budget_alert_claim_service()` (true once a day).
+- Dealer: `x_import_upload(import_id, caption, permalink, images, event_slug)`: source `upload`, link optional (an X post link, refused if that
+  post is already imported), sale optional (must be joined, published, not over). Same photo-folder checks as `ig_import_upload`.
+- `ig_import_auto_list_ok_service()` now returns false for X imports and "From X" uploads (Phase 4 adds X's own rules).
+
+**Collector** (`x-stack-collector.js`, every 15 minutes): per sale, `(#tag OR #tag2) (from:a OR from:b …) has:media -is:retweet`, split to stay
+within 512 characters. Sellers with a cursor share queries using the oldest cursor (`since_id`); sellers without one get their own query from
+the start of the window (`start_time`), so a new seller doesn't make everyone's posts come back and cost again. Then each seller's followed
+threads: `(conversation_id:1 OR …) from:seller has:media -is:retweet`. Up to 5 pages a query. Posts are checked again in code (author is a joined
+seller, inside the window, has the hashtag, not a repost, has a photo); posts already imported are skipped before downloading. Photos: large size
+for photos, the preview for videos, only from `*.twimg.com`, at most 4, through `photo-fetch.js`, into `card-captures/<seller>/imports/<import>/`.
+Long posts use `note_tweet`. A cursor moves only when its query was read to the end and every new post was stored, so a failed download is retried
+next run. The import job (`ig-listing-import-background`) is started once when anything was imported; the job, the sweep and `ig-import-now` now run
+when either `IG_LISTINGS_ENABLED` or `X_LISTINGS_ENABLED` is true (`L.readerEnabled()`). Cards are read the Instagram way until Phase 4.
+**Budget:** every request is counted in `x_api_usage`; before each one the remaining budget is checked (fewer results asked for near the end);
+at the budget the run stops (`stopped 'budget'`) and one alert email goes out that day. X refusing the token → `stopped 'x_auth'`; rate limit →
+`'rate_limited'`; out of time → `'time'` (the rest next run). No user tokens, no posting, nothing written to sales.
+**Not checked live:** X's search answers (512-character limit, `conversation_id:` on pay-per-use, whether expanded media count as reads). The
+first run against the real API should be done by hand with Check X now and the X console open.
+
+**App:**
+- Admin → 🧵 Stack sales → **Reading posts from X** (`#xcAdminBox`, `xcAdminLoad()` in `js/x-stack-events.js`): switch warnings, today's cost vs
+  budget, the last run, per live sale how many sellers are read and threads followed and posts imported, **Check X now** (`x-stack-admin`
+  action `collect`, ~7s budget; scheduled functions don't run on previews).
+- Import screen gains **Instagram / X** (`#/s/import/x?event=<slug>`; `igImportPreset()`): title "Add cards from an X post", Post text (10,000),
+  an x.com / twitter.com status link, the stack sale picker (joined sales not over; the only one is picked), no "List when ready". Saved through
+  the same outbox op with `x: true` → `x_import_upload`. The recent list says "Stack sale post · Stack #16", "Stack sale thread" or "From X",
+  with View on X. The import route is valid when either switch is on.
+- Home's live-sale card and Profile → Stack sales: "Your posts with #tag on X, and your replies in their threads, come in for you to review" and
+  **Add a post by hand** (`xeAddPost()`).
+
+**Tests:** `x-stacks-collector.test.sh` (28 SQL checks), `x-stack-collector.test.mjs` (28: query building and the 512 limit, photo links,
+first run / cursors / thread replies / nothing twice / retweets / non-joined / outside the window, failed download retried, budget stop + one
+alert, fewer results near the budget, token refused, switches, admin), `x-stack-events.e2e.mjs` +17 (admin box, Check X now, Add a post by hand,
+X form, link check, save, recent list, switch back; iPhone 13, Pixel 7, Desktop Chrome). Instagram suites (reader, intake, review, verify, sync,
+add, import and review e2e) and `seller-v2.e2e.mjs` unchanged.
+
+**To try it:** run the migration; set `X_BEARER_TOKEN` (X developer console → the app → Keys and tokens → Bearer token) and `X_LISTINGS_ENABLED=true`
+(and optionally `X_DAILY_BUDGET_USD`) for the deploy; publish a sale that's live now, join it from a seller account with X connected, post a photo
+with the hashtag on X, then Admin → Stack sales → Check X now. The post appears in the seller's import list and then the review inbox.
+
+**Not built here:** reading cards and captions the X way (numbered lists, "L to R", PWE/BMWT, sold markers, house rules: Phase 4); a post with no
+cards is still marked failed (Phase 4 ignores it quietly); a seller who changed their X username isn't found by `from:` until they reconnect X.
+
+**Next:** Phase 4 (reading X stack posts into cards: caption rules, inventory, listing with the sale's defaults).
 
 ## Dealer storefront (session 2026-12-09)
 Every seller has a public page of their listed cards at **getcardshow.com/d/<handle>** (the buyer site's storefront,

@@ -12,7 +12,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 async function handle(event, deps = {}) {
   if (event.httpMethod !== 'POST') return json(405, { error: 'post_only' });
-  if (!L.enabled()) return json(200, { ok: false, reason: 'not_enabled' });
+  if (!L.readerEnabled()) return json(200, { ok: false, reason: 'not_enabled' });
   const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_KEY;
   const db = deps.db || (url && key ? createClient(url, key, { auth: { persistSession: false } }) : null);
   if (!db) return json(503, { error: 'not_configured' });
