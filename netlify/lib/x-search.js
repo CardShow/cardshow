@@ -55,6 +55,19 @@ function threadQueries(username, conversationIds, maxLen = MAX_QUERY) {
     .map(g => ({ query: g.query, conversationIds: g.terms.map(t => t.slice('conversation_id:'.length)) }));
 }
 
+// B/S/T threads (Phase 4): the sellers' quote posts of the thread's root, or their replies in its thread.
+// kind 'quote' → quotes_of_tweet_id:<root>, kind 'reply' → conversation_id:<root>. Returns [{ query, usernames }].
+function bstQueries(kind, rootId, usernames, maxLen = MAX_QUERY) {
+  if (!/^[0-9]{1,25}$/.test(String(rootId || ''))) return [];
+  const op = kind === 'quote' ? `quotes_of_tweet_id:${rootId} ` : `conversation_id:${rootId} `;
+  const users = [...new Set((usernames || []).map(cleanUser).filter(Boolean))];
+  return orGroups(users.map(u => 'from:' + u), op, ' has:media -is:retweet', maxLen)
+    .map(g => ({ query: g.query, usernames: g.terms.map(t => t.slice(5)) }));
+}
+
+// The post this one quotes, if any.
+function quotedId(p) { const r = (p.referenced_tweets || []).find(x => x.type === 'quoted'); return r ? String(r.id) : null; }
+
 // Larger of two post ids (they're increasing numbers, longer than a JS number can hold exactly).
 function newerId(a, b) {
   if (!a) return b || null;
@@ -129,5 +142,5 @@ function hasHashtag(p, hashtags) {
 function permalink(username, id) { return `https://x.com/${cleanUser(username)}/status/${id}`; }
 
 module.exports = { API, MAX_QUERY, POST_CENTS, MEDIA_HOST_RE, XAuthError, XRateLimitError, budgetCents,
-  orGroups, hashtagQueries, threadQueries, newerId, olderId, search, postText, isRetweet, photoUrls, hasHashtag,
+  orGroups, hashtagQueries, threadQueries, bstQueries, quotedId, newerId, olderId, search, postText, isRetweet, photoUrls, hasHashtag,
   permalink, cleanTag, cleanUser };

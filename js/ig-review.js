@@ -87,6 +87,18 @@ async function igReviewRender() {
 function igReviewLeave() { _igrRendering = false; }
 
 // ── What the caption said ──
+const IGR_X_SOURCES = { x_hashtag: 'Stack sale post', x_thread: 'Stack sale thread', x_bst_quote: 'B/S/T thread quote',
+  x_bst_reply: 'B/S/T thread reply' };
+function igrIsX(imp) { return !!imp && (!!IGR_X_SOURCES[imp.source] || !!imp.event); }
+// The post's title line: where it came from, its label ("Stack #16") and the sale or thread.
+function igrPostTitle(imp) {
+  if (!igrIsX(imp)) return imp.source === 'ig_tag' ? 'Tagged post' : imp.source === 'mcp' ? 'From your assistant' : 'Your post';
+  const bits = [IGR_X_SOURCES[imp.source] || 'From X'];
+  if (imp.post_label) bits.push(imp.post_label);
+  if (imp.event && imp.event.name) bits.push(imp.event.name);
+  return bits.join(' · ');
+}
+
 function igrCaptionSummary(cr) {
   const r = cr || {};
   const bits = [];
@@ -101,7 +113,12 @@ function igrCaptionSummary(cr) {
   if (r.pickup && r.pickup.table) bits.push(`table ${r.pickup.table}`);
   if (r.priced_from_photo) bits.push(`${r.priced_from_photo === 1 ? 'price' : r.priced_from_photo + ' prices'} written on the photo`);
   if (r.background_cards) bits.push(`${r.background_cards} card${r.background_cards === 1 ? '' : 's'} in the background left out`);
-  if (!bits.length) return r.priced ? '' : 'No prices in the caption';
+  if (r.trade_only) bits.push(`${r.trade_only} card${r.trade_only === 1 ? '' : 's'} for trade only`);
+  if (r.wants_dropped) bits.push(`${r.wants_dropped} "looking for" card${r.wants_dropped === 1 ? '' : 's'} left out`);
+  if (r.price_conflicts) bits.push(`${r.price_conflicts} price${r.price_conflicts === 1 ? ' on the photo doesn\'t' : 's on the photos don\'t'} match the post`);
+  if (r.promo) bits.push(`deal in the post: ${r.promo}`);
+  if (r.holder_note) bits.push(r.holder_note);
+  if (!bits.length) return r.priced ? '' : (r.default_card_intent ? 'No prices in the post' : 'No prices in the caption');
   const s = bits.join(' · ');
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
@@ -126,6 +143,7 @@ function _igrOriginal(it) {
 // Why a card can't go on sale yet, in words (null = it can, once added).
 function igrWhyNot(it, f) {
   if (it.status === 'needs_look') return it.reason || 'Needs a look';
+  if (it.caption_notes && it.caption_notes.intent === 'trade') return 'For trade only: added to your inventory, not listed';
   const graded = f.grader && !/^(raw|ungraded|none)$/i.test(f.grader);
   if (graded && !f.cert_number.trim()) return 'Couldn\'t read the cert number';
   if (!(Number(f.price) > 0)) {
@@ -156,7 +174,7 @@ function _igrDraw() {
   const root = document.getElementById('igReviewRoot');
   if (!root) return;
   const head = `<div class="ss2-head ss2-head-row ss2-shows-head">
-      <h1 class="ss2-title">Cards from Instagram</h1>
+      <h1 class="ss2-title">Cards from your posts</h1>
       <div class="ss2-shows-actions"><button type="button" class="btn btn-ghost ss2-cta" onclick="ss2Go('import/instagram')">Add a post</button></div>
     </div>`;
   const sync = typeof igSyncHTML === 'function' ? igSyncHTML() : '';
@@ -166,7 +184,7 @@ function _igrDraw() {
   const imports = (_igr.imports || []).filter(imp => (imp.items || []).some(it => it.status === 'pending' || it.status === 'needs_look'));
   if (!imports.length) {
     root.innerHTML = head + sync + `<div class="ss2-card"><div class="ss2-caught-up">Nothing to review</div>
-      <p class="ss2-row-meta">Cards from your Instagram posts show up here once they're read.</p></div>`;
+      <p class="ss2-row-meta">Cards from your Instagram and X posts show up here once they're read.</p></div>`;
     return;
   }
   root.innerHTML = head + sync + `<p class="ss2-lede">Check each card, fix anything that's wrong, then add them. Nothing goes on sale until you say so.</p>`
@@ -191,10 +209,13 @@ function _igrImportHTML(imp) {
     <div class="igr-post">
       ${photo ? `<img class="igr-post-img" src="${_igrEsc(photo)}" alt="">` : '<div class="igr-post-img igr-blank"></div>'}
       <div class="igr-post-main">
-        <div class="igr-post-title">${imp.source === 'ig_tag' ? 'Tagged post' : imp.source === 'mcp' ? 'From your assistant' : 'Your post'}${whenTxt ? ' · ' + _igrEsc(whenTxt) : ''}</div>
+        <div class="igr-post-title">${igrIsX(imp) ? '<span class="igr-x" aria-label="From X">X</span> ' : ''}${_igrEsc(igrPostTitle(imp))}${whenTxt ? ' · ' + _igrEsc(whenTxt) : ''}</div>
         ${summary ? `<div class="igr-post-sum">${_igrEsc(summary)}</div>` : ''}
-        ${imp.caption ? `<details class="igr-cap"><summary>Caption</summary><div>${_igrEsc(imp.caption)}</div></details>` : ''}
-        ${imp.permalink ? `<a class="igi-link" href="${_igrEsc(imp.permalink)}" target="_blank" rel="noopener">View on Instagram</a>` : ''}
+        ${igrIsX(imp) && imp.caption_read && imp.caption_read.shipping_text ? `<div class="igi-muted">Post says shipping: ${_igrEsc(imp.caption_read.shipping_text)}.
+          ${imp.caption_read.rules_shipping ? `Your stack sale rules are used: ${_igrEsc(imp.caption_read.rules_shipping)}.` : 'Set your stack sale rules to use your own shipping prices.'}</div>` : ''}
+        ${imp.caption ? `<details class="igr-cap"><summary>${igrIsX(imp) ? 'Post text' : 'Caption'}</summary><div>${_igrEsc(imp.caption)}</div></details>` : ''}
+        ${imp.permalink ? `<a class="igi-link" href="${_igrEsc(imp.permalink)}" target="_blank" rel="noopener">View on ${igrIsX(imp) ? 'X' : 'Instagram'}</a>` : ''}
+        ${imp.event && imp.event.url ? `<a class="igi-link" href="${_igrEsc(imp.event.url)}" target="_blank" rel="noopener">Open the ${imp.event.kind === 'bst_thread' ? 'thread' : 'sale'} page</a>` : ''}
         <div class="igi-muted">${open.length} card${open.length === 1 ? '' : 's'} to review${done ? ` · ${done} done` : ''}</div>
       </div>
     </div>
@@ -221,7 +242,11 @@ function _igrItemHTML(imp, it, hidden) {
   const why = igrWhyNot(it, f);
   const cands = (it.candidates || []).filter(c => c && c.fields);
   const notes = it.caption_notes || {};
-  const capLine = [notes.price_from_photo ? 'price from the photo' : notes.each_price ? 'each price from the caption' : (it.price_source === 'caption_card' ? 'price from the caption' : ''),
+  const word = igrIsX(imp) ? 'post' : 'caption';
+  const capLine = [notes.position ? `card ${notes.position}` : '',
+    notes.intent === 'trade' ? 'for trade only' : notes.intent === 'sale_or_trade' ? 'for sale or trade' : '',
+    notes.price_conflict ? `photo says ${_igrMoney(notes.price_conflict.photo_cents)}, post says ${_igrMoney(notes.price_conflict.post_cents)}` : '',
+    notes.price_from_photo ? 'price from the photo' : notes.each_price ? `each price from the ${word}` : (it.price_source === 'caption_card' ? `price from the ${word}` : ''),
     notes.shipping === 'included' ? 'shipping included' : notes.shipping === 'extra' ? 'plus shipping' : '',
     it.accepts_offers === true ? 'offers OK' : it.accepts_offers === false ? 'firm' : '',
     notes.pickup_place ? `pickup at ${notes.pickup_place}` : ''].filter(Boolean).join(' · ');

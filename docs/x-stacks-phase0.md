@@ -453,11 +453,11 @@ Approved by Stephen on 2026-12-14 and folded into Phase 4:
 - **After Phase 4** (small phase): weekly thread finding for trusted hosts, and house rules suggested from the X bio.
 - Phases 5–7 (Take, Stacks, reply takes) are stack-only.
 
-### Open questions (still open)
-1. **Which hosts get series following** in the pilot (@GotdemCards and who else)?
-2. **Trade-only cards**: list them with "Make an offer / trade" and no price, or keep them off the marketplace?
-3. **Looking-for posts**: ignore in v1, or keep them for a later "wants" feature?
-4. **Sponsor credit**: show the sponsor's name on the thread page (no link), or leave it off?
+### Open questions
+1. **Which hosts get series following** in the pilot (@GotdemCards and who else)? Still open: Stephen is researching hosts (2026-12-14).
+2. **Trade-only cards**: decided 2026-12-14, kept off the marketplace for now (added to inventory as open to trade, not listed).
+3. **Looking-for posts**: decided 2026-12-14, ignored for now.
+4. **Sponsor credit**: decided 2026-12-14, left off the thread page for now.
 
 ## Sources
 

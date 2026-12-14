@@ -9,6 +9,9 @@
 //    thread is followed automatically).
 // 3. Each new post: photos downloaded into the seller's folder of card-captures, then x_import_create_service
 //    (author must be the seller's connected X account; one import per post). The import job is started once.
+// 4. B/S/T threads (Phase 4): for each followed thread, the opted-in (or joined) sellers' quote posts of its root
+//    (quotes_of_tweet_id:) and their replies in it (conversation_id:), with photos, no reposts. Each seller has its
+//    own quote and reply cursors. Threads stop being read after 7 days, or 3 days with no new post.
 // Posts from anyone else using the hashtag are never imported. Nothing posts to X.
 //
 // Budget: X bills $0.005 per post returned. The run stops when today's reads reach X_DAILY_BUDGET_USD (default $5)
@@ -81,6 +84,7 @@ async function importPost(db, { event, seller, post, source, media, photoFetch }
   const { data, error } = await db.rpc('x_import_create_service', { p: {
     event_id: event.event_id, seller_id: seller.seller_id, import_id: importId, source,
     post_id: String(post.id), author_id: String(post.author_id), conversation_id: post.conversation_id || null,
+    quoted_id: X.quotedId(post),
     permalink: X.permalink(seller.username, post.id), caption: X.postText(post).slice(0, MAX_CAPTION) || null,
     posted_at: post.created_at || null, images } });
   if (error || !data || data.error) {
@@ -172,7 +176,11 @@ async function runCollector({ trigger = 'schedule', budgetMs = TIME_BUDGET_MS, b
       const seller = event.byAuthor.get(String(p.author_id));
       const source = p._source;
       const r = await importPost(db, { event, seller, post: p, source, media, photoFetch });
-      if (r === 'imported') { summary.imported++; if (source === 'x_thread') summary.thread_imports++; }
+      if (r === 'imported') {
+        summary.imported++;
+        if (source === 'x_thread') summary.thread_imports++;
+        if (source === 'x_bst_quote' || source === 'x_bst_reply') summary.bst_imports = (summary.bst_imports || 0) + 1;
+      }
       else if (r === 'already') skip('already');
       else { skip(r); if (r === 'photo_failed' || r === 'create_failed') allStored = false; }
     }
@@ -180,12 +188,49 @@ async function runCollector({ trigger = 'schedule', budgetMs = TIME_BUDGET_MS, b
   };
 
   const sevenDaysAgo = new Date(now.getTime() - 7 * DAY_MS + 5 * 60 * 1000);
+
+  // A B/S/T thread: quote posts and replies, each seller with its own cursors (sellers without one yet read from
+  // the thread's start, at most 7 days back).
+  const readThread = async (ev) => {
+    const root = String(ev.root_post_id || '');
+    const tStart = new Date(ev.starts_at), tEnd = new Date(ev.ends_at);
+    const startTime = new Date(Math.max(tStart.getTime(), sevenDaysAgo.getTime())).toISOString();
+    for (const kind of ['quote', 'reply']) {
+      const key = kind === 'quote' ? 'quote_since_id' : 'reply_since_id';
+      const source = kind === 'quote' ? 'x_bst_quote' : 'x_bst_reply';
+      const groups = [ev.sellers.filter(s => s[key]), ev.sellers.filter(s => !s[key])];
+      for (const group of groups) {
+        for (const q of X.bstQueries(kind, root, group.map(s => s.username))) {
+          const inQ = group.filter(s => q.usernames.includes(X.cleanUser(s.username)));
+          const since = inQ.reduce((m, s) => X.olderId(m, s[key]), null);
+          const res = await readAll({ query: q.query, sinceId: since, startTime: since ? null : startTime });
+          for (const p of res.posts) p._source = source;
+          const stored = await importAll(ev, res.posts, res.media, p => {
+            if (X.isRetweet(p)) return 'retweet';
+            const s = ev.byAuthor.get(String(p.author_id));
+            if (!s || !inQ.includes(s)) return 'not_joined';
+            if (String(p.id) === root) return 'root_post';
+            if (kind === 'quote' && X.quotedId(p) !== root) return 'not_a_quote';
+            if (kind === 'reply' && String(p.conversation_id) !== root) return 'not_a_reply';
+            const t = new Date(p.created_at || 0);
+            if (t < tStart || t > tEnd) return 'outside_window';
+            return null;
+          });
+          if (res.complete && stored) {
+            await db.rpc('x_cursor_update_service', { p: { bst: inQ.map(s => ({ event_id: ev.event_id,
+              seller_id: s.seller_id, kind, since_id: res.newest })) } });
+          }
+        }
+      }
+    }
+  };
   try {
     for (const ev of events) {
       const windowStart = new Date(new Date(ev.starts_at).getTime() - DAY_MS);
       const windowEnd = new Date(new Date(ev.ends_at).getTime() + 3600 * 1000);
       const startTime = new Date(Math.max(windowStart.getTime(), sevenDaysAgo.getTime())).toISOString();
       ev.byAuthor = new Map(ev.sellers.map(s => [String(s.x_user_id), s]));
+      if (ev.kind === 'bst_thread') { await readThread(ev); continue; }
       const inWindow = p => { const t = new Date(p.created_at || 0); return t >= windowStart && t <= windowEnd; };
 
       // 1. Hashtag posts. Sellers with a cursor share queries; sellers without one get their own.

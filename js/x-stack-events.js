@@ -10,6 +10,8 @@ let _xeEvents = undefined;      // seller: my_stack_events() list
 let _xeAdmin = undefined;       // platform owner: list_stack_events() list
 let _xeBusy = false;
 const XE_PHASE = { upcoming: 'Starts soon', live: 'Live now', ended: 'Ended' };
+let _xeAutoAvail = false;      // automatic listing for X posts switched on for the platform (Phase 4)
+function _xeIsThread(e) { return e && e.kind === 'bst_thread'; }
 
 function _xeSite() {
   return /^(localhost|127\.)/.test(location.hostname) || /deploy-preview|--card-show/.test(location.hostname)
@@ -72,6 +74,7 @@ async function xeLoadMine() {
     const { data, error } = await db.rpc('my_stack_events');
     if (error || data?.error) throw error || new Error(data.error);
     _xeEvents = data.events || [];
+    _xeAutoAvail = !!data.auto_list_available;
   } catch (_) { _xeEvents = null; }
   try { await _xeLoadCardTags(); } catch (_) {}
   _xeDashLoading = false; _xeDashLoadedAt = Date.now();
@@ -86,20 +89,78 @@ function xeRenderMine() {
   if (_xeEvents === null) { box.innerHTML = '<div class="xe-h">Stack sales</div><div class="ig-muted">Stack sales are still being set up.</div>'; return; }
   const rows = _xeEvents.map(e => {
     const joined = e.my_status === 'joined';
+    const thread = _xeIsThread(e);
+    const open = e.phase !== 'ended';
     const acts = [];
     if (joined && e.can_join) acts.push(`<button type="button" class="btn btn-ghost ig-btn" onclick="xeOpenAddCards('${e.slug}')">Add cards</button>`);
-    if (joined && e.can_join) acts.push(`<button type="button" class="btn btn-ghost ig-btn" onclick="xeAddPost('${e.slug}')">Add a post by hand</button>`);
+    if (joined && (e.can_join || (thread && open))) acts.push(`<button type="button" class="btn btn-ghost ig-btn" onclick="xeAddPost('${e.slug}')">Add a post by hand</button>`);
     if (!joined && e.can_join) acts.push(`<button type="button" class="btn btn-primary ig-btn" onclick="xeOpenJoin('${e.slug}')">Join</button>`);
-    acts.push(`<a class="ig-link xe-link" href="${_xeSite()}/e/${e.slug}" target="_blank" rel="noopener">Open the sale page</a>`);
+    acts.push(`<a class="ig-link xe-link" href="${_xeSite()}/e/${e.slug}" target="_blank" rel="noopener">Open the ${thread ? 'thread' : 'sale'} page</a>`);
+    if (thread && e.thread_url) acts.push(`<a class="ig-link xe-link" href="${_xsEsc(e.thread_url)}" target="_blank" rel="noopener">View the thread on X</a>`);
     if (joined) acts.push(`<button type="button" class="ig-link ig-danger xe-link" onclick="xeLeave('${e.slug}')">Leave</button>`);
+    const auto = joined && open && _xeAutoAvail ? `<label class="xe-auto"><input type="checkbox" ${e.my_auto_list ? 'checked' : ''}
+        onchange="xeSetAutoList('${e.slug}', this.checked, this)"> List my cards from ${thread ? 'this thread' : 'this sale'} automatically
+        <span class="ig-muted">(clear matches with their own price; the rest wait for you)</span></label>` : '';
     return `<div class="xe-row" data-slug="${_xsEsc(e.slug)}">
-      <div><b>${_xsEsc(e.name)}</b> <span class="ig-muted">${_xsEsc(_xeTags(e))}</span></div>
+      <div>${thread ? '<span class="chip xe-kind">B/S/T thread</span> ' : ''}<b>${_xsEsc(e.name)}</b> <span class="ig-muted">${_xsEsc(_xeTags(e))}</span></div>
       <div class="ig-muted">${_xsEsc(XE_PHASE[e.phase] || e.phase)} · ${_xsEsc(_xeWhen(e))}${e.host?.display_name ? ' · Host ' + _xsEsc(e.host.display_name) : ''}</div>
-      ${joined ? `<div class="ig-status ig-ok">You're in · ${e.my_cards} ${e.my_cards === 1 ? 'card' : 'cards'} in the sale</div>` : ''}
+      ${joined ? `<div class="ig-status ig-ok">You're in · ${e.my_cards} ${e.my_cards === 1 ? 'card' : 'cards'} in the ${thread ? 'thread' : 'sale'}</div>` : ''}
+      ${auto}
       <div class="xe-acts">${acts.join('')}</div>
     </div>`;
   });
-  box.innerHTML = `<div class="xe-h">Stack sales</div>${rows.length ? rows.join('') : '<div class="ig-muted">No stack sales open to join right now.</div>'}`;
+  const optIn = !!(typeof _xsAccount !== 'undefined' && _xsAccount && _xsAccount.bst_opt_in);
+  const connected = !!(typeof _xsAccount !== 'undefined' && _xsAccount);
+  const bst = `<div class="xe-h">B/S/T threads</div>
+    <div class="ig-muted">Buy / sell / trade threads on X. Quote the thread or reply in it with photos of your cards, and they come in
+      for you to review. Cards you offer only for trade are added to your inventory but not listed. Threads are read for up to 7 days.</div>
+    ${connected ? `<label class="xe-auto"><input type="checkbox" id="xeBstOptIn" ${optIn ? 'checked' : ''} onchange="xeSetBstOptIn(this.checked, this)">
+        Read my posts in the B/S/T threads CardShow follows</label>
+      <div class="xe-thread-add"><input class="igi-input" id="xeThreadLink" type="url" inputmode="url" placeholder="Paste a thread link (x.com/…/status/…)"
+        aria-label="Thread link"><button type="button" class="btn btn-ghost ig-btn" onclick="xeAddThread()">Add thread</button></div>
+      <div class="ig-err" id="xeThreadErr" role="alert"></div>`
+      : '<div class="ig-muted">Connect X above to use B/S/T threads.</div>'}`;
+  box.innerHTML = `<div class="xe-h">Stack sales</div>${rows.length ? rows.join('') : '<div class="ig-muted">No stack sales open to join right now.</div>'}${bst}`;
+}
+
+// ── Seller: automatic listing per sale, thread opt-in, adding a thread by link (Phase 4) ──
+async function xeSetAutoList(slug, on, el) {
+  try {
+    const { data, error } = await db.rpc('stack_event_set_auto_list', { p_slug: slug, p_on: !!on });
+    if (error || data?.error) throw new Error(data?.error || error.message);
+    const e = (_xeEvents || []).find(x => x.slug === slug); if (e) e.my_auto_list = !!on;
+    showToast(on ? 'Clear matches with a price will be listed automatically' : 'Cards from your posts wait for you to review');
+  } catch (ex) {
+    if (el) el.checked = !on;
+    showToast(/not_available/.test(ex.message) ? 'Automatic listing isn\'t available yet.' : 'Couldn\'t change that. Try again.', '#f87171');
+  }
+}
+async function xeSetBstOptIn(on, el) {
+  try {
+    const { data, error } = await db.rpc('x_set_bst_opt_in', { p_on: !!on });
+    if (error || data?.error) throw new Error(data?.error || error.message);
+    if (typeof _xsAccount !== 'undefined' && _xsAccount) _xsAccount.bst_opt_in = !!on;
+    showToast(on ? 'Your posts in B/S/T threads will come in for review' : 'B/S/T threads off');
+  } catch (ex) {
+    if (el) el.checked = !on;
+    showToast(/x_not_connected/.test(ex.message) ? 'Connect X first.' : 'Couldn\'t change that. Try again.', '#f87171');
+  }
+}
+const XE_THREAD_ERR = { bad_link: 'That isn\'t a link to a post on X. Open the thread\'s first post and copy its link.',
+  thread_too_old: 'That thread is more than 7 days old, so it isn\'t read any more.', x_not_connected: 'Connect X first.' };
+async function xeAddThread() {
+  const input = document.getElementById('xeThreadLink'); const err = document.getElementById('xeThreadErr');
+  const link = (input?.value || '').trim();
+  if (err) err.textContent = '';
+  if (!link) { if (err) err.textContent = 'Paste the link to the thread\'s first post.'; return; }
+  try {
+    const { data, error } = await db.rpc('x_bst_thread_add', { p_link: link });
+    if (error) throw error;
+    if (data?.error) { if (err) err.textContent = XE_THREAD_ERR[data.error] || 'Couldn\'t add that thread.'; return; }
+    if (input) input.value = '';
+    showToast(data.created ? 'Thread added. Your quotes and replies there come in for review.' : 'You\'re in this thread');
+    await xeLoadMine();
+  } catch (_) { if (err) err.textContent = 'Couldn\'t add that thread. Check your connection and try again.'; }
 }
 
 // After the Profile section renders (js/x-stacks.js), add the list.
@@ -386,17 +447,60 @@ function xeAdminRender() {
   if (!_xeAdmin.length) { list.innerHTML = '<div class="ig-muted">No stack sales yet. Add the first one.</div>'; return; }
   list.innerHTML = _xeAdmin.map(e => {
     const status = e.status === 'draft' ? 'Draft' : e.status === 'ended' ? 'Ended' : XE_PHASE[e.phase] || e.phase;
-    const acts = [`<button type="button" class="btn btn-ghost" onclick="xeAdminEdit('${e.id}')">Edit</button>`];
+    const thread = _xeIsThread(e);
+    const acts = [`<button type="button" class="btn btn-ghost" onclick="${thread ? `xeAdminThread('${e.id}')` : `xeAdminEdit('${e.id}')`}">Edit</button>`];
     if (e.status === 'draft') acts.push(`<button type="button" class="btn btn-primary" onclick="xeAdminStatus('${e.id}','live')">Publish</button>`);
     if (e.status === 'live') acts.push(`<button type="button" class="btn btn-ghost" onclick="xeAdminStatus('${e.id}','ended')">End now</button>`);
-    if (e.status !== 'draft') acts.push(`<button type="button" class="btn btn-ghost" onclick="xeCopyJoin('${e.slug}')">Copy join link</button>`);
+    if (e.status !== 'draft' && !thread) acts.push(`<button type="button" class="btn btn-ghost" onclick="xeCopyJoin('${e.slug}')">Copy join link</button>`);
+    if (thread && e.thread_url) acts.push(`<a class="btn btn-ghost" href="${_xsEsc(e.thread_url)}" target="_blank" rel="noopener">Thread on X</a>`);
     acts.push(`<a class="btn btn-ghost" href="${_xeSite()}/e/${e.slug}" target="_blank" rel="noopener">Open page</a>`);
     return `<div class="xe-admin-row" data-slug="${_xsEsc(e.slug)}">
-      <div class="xe-admin-main"><b>${_xsEsc(e.name)}</b> <span class="chip xe-status">${_xsEsc(status)}</span>
+      <div class="xe-admin-main">${thread ? '<span class="chip xe-kind">B/S/T thread</span> ' : ''}<b>${_xsEsc(e.name)}</b> <span class="chip xe-status">${_xsEsc(status)}</span>
         <div class="ig-muted">${_xsEsc(_xeTags(e))} · ${_xsEsc(_xeWhen(e))}${e.host?.display_name ? ' · Host ' + _xsEsc(e.host.display_name) : ''}</div>
         <div class="ig-muted">${e.sellers_count} ${e.sellers_count === 1 ? 'seller' : 'sellers'} · ${e.cards} ${e.cards === 1 ? 'card' : 'cards'} · /e/${_xsEsc(e.slug)}</div></div>
       <div class="xe-acts">${acts.join('')}</div></div>`;
   }).join('');
+}
+
+// ── Platform owner: B/S/T threads (Phase 4) ──
+function xeCloseThread() { document.getElementById('xeThreadOverlay')?.classList.remove('open'); }
+function xeAdminThread(id) {
+  const e = id ? (_xeAdmin || []).find(x => x.id === id) : null;
+  const ov = _xeOverlay('xeThreadOverlay', 'xeThreadTitle');
+  ov.innerHTML = `<form class="modal" style="max-width:520px" onsubmit="xeAdminThreadSave(event, ${e ? `'${e.id}'` : 'null'})">
+    <div class="modal-header"><div><div class="modal-player" id="xeThreadTitle">${e ? 'Edit B/S/T thread' : 'New B/S/T thread'}</div></div>
+      <button type="button" class="modal-close" onclick="xeCloseThread()" aria-label="Close">✕</button></div>
+    <div class="modal-body">
+      ${e ? `<div class="ig-muted">Thread: <a class="ig-link" href="${_xsEsc(e.thread_url || '#')}" target="_blank" rel="noopener">${_xsEsc(e.thread_url || '')}</a></div>`
+        : `<label class="ig-label">Link to the thread's first post<input class="igi-input" id="xetLink" required placeholder="https://x.com/host/status/…"></label>`}
+      <label class="ig-label">Name<input class="igi-input" id="xetName" maxlength="100" value="${_xsEsc(e?.name || '')}" placeholder="Sunday Cards on Cards"></label>
+      <label class="ig-label">Series (optional, for weekly threads)<input class="igi-input" id="xetSeries" maxlength="60" value="${_xsEsc(e?.series_key || '')}" placeholder="gotdem-sunday"></label>
+      <label class="ig-label">Hashtags (optional)<input class="igi-input" id="xetTags" value="${_xsEsc((e?.hashtags || []).map(h => '#' + h).join(' '))}" placeholder="#THFpro"></label>
+      <div class="ig-muted">Opted-in sellers' quote posts and replies with photos are read for 7 days from the thread's post, and stop after 3 days with no new post. No Take in threads.</div>
+      <div class="ig-err" id="xetErr" role="alert"></div>
+    </div>
+    <div class="modal-actions"><button type="submit" class="btn btn-primary" id="xetSave">${e ? 'Save' : 'Follow this thread'}</button>
+      <button type="button" class="btn btn-ghost" onclick="xeCloseThread()">Cancel</button></div></form>`;
+  ov.classList.add('open');
+}
+async function xeAdminThreadSave(ev, id) {
+  ev.preventDefault();
+  const err = document.getElementById('xetErr'); const btn = document.getElementById('xetSave');
+  const p = { name: document.getElementById('xetName').value.trim(), series_key: document.getElementById('xetSeries').value.trim(),
+    hashtags: document.getElementById('xetTags').value.trim() };
+  if (id) p.id = id; else p.link = document.getElementById('xetLink').value.trim();
+  if (!p.name) delete p.name;
+  err.textContent = ''; btn.disabled = true;
+  try {
+    const { data, error } = await db.rpc('x_bst_thread_save', { p });
+    if (error) throw error;
+    if (data?.error) {
+      err.textContent = data.error === 'thread_exists' ? 'CardShow already follows that thread.'
+        : data.field === 'link' ? 'That isn\'t a link to a post on X.' : data.field ? `Check the ${data.field.replace(/_/g, ' ')}.` : 'Couldn\'t save.';
+      btn.disabled = false; return;
+    }
+    xeCloseThread(); showToast(id ? 'Thread saved' : 'Thread followed'); xeAdminLoad();
+  } catch (_) { err.textContent = 'Couldn\'t save. Check your connection and try again.'; btn.disabled = false; }
 }
 
 function xeCopyJoin(slug) {
@@ -410,7 +514,7 @@ async function xeAdminStatus(id, status) {
   const e = (_xeAdmin || []).find(x => x.id === id);
   if (status === 'ended' && !confirm(`End ${e ? e.name : 'this sale'} now? Sellers can't join or add cards after this.`)) return;
   try {
-    const { data, error } = await db.rpc('stack_event_save', { p: { id, status } });
+    const { data, error } = await db.rpc(_xeIsThread(e) ? 'x_bst_thread_save' : 'stack_event_save', { p: { id, status } });
     if (error) throw error;
     if (data?.error) { showToast(_xeSaveError(data), '#f87171'); return; }
     showToast(status === 'live' ? 'Published. Sellers can join now.' : 'Sale ended');

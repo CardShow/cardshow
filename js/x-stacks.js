@@ -121,7 +121,7 @@ function xsRenderProfile(msg) {
   const parts = [];
   if (_xsAccount) {
     parts.push(`<div class="ig-status ig-ok">Connected · @${_xsEsc(_xsAccount.username)}</div>`,
-      '<div class="ig-muted">Stack sale imports from X aren\'t on yet. When they are, only your own posts in sales you join are added.</div>',
+      '<div class="ig-muted">Your own posts in stack sales you join (and in B/S/T threads, if you turn that on below) come in for you to review. CardShow never posts to X.</div>',
       '<div class="ig-links"><button type="button" class="ig-link ig-danger" onclick="xsDisconnect()">Disconnect X</button></div>');
   } else {
     parts.push('<div class="ig-status">X not connected</div>',

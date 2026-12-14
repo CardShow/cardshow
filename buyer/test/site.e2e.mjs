@@ -215,6 +215,12 @@ try {
   check('hub: dealer box links their X profile and Message on X', (await page.getAttribute('.ev-dealer a[data-x-handle]', 'href')) === 'https://x.com/dealera_cards'
     && (await page.getAttribute('.ev-dealer a[data-x-dm]', 'href')).startsWith('https://x.com/messages/compose?recipient_id=1234567&text=')
     && await ensure44('.ev-dx .btn'));
+  res = await page.goto(BASE + '/e/bst-gotdemcards-20261214');
+  const bstHead = await page.textContent('.ev-head');
+  check('thread page: B/S/T wording, link to the thread on X, no claim word, no seller join link',
+    res.status() === 200 && /buy \/ sell \/ trade thread/.test(bstHead) && !/claim word/.test(bstHead)
+    && (await page.getAttribute('.ev-join a', 'href')) === 'https://x.com/GotdemCards/status/2132088413994074562'
+    && (await page.locator('a[href*="join_event"]').count()) === 0);
   await page.goto(BASE + '/e/thfstack26?seller=dealer_b');
   check('hub: a dealer with no rules says so', /hasn't posted house rules/.test(await page.textContent('.ev-dealer')));
   await page.goto(BASE + '/e/thfstack26');

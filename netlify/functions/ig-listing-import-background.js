@@ -19,6 +19,9 @@
 //      (entry_point 'instagram'); the items are written with ig_import_finish_service.
 // API trouble (rate limits, timeouts) retries with backoff, 5 tries in all; a photo Claude can't read
 // is skipped; no cards at all fails the import with a reason the dealer sees.
+// X posts (X stack sales Phase 4, netlify/lib/x-post-reader.js): CardSight only for slabs and $50+ posts, the post
+// read with the X rules (order, grid labels, trade / looking for, SOLD/SPF, promos), and a post with no cards or only
+// "looking for" cards ends as ignored instead of failed.
 
 const crypto = require('crypto');
 const { createClient } = require('@supabase/supabase-js');
@@ -28,6 +31,7 @@ const CardMatch = require('../../js/card-match.js');
 const { imageType, fetchPhoto, MAX_BYTES } = require('../lib/photo-fetch');
 const P = require('../lib/social-pipeline');
 const AL = require('../lib/ig-auto-list');
+const XR = require('../lib/x-post-reader');
 
 const BUCKET = 'card-captures';
 const TIME_BUDGET_MS = 12 * 60 * 1000;   // background functions get 15 minutes
@@ -87,12 +91,23 @@ async function readPhoto(db, imp, row, deps) {
   try { photo = await R.normalizePhoto(deps.sharp, loaded.buf); }
   catch (_) { return { idx: row.idx, error: `Photo ${row.idx + 1} couldn't be opened`, items: [] }; }
 
-  const useCardSight = !!(process.env.CARDSIGHT_API_KEY || deps.cardsightHandler) && await rpc(db, 'ig_cardsight_claim_service', {}).catch(() => false);
-  const [claude, detections] = await Promise.all([
-    R.readCards({ client: deps.claude, image: photo.buf, mediaType: photo.mediaType }),
-    useCardSight ? R.readCardSight({ image: photo.buf, mediaType: photo.mediaType, handler: deps.cardsightHandler || require('./cardsight-identify').handler })
-      : Promise.resolve([]),
-  ]);
+  const canCardSight = !!(process.env.CARDSIGHT_API_KEY || deps.cardsightHandler);
+  const cardSight = () => R.readCardSight({ image: photo.buf, mediaType: photo.mediaType, handler: deps.cardsightHandler || require('./cardsight-identify').handler });
+  let claude, detections = [], useCardSight = false;
+  if (XR.isXImport(imp)) {
+    // X: Claude first; CardSight only for a slab or a post priced at $50 or more (stack posts are many cheap cards).
+    claude = await R.readCards({ client: deps.claude, image: photo.buf, mediaType: photo.mediaType });
+    if (canCardSight && (!claude.ok || XR.wantCardSight(claude.cards, imp.caption))) {
+      useCardSight = await rpc(db, 'ig_cardsight_claim_service', {}).catch(() => false);
+      if (useCardSight) detections = await cardSight();
+    }
+  } else {
+    useCardSight = canCardSight && await rpc(db, 'ig_cardsight_claim_service', {}).catch(() => false);
+    [claude, detections] = await Promise.all([
+      R.readCards({ client: deps.claude, image: photo.buf, mediaType: photo.mediaType }),
+      useCardSight ? cardSight() : Promise.resolve([]),
+    ]);
+  }
   if (!claude.ok && claude.retry) throw new RetryLater('Card reading is busy right now');
   if (!claude.ok && !detections.length) {
     return { idx: row.idx, error: `Photo ${row.idx + 1}: ${claude.error === 'too_many_cards' ? 'too many cards in one photo' : 'couldn\'t read the cards'}`, items: [] };
@@ -138,7 +153,13 @@ async function storeCrops(db, imp, items) {
   }
 }
 
+async function finishIgnored(db, imp, intent, by, message) {
+  await rpc(db, 'ig_import_finish_service', { p_import_id: imp.id, p_status: 'ignored', p_intent: intent, p_items: [],
+    p_caption_read: { intent: by === 'no_cards' ? 'other' : intent, by }, p_error: message });
+}
+
 async function processImport(db, imp, deps) {
+  const isX = XR.isXImport(imp);
   // 1. A post that says sold belongs to the sale pipeline.
   if (imp.caption && L.classifyListingIntent(imp.caption) === 'sale' && !L.captionHasPrice(imp.caption)) {
     await rpc(db, 'ig_import_finish_service', { p_import_id: imp.id, p_status: 'ignored', p_intent: 'sale', p_items: [],
@@ -160,14 +181,21 @@ async function processImport(db, imp, deps) {
     }
   }
   const photoErrors = photos.filter(p => p.error).map(p => p.error);
+  if (!items.length && isX && photoErrors.length < rows.length) {
+    // X posts are often chatter with a photo (a mail day, a pack): no cards is a normal outcome, not a failure.
+    await finishIgnored(db, imp, 'other', 'no_cards', 'No cards for sale in this post.');
+    return { status: 'ignored', reason: 'no_cards' };
+  }
   if (!items.length) throw new GiveUp(photoErrors.length === rows.length && photoErrors[0] ? photoErrors.join(' · ').slice(0, 280)
     : 'We couldn\'t find any cards in these photos.');
 
   // 3. Caption.
   let read = null, captionError = null;
+  let houseRules = null;
   if (imp.caption && imp.caption.trim()) {
-    const cap = await R.readCaption({ client: deps.claude, caption: imp.caption,
-      cards: items.map(it => ({ n: it.n, image_idx: it.image_idx, label: R.cardLabel({ player: it.player, year: it.year, cardSet: it.card_set, number: it.card_number, parallel: it.parallel, grader: it.grader, grade: it.grade }) })) });
+    const cards = items.map(it => ({ n: it.n, image_idx: it.image_idx, label: R.cardLabel({ player: it.player, year: it.year, cardSet: it.card_set, number: it.card_number, parallel: it.parallel, grader: it.grader, grade: it.grade }) }));
+    const cap = isX ? await XR.readXCaption({ client: deps.claude, caption: imp.caption, cards })
+      : await R.readCaption({ client: deps.claude, caption: imp.caption, cards });
     if (!cap.ok && cap.retry) throw new RetryLater('Caption reading is busy right now');
     if (cap.ok) read = cap.read; else captionError = cap.error;
   }
@@ -176,8 +204,18 @@ async function processImport(db, imp, deps) {
       p_caption_read: { intent: 'sale', by: 'claude' }, p_error: 'This post says the cards sold, so no cards were added.' });
     return { status: 'ignored', reason: 'sold' };
   }
+  if (isX && read && read.intent === 'want') {
+    await finishIgnored(db, imp, 'other', 'want', 'This post is looking for cards, so nothing was added.');
+    return { status: 'ignored', reason: 'want' };
+  }
   const shows = read && read.pickup ? await rpc(db, 'ig_dealer_pickup_shows_service', { p_seller: imp.seller_id }).catch(() => []) : [];
-  const applied = R.applyCaption(items, read, shows, imp.caption);
+  if (isX) houseRules = await rpc(db, 'x_house_rules_service', { p_seller: imp.seller_id }).catch(() => null);
+  const applied = isX ? XR.applyXCaption(items, read, shows, imp.caption, { houseRules })
+    : R.applyCaption(items, read, shows, imp.caption);
+  if (isX && !applied.items.length) {
+    await finishIgnored(db, imp, 'other', 'want', 'This post is looking for cards, so nothing was added.');
+    return { status: 'ignored', reason: 'want' };
+  }
 
   // 4. Crops and items.
   await storeCrops(db, imp, applied.items);

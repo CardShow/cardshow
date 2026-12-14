@@ -198,6 +198,36 @@ const small = await page.$$eval('#igReviewRoot button, #igReviewRoot .igi-input,
 check('tap targets at least 44px', small.length === 0, JSON.stringify(small));
 check('no sideways scroll', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
 
+// X posts (X stack sales Phase 4): badge, post label, sale, shipping vs rules, trade only, price conflict
+const XIMP = { id: '88888888-0000-0000-0000-0000000000x1', source: 'x_hashtag', permalink: 'https://x.com/dealer_x/status/1800000000000000001',
+  posted_at: '2026-12-13T18:00:00Z', created_at: '2026-12-13T18:05:00Z', photo: null, post_label: 'Stack #16', caption: 'Stack #16 L to R $8, FT, $12',
+  event: { slug: 'thfstack26', name: 'THF Stack 26', kind: 'stack', url: '/e/thfstack26' },
+  caption_read: { shipping_text: '$1 PWE / $5 BMWT', rules_shipping: 'PWE $2.00', trade_only: 1, price_conflicts: 1, default_card_intent: 'sale', priced: 2 },
+  items: [
+    { id: I(6), status: 'pending', confidence: 0.95, player: 'JJ Wetherholt', year: '2024', card_set: 'Bowman', price_cents: 800, price_source: 'caption_card',
+      caption_notes: { intent: 'sale', position: 'A1' }, crop_path: 'u1/c6/crop.jpg', candidates: [] },
+    { id: I(7), status: 'pending', confidence: 0.95, player: 'Trade Guy', year: '2023', card_set: 'Topps', price_cents: null, price_source: 'none',
+      caption_notes: { intent: 'trade', position: 'A2' }, crop_path: 'u1/c7/crop.jpg', candidates: [] },
+    { id: I(8), status: 'needs_look', confidence: 0.9, player: 'Mixed Price', year: '2024', card_set: 'Bowman', price_cents: 1200, price_source: 'caption_card',
+      reason: 'The photo and the post give different prices', caption_notes: { intent: 'sale', price_conflict: { post_cents: 1200, photo_cents: 900 } },
+      crop_path: 'u1/c8/crop.jpg', candidates: [] },
+  ] };
+await page.evaluate((imps) => { localStorage.setItem('__igr', JSON.stringify(imps)); igReviewRender(); }, [XIMP]); await wait(1200);
+t = await text('#igReviewRoot');
+check('X post: title "Cards from your posts", X badge, label and sale, View on X, sale page link',
+  /Cards from your posts/.test(t) && await page.isVisible('.igr-x') && /Stack sale post · Stack #16 · THF Stack 26/.test(t)
+  && /View on X/.test(t) && (await page.getAttribute('#igReviewRoot a:has-text("Open the sale page")', 'href')) === '/e/thfstack26' && /Post text/.test(t), t);
+check('X post: the post\'s shipping words beside the seller\'s rules', /Post says shipping: \$1 PWE \/ \$5 BMWT\. Your stack sale rules are used: PWE \$2\.00\./.test(t), t);
+check('X post: summary counts trade-only cards and the price mismatch', /1 card for trade only/.test(t) && /1 price on the photo doesn't match the post/.test(t), t);
+const xw = await why();
+check('X post: trade-only card is added but not listed; mismatch needs a look', xw.some(x => /For trade only: added to your inventory, not listed/.test(x))
+  && xw.some(x => /photo and the post give different prices/.test(x)), JSON.stringify(xw));
+if (!phone) check('X post: card label, intent and both prices in the card line', /card A1/.test(t) && /card A2 · for trade only/.test(t)
+  && /photo says \$9, post says \$12/.test(t) && /price from the post/.test(t), t);
+const xsmall = await page.$$eval('#igReviewRoot button, #igReviewRoot .igi-input, #igReviewRoot label.igr-inc, #igReviewRoot a, #igReviewRoot summary',
+  els => els.filter(e => e.offsetParent).filter(e => e.getBoundingClientRect().height < 44).map(e => (e.className || e.tagName) + ':' + e.textContent.trim().slice(0, 20)));
+check('X post: tap targets at least 44px, no sideways scroll', xsmall.length === 0 && await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), JSON.stringify(xsmall));
+
 // migration not run
 await page.evaluate(() => { localStorage.setItem('__igrcfg', JSON.stringify({ missing: true })); _igr = null; igReviewRender(); }); await wait(800);
 check('before the migration: "still being set up"', /still being set up/.test(await text('#igReviewRoot')));

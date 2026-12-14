@@ -129,6 +129,10 @@ export async function start({ port = 0 } = {}) {
       if (name === 'get_stack_event') {
         const k = String(j.p_key || '').toLowerCase().replace(/^#+/, '');
         if (k === 'thfstack26' || k === 'thfstacks') return send(200, stackEvent());
+        if (k === 'bst-gotdemcards-20261214') return send(200, Object.assign(stackEvent(), { slug: 'bst-gotdemcards-20261214',
+          name: 'Sunday Cards on Cards', kind: 'bst_thread', hashtags: [], raffle_note: null, url: '/e/bst-gotdemcards-20261214',
+          thread_url: 'https://x.com/GotdemCards/status/2132088413994074562',
+          host: { display_name: '@GotdemCards', x: { handle: 'GotdemCards', url: 'https://x.com/GotdemCards' } } }));
         return send(200, { error: 'not_found' });
       }
       if (name === 'dealer_stack_events') {

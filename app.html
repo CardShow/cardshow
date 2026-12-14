@@ -3802,6 +3802,12 @@
   .igr-post-img { width: 84px; height: 84px; flex: none; border-radius: 8px; object-fit: cover; background: var(--card); border: 1px solid var(--border); }
   .igr-post-main { display: grid; gap: 0.25rem; min-width: 0; }
   .igr-post-title { font-weight: 700; font-size: 0.9rem; }
+  .xe-kind { font-size: 0.68rem; }
+  .xe-auto { display: flex; gap: 0.5rem; align-items: flex-start; font-size: 0.85rem; margin: 0.4rem 0; min-height: 44px; }
+  .xe-auto input { width: 20px; height: 20px; flex: none; margin-top: 2px; }
+  .xe-thread-add { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.4rem; }
+  .xe-thread-add .igi-input { flex: 1 1 220px; min-height: 44px; }
+  .igr-x { display: inline-flex; align-items: center; justify-content: center; min-width: 1.3rem; height: 1.3rem; padding: 0 0.3rem; border-radius: 4px; background: var(--text); color: var(--black, #07080c); font-size: 0.72rem; font-weight: 800; vertical-align: 1px; }
   .igr-post-sum { font-size: 0.85rem; color: var(--text); overflow-wrap: anywhere; }
   .igr-cap { font-size: 0.8rem; color: var(--muted-text, #9aa3c2); overflow-wrap: anywhere; }
   .igr-cap summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--accent); }
@@ -6445,6 +6451,7 @@
           </div>
           <div class="dir-head-actions">
             <button class="btn btn-ghost" onclick="xeAdminLoad()">↻ Refresh</button>
+            <button class="btn btn-ghost" style="width:auto" onclick="xeAdminThread(null)">+ New B/S/T thread</button>
             <button class="btn btn-primary" style="width:auto" onclick="xeAdminEdit(null)">+ New stack sale</button>
           </div>
         </div>
@@ -8989,11 +8996,11 @@
 <script src="/js/connected-assistants.js?v=20261130p4"></script>
 <script src="/js/ig-listings.js?v=20261209c"></script>
 <script src="/js/ig-import.js?v=20261214a"></script>
-<script src="/js/ig-review.js?v=20261214a"></script>
+<script src="/js/ig-review.js?v=20261214p4"></script>
 <script src="/js/ig-sync.js?v=20261208a"></script>
 <script src="/js/storefront.js?v=20261209a"></script>
-<script src="/js/x-stacks.js?v=20261211a"></script>
-<script src="/js/x-stack-events.js?v=20261214a"></script>
+<script src="/js/x-stacks.js?v=20261214p4"></script>
+<script src="/js/x-stack-events.js?v=20261214p4"></script>
 <script src="/js/x-stack-stacks.js?v=20261214a"></script>
 <script src="/js/seller-shell.js?v=20261214a"></script>
 <script>

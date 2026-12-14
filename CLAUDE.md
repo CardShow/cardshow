@@ -175,6 +175,8 @@ netlify/lib/stack-notices.js / netlify/functions/stack-notify-now.js → Stack e
 supabase/migrations/20270101120000_x_stacks_collector.sql → X stack sales Phase 3: listing_imports.x_post_id, cursors (stack_event_sellers.x_since_id, x_threads), x_collector_runs, x_import_create_service, x_import_upload ("From X") — see "Phase 3" under "X stack sales"
 netlify/lib/x-search.js           → X recent search (app bearer token): hashtag / thread queries ≤512 chars, photo links, post ids
 netlify/functions/x-stack-collector.js → Scheduled (every 15 min, needs X_LISTINGS_ENABLED=true + X_BEARER_TOKEN): joined sellers' stack sale posts and their thread replies → listing_imports, within X_DAILY_BUDGET_USD
+supabase/migrations/20270102120000_x_stacks_listing.sql → X stack sales Phase 4: B/S/T threads (stack_events.kind 'bst_thread', root_post_id, x_bst_cursors, x_bst_thread_save / x_bst_thread_add, x_set_bst_opt_in), inventory.open_to_trade, X listing rules in ig_import_list_items, per-sale auto-list (stack_event_set_auto_list) — see "Phase 4" under "X stack sales"
+netlify/lib/x-post-reader.js      → X stack sales Phase 4: reading an X post's text (prices in order, grid labels, sale / trade / looking for, SOLD/SPF, promos, shipping text), CardSight only for slabs and $50+ posts
 netlify/functions/x-stack-admin.js → Platform owner POST {action:'status'|'collect'}: Admin → Stack sales → "Reading posts from X" and Check X now
 buyer/src/lib/houseRules.js / buyer/src/components/HouseRules.astro → "House rules" card on /d/<handle> (and the event hub from Phase 2); same lines as xsRulesLines() in js/x-stacks.js
 docs/ebay-integration-plan.md     → eBay backlog plan: comps, cross-listing, two-way delisting (not started)
@@ -517,6 +519,8 @@ Then `supabase/migrations/20261231120000_x_stacks_take.sql` (Take, Stacks, invoi
 Buy now / Hold as before (the take-state lookup fails quietly), the Stacks card never appears and the 5-minute job logs that `expire_stacks` is missing. Check query returns 9.
 Then `supabase/migrations/20270101120000_x_stacks_collector.sql` (Phase 3: reading posts from X; after the Instagram review migration too, or run it again
 after it). Until it runs the collector fails with a run error and "From X" says it's being set up. Check query returns 8.
+Then `supabase/migrations/20270102120000_x_stacks_listing.sql` (Phase 4: B/S/T threads, listing cards from X posts). Until it runs the collector's
+targets call still works (no threads), X imports list with the Instagram defaults, and the thread controls say they couldn't save. Check query returns 7.
 
 Required for Instagram listings (see "Instagram posts to listings"), after the marketplace migrations and the Show Mode
 sales migration: `supabase/migrations/20261219120000_ig_listings.sql`. Until it runs, Profile → Instagram listings says it's being
@@ -1112,6 +1116,7 @@ Called from `fillFormFromVision` (vision) and several other card-creation paths 
 | `X_CLIENT_ID` / `X_CLIENT_SECRET` | The X app's OAuth 2.0 client (Web App, confidential). Read only in `netlify/lib/x-oauth.js` |
 | `X_BEARER_TOKEN` | The X app's bearer token (app-only), for recent search. Read only in `netlify/lib/x-search.js`. Without it the collector reads nothing |
 | `X_DAILY_BUDGET_USD` | Daily cap on X reads (default 5). The collector stops at it and emails the platform owner once a day (`LOOPS_PRICING_ALERT_ID` / `PRICING_ALERT_EMAIL`) |
+| `X_AUTO_LIST_ENABLED` | Exactly `true` (plus `MARKETPLACE_ENABLED=true`, `marketplace_settings.x_auto_list_enabled = true` and the seller's toggle for that sale or thread) lets the import job list cards from X posts with no review. Off by default |
 | `X_CALLBACK_URL` | Optional. The exact callback URL registered with X (default `<MARKETPLACE_SITE_URL>/x/callback`); set it on a test deploy, e.g. `https://deploy-preview-<PR>--card-show.netlify.app/x/callback` |
 | `IG_AUTO_LIST_ENABLED` | Exactly `true` lets the Instagram import job list cards automatically (pilot; also needs `marketplace_settings.ig_auto_list_enabled = true` and the dealer's toggle). Off by default; see "Phase 5" under "Instagram posts to listings" |
 | `MARKETPLACE_ENABLED` | Must be exactly `true` for the marketplace's scheduled jobs to run (`expire-listing-reservations`, `refresh-card-values`, `recalc-pricing-priorities`, `saved-search-alerts`). Off by default |
@@ -8338,7 +8343,81 @@ with the hashtag on X, then Admin → Stack sales → Check X now. The post appe
 **Not built here:** reading cards and captions the X way (numbered lists, "L to R", PWE/BMWT, sold markers, house rules: Phase 4); a post with no
 cards is still marked failed (Phase 4 ignores it quietly); a seller who changed their X username isn't found by `from:` until they reconnect X.
 
-**Next:** Phase 4 (reading X stack posts into cards: caption rules, inventory, listing with the sale's defaults), now including B/S/T threads (approved 2026-12-14, see section 12 of `docs/x-stacks-phase0.md`: `bst_thread` sales read by quote + reply search, one-time `x_bst_opt_in`, sale / trade / looking-for intent, `open_to_trade`, thread links pasted by sellers; no Take in threads).
+### Phase 4 — X posts into listings, and B/S/T threads (session 2026-12-14)
+Built from the spec's Phase 4 plus section 12 of `docs/x-stacks-phase0.md` (B/S/T threads, approved 2026-12-14). Decisions (Stephen,
+2026-12-14): cards offered only for trade stay off the marketplace; "looking for" posts are ignored; the thread page doesn't show a sponsor;
+the list of hosts whose weekly threads are followed automatically is still being researched (not built).
+
+**Migration `20270102120000_x_stacks_listing.sql`** (after Phase 3; re-runnable; check query returns 7):
+- `stack_events`: `kind` ('stack' | 'bst_thread'), `root_post_id` (unique; threads only), `host_x_username`, `host_x_user_id` (never in public
+  JSON), `series_key`, `last_activity_at`. Threads need no hashtag (a stack sale still needs 1–5). The event guard keeps an empty list empty and
+  stops a host changing kind or root. `_xs_event_json` adds `kind`, `thread_url`, `series_key`, the host's X link.
+- `_stack_live_event()` only returns stack sales, so **Take never applies in threads** (`listing_take_state` and the hold guard follow).
+- Threads: `x_bst_thread_save(p)` (platform owner: link or id, name, series, hashtags; starts when the root was posted (from the X id,
+  `_xs_post_time()`), ends at most 7 days later; `thread_exists` / `bad_field`). `x_bst_thread_add(link)` (seller with X connected: joins the
+  thread, creating it live, named "@host B/S/T thread", when CardShow doesn't follow it yet; `bad_link`, `thread_too_old`).
+- Opt-in: `dealer_social_accounts.x_bst_opt_in` + `x_set_bst_opt_in(on)` ("Read my posts in the B/S/T threads CardShow follows").
+- Collector: `x_collector_targets_service()` also returns live threads before their end and posted in within `x_bst_quiet_days` (3), with
+  sellers = everyone opted in plus those who joined, each with `quote_since_id` / `reply_since_id` (`x_bst_cursors`, service only;
+  `x_cursor_update_service` takes `bst: [{event_id, seller_id, kind, since_id}]`). `x_import_create_service` takes sources `x_bst_quote`
+  (must quote the root: `quoted_id`) and `x_bst_reply` (conversation = root), never the root itself; the seller's first post joins them to the
+  thread and moves `last_activity_at`.
+- `inventory.open_to_trade`; trigger `listing_import_items_trade_flag` sets it for cards whose `caption_notes.intent` is trade / sale_or_trade
+  once added, and sets `inventory.source = 'x'` on cards added from X posts where the column allows it (silently skipped otherwise).
+- `ig_import_list_items` for X imports (`source x_*`, `event_id` or `x_post_id`): offers = the post's OBO / firm, else the seller's stack sale
+  rules, else the dealer's default; shipping = free when the post says shipped, else the rules' first tier, else the dealer's flat price; a
+  card only for trade → not listed (`trade_only`); listed cards go into the sale or thread (`stack_event_listings`) while it's on and the seller
+  is in it. Instagram imports unchanged.
+- Auto-list for X (`ig_import_auto_list_ok_service`): read from X (not an upload), `marketplace_settings.x_auto_list_enabled`, the seller's
+  `stack_event_sellers.auto_list` for that live sale or thread (`stack_event_set_auto_list(slug, on)`, refused `not_available` while the switch
+  is off), and the post not marked `caption_read.no_auto_list`. `my_stack_events()` adds `auto_list_available`, `kind`, `my_auto_list`;
+  threads show only when the seller is in them and `can_join` is false for them.
+- `ig_review_imports` adds `post_label` and `event {slug, name, kind, url}`. `x_house_rules_service(seller)` for the job.
+
+**Reader** (`netlify/lib/x-post-reader.js`, used by `ig-listing-import-background.js` when `isXImport(imp)`):
+- Same photo read; for X, Claude first, then CardSight only when a card is graded or the post prices something at $50+
+  (`captionMaxCents()`: "$12", "12 shipped"; print runs and grades don't count).
+- `readXCaption()` (prompt `X_CAPTION_PROMPT`, JSON schema): intent listing / sale / want / other, `default_card_intent`, per card price,
+  `position_label` ("1", "B2"), intent sale / trade / sale_or_trade / want, sold (SOLD, taken, claimed, SPF, ❌); each price, lots, offers,
+  shipping + `shipping_text`, `promo`, `take_rule_text`, `holder_note`, pickup. Post text up to 4,000 characters; treated as data.
+- `applyXCaption()` (on top of `applyCaption`): `caption_notes.intent` / `position`; "looking for" cards dropped; photo price ≠ post price →
+  post price kept, card `needs_look` ("The photo and the post give different prices", `caption_notes.price_conflict`); a promo or a conflict
+  sets `caption_read.no_auto_list`. `caption_read` also keeps `shipping_text`, `rules_shipping` (the seller's tiers, for review), `promo`,
+  `holder_note`, `trade_only`, `wants_dropped`.
+- Job: an X post with no cards, a "looking for" post, or only "looking for" cards ends **ignored** (not failed). SOLD posts as before.
+- `netlify/lib/ig-auto-list.js`: X posts use `X_AUTO_LIST_ENABLED` (+ `MARKETPLACE_ENABLED`); trade-only cards never auto-list; the summary
+  email says "from your X post".
+
+**Collector** (`x-stack-collector.js`, `x-search.js` `bstQueries()` / `quotedId()`): per thread, `quotes_of_tweet_id:<root> (from:a OR …)
+has:media -is:retweet` and `conversation_id:<root> (from:a OR …) has:media -is:retweet`, sellers with a cursor sharing queries (oldest
+cursor), others from the thread's start (at most 7 days back). Kept only when the author is one of the sellers, a quote really quotes the root,
+a reply is in its conversation, not the root, and posted between the thread's start and end. Summary counts `bst_imports`.
+**Not checked live:** whether pay-per-use search accepts `quotes_of_tweet_id:` (the docs list it for the standard tier); the first live run
+should be done with Check X now and the X console open.
+
+**App:**
+- Review inbox (`js/ig-review.js`): title "Cards from your posts"; X posts get an X badge and "Stack sale post · Stack #16 · THF Stack 26" (or
+  "B/S/T thread quote / reply"), View on X, Open the sale / thread page, "Post says shipping: … Your stack sale rules are used: …", the summary
+  counts trade-only cards, left-out "looking for" cards, price mismatches and a deal in the post; card lines show "card A1 · for trade only",
+  "photo says $9, post says $12", "price from the post"; a trade-only card says "For trade only: added to your inventory, not listed".
+- Profile → X stack sales (`js/x-stack-events.js`): sales and threads in one list (threads tagged "B/S/T thread", View the thread on X, Add a
+  post by hand, Leave; no Join / Add cards); "List my cards from this sale automatically" per joined live sale or thread when the switch is on;
+  **B/S/T threads**: the opt-in box and "Paste a thread link" + Add thread.
+- Admin → Stack sales: **+ New B/S/T thread** (link, name, series, hashtags); thread rows tagged, Edit / End now through `x_bst_thread_save`,
+  "Thread on X" instead of Copy join link.
+- Buyer `/e/<slug>` for a thread: "Cards dealers posted in this buy / sell / trade thread on X…", See the thread on X; no claim word, no
+  seller join link. Search, storefront chips and the hub grid work as for stack sales (cards are in `stack_event_listings`).
+
+**Tests:** `x-stacks-listing.test.sh` (35 SQL checks), `x-stacks-listing.test.mjs` (25: reader rules, the job's X path, auto-list rules,
+thread reading), `x-stack-events.e2e.mjs` +12 Phase 4 checks, `ig-review.e2e.mjs` +6 X post checks (iPhone 13, Pixel 7, Desktop Chrome),
+`buyer/test/site.e2e.mjs` +1 thread page check (all three devices). Unchanged: x-stacks-collector/take/events SQL, ig-reader, ig-review,
+ig-add, ig-intake, ig-sync, x-stack-collector, x-stacks / ig-import e2e. Not run: the Instagram SQL suites with this migration loaded
+(their `ig_import_list_items` path is covered by check 21).
+
+**Not built here:** weekly thread finding for trusted hosts (waiting on Stephen's list), house rules suggested from an X bio, the sponsor on
+the thread page (decided off), a "wants" feature, trade-only cards on the marketplace (decided off), Take in threads (by design).
+
+**Next:** Phase 5 of the spec.
 
 ## Dealer storefront (session 2026-12-09)
 Every seller has a public page of their listed cards at **getcardshow.com/d/<handle>** (the buyer site's storefront,

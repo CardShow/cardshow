@@ -31,7 +31,8 @@ const extra = `;(() => { const orig = window.supabase.createClient; window.supab
   c.rpc = (n, a) => {
     const known = ['x_my_account', 'my_house_rules', 'set_house_rules', 'my_stack_events', 'get_stack_event', 'stack_event_join',
       'stack_event_leave', 'stack_event_add_listings', 'stack_event_remove_listings', 'list_stack_events', 'stack_event_save',
-      'dealer_stacks', 'send_stack_invoice', 'release_stack_item', 'x_import_upload', 'ig_my_imports'];
+      'dealer_stacks', 'send_stack_invoice', 'release_stack_item', 'x_import_upload', 'ig_my_imports',
+      'x_set_bst_opt_in', 'x_bst_thread_add', 'stack_event_set_auto_list', 'x_bst_thread_save'];
     if (!known.includes(n)) return rpc(n, a);
     window.__mockLog.push({ table: 'rpc', op: n, payload: a });
     const s = st(); let data;
@@ -39,8 +40,27 @@ const extra = `;(() => { const orig = window.supabase.createClient; window.supab
     if (n === 'x_my_account') data = { account: s.acc };
     if (n === 'my_house_rules') data = { rules: s.rules, payment_kinds: [] };
     if (n === 'set_house_rules') { s.rules = a.p_rules; data = { ok: true, rules: a.p_rules }; }
-    if (n === 'my_stack_events') data = { events: s.events.filter(e => e.status === 'live' || s.members[e.slug]?.u1).map(e => ({ ...pub(s, e),
-      my_status: s.members[e.slug]?.u1 || null, my_cards: (s.cards[e.slug] || []).length, can_join: e.status === 'live' })) };
+    if (n === 'my_stack_events') data = { auto_list_available: !!s.autoAvail, events: s.events.filter(e => (e.status === 'live' && e.kind !== 'bst_thread') || s.members[e.slug]?.u1).map(e => ({ ...pub(s, e),
+      my_status: s.members[e.slug]?.u1 || null, my_cards: (s.cards[e.slug] || []).length, my_auto_list: !!(s.auto || {})[e.slug],
+      can_join: e.status === 'live' && e.kind !== 'bst_thread' })) };
+    if (n === 'x_set_bst_opt_in') { if (!s.acc) data = { error: 'x_not_connected' }; else { s.acc.bst_opt_in = !!a.p_on; data = { ok: true, account: s.acc }; } }
+    if (n === 'stack_event_set_auto_list') { (s.auto ||= {})[a.p_slug] = !!a.p_on; data = { ok: true, auto_list: !!a.p_on }; }
+    if (n === 'x_bst_thread_add') {
+      const m = String(a.p_link).match(/x\\.com\\/([A-Za-z0-9_]+)\\/status\\/([0-9]+)/);
+      if (!m) data = { error: 'bad_link' };
+      else { const e = { id: 'evt' + m[2].slice(-4), slug: 'bst-' + m[1].toLowerCase(), name: '@' + m[1] + ' B/S/T thread', hashtags: [], kind: 'bst_thread',
+          thread_url: 'https://x.com/' + m[1] + '/status/' + m[2], starts_at: new Date(Date.now() - 3600e3).toISOString(),
+          ends_at: new Date(Date.now() + 6 * 864e5).toISOString(), status: 'live', phase: 'live' };
+        s.events.push(e); (s.members[e.slug] ||= {}).u1 = 'joined'; data = { ok: true, created: true, event: pub(s, e) }; }
+    }
+    if (n === 'x_bst_thread_save') {
+      const p = a.p; const m = String(p.link || '').match(/status\\/([0-9]+)/);
+      if (!p.id && !m) data = { error: 'bad_field', field: 'link' };
+      else { const e = p.id ? s.events.find(x => x.id === p.id) : { id: 'evb' + s.events.length, slug: 'bst-host-' + s.events.length, kind: 'bst_thread', hashtags: [],
+          thread_url: p.link, starts_at: new Date().toISOString(), ends_at: new Date(Date.now() + 7 * 864e5).toISOString(), status: 'live', phase: 'live' };
+        Object.assign(e, { name: p.name || e.name || 'B/S/T thread', series_key: p.series_key || e.series_key }, p.status ? { status: p.status } : {});
+        if (!p.id) s.events.push(e); data = { ok: true, event: pub(s, e) }; }
+    }
     if (n === 'get_stack_event') { const e = ev(a.p_key); data = e && e.status !== 'draft' ? pub(s, e) : { error: 'not_found' }; }
     if (n === 'stack_event_join') {
       const e = ev(a.p_slug);
@@ -390,6 +410,54 @@ const live = { id: 'ev1', slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['
   check('Stacks: nothing open → no Home card', !(await page.isVisible('#xkHomeStacks')));
   check('Stacks: no page errors', s.errors.length === 0, JSON.stringify(s.errors));
   await s.ctx.close();
+}
+// ── Phase 4: B/S/T threads, automatic listing per sale (seller), new thread (owner) ──
+{
+  const live = { id: 'ev1', slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['thfstack26'], kind: 'stack', status: 'live', phase: 'live',
+    starts_at: new Date(Date.now() - 3600e3).toISOString(), ends_at: new Date(Date.now() + 864e5).toISOString() };
+  const s = await setup({ xe: { acc: { username: 'dealer_x', bst_opt_in: false }, rules: { claim_word: 'take' }, events: [live],
+    members: { thfstack26: { u1: 'joined' } }, cards: {}, autoAvail: true } });
+  const { page } = s;
+  await page.evaluate(() => openProfile()); await wait(900);
+  let t = (await page.textContent('#xeProfileEvents')).replace(/\s+/g, ' ');
+  check('P4: Profile has B/S/T threads with the opt-in and a thread link box', /B\/S\/T threads/.test(t) && await page.isVisible('#xeBstOptIn')
+    && await page.isVisible('#xeThreadLink'), t);
+  check('P4: automatic listing toggle on a joined live sale', /List my cards from this sale automatically/.test(t));
+  await page.check('.xe-row[data-slug="thfstack26"] .xe-auto input'); await wait(500);
+  const al = await page.evaluate(() => window.__mockLog.filter(l => l.op === 'stack_event_set_auto_list').pop().payload);
+  check('P4: toggle sends the sale and on', al.p_slug === 'thfstack26' && al.p_on === true);
+  await page.check('#xeBstOptIn'); await wait(500);
+  check('P4: opt-in saved', (await xe(s)).acc.bst_opt_in === true);
+  await page.fill('#xeThreadLink', 'https://x.com/GotdemCards'); await page.click('button:has-text("Add thread")'); await wait(500);
+  check('P4: a link that isn\'t a post → plain error', /isn't a link to a post on X/.test(await page.textContent('#xeThreadErr')));
+  await page.fill('#xeThreadLink', 'https://x.com/GotdemCards/status/2132088413994074562'); await page.click('button:has-text("Add thread")'); await wait(900);
+  t = (await page.textContent('#xeProfileEvents')).replace(/\s+/g, ' ');
+  check('P4: the thread shows as a B/S/T thread you\'re in, with its X link, no Join or Add cards',
+    /B\/S\/T thread @GotdemCards B\/S\/T thread/.test(t) && /You're in · 0 cards in the thread/.test(t)
+    && (await page.getAttribute('.xe-row[data-slug="bst-gotdemcards"] a:has-text("View the thread on X")', 'href')) === 'https://x.com/GotdemCards/status/2132088413994074562'
+    && (await page.locator('.xe-row[data-slug="bst-gotdemcards"] button:has-text("Join")').count()) === 0
+    && (await page.locator('.xe-row[data-slug="bst-gotdemcards"] button:has-text("Add cards")').count()) === 0, t);
+  check('P4: Profile controls 44px, no sideways scroll', (await small(page, '#xeProfileEvents .ig-btn, #xeProfileEvents .igi-input, #xeProfileEvents .xe-auto')).length === 0
+    && await noSide(page), JSON.stringify(await small(page, '#xeProfileEvents .ig-btn, #xeProfileEvents .igi-input, #xeProfileEvents .xe-auto')));
+  check('P4: no page errors (seller)', s.errors.length === 0, JSON.stringify(s.errors));
+  await s.ctx.close();
+
+  const o = await setup({ admin: true, xe: { acc: null, rules: null, events: [], members: {}, cards: {} } });
+  await o.page.click('#adminTabStacks'); await wait(400);
+  await o.page.click('text=+ New B/S/T thread'); await wait(300);
+  await o.page.fill('#xetLink', 'nope'); await o.page.click('#xetSave'); await wait(400);
+  check('P4 owner: a bad thread link → plain error', /isn't a link to a post on X/.test(await o.page.textContent('#xetErr')));
+  await o.page.fill('#xetLink', 'https://x.com/GotdemCards/status/2132088413994074562');
+  await o.page.fill('#xetName', 'Sunday Cards on Cards'); await o.page.fill('#xetSeries', 'gotdem-sunday');
+  await o.page.click('#xetSave'); await wait(700);
+  const sv = await o.page.evaluate(() => window.__mockLog.filter(l => l.op === 'x_bst_thread_save').pop().payload.p);
+  check('P4 owner: Follow this thread sends link, name and series; the list shows a B/S/T thread row',
+    sv.link === 'https://x.com/GotdemCards/status/2132088413994074562' && sv.name === 'Sunday Cards on Cards' && sv.series_key === 'gotdem-sunday'
+    && /B\/S\/T thread Sunday Cards on Cards/.test((await o.page.textContent('#xeAdminList')).replace(/\s+/g, ' '))
+    && (await o.page.locator('#xeAdminList a:has-text("Thread on X")').count()) === 1);
+  check('P4 owner: dialog controls 44px', (await small(o.page, '#xeThreadOverlay .btn, #xeThreadOverlay .igi-input')).length === 0);
+  check('P4: no page errors (owner)', o.errors.length === 0, JSON.stringify(o.errors));
+  await o.ctx.close();
 }
 await browser.close();
 console.log(fails ? `${fails} FAILED (${deviceName})` : `all passed (${deviceName})`);

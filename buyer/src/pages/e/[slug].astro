@@ -88,8 +88,17 @@ const description = found ? `${ev.name} (${tags.join(' ')}): ${ev.cards} cards f
           {ev.cards} {ev.cards === 1 ? 'card' : 'cards'} from {ev.sellers_count} {ev.sellers_count === 1 ? 'dealer' : 'dealers'}
           {ev.host && <> · Hosted by {ev.host.url ? <a href={ev.host.url}>{ev.host.display_name}</a> : ev.host.display_name}</>}
         </p>
-        <p class="ev-how">Cards are claimed on X: reply to the dealer's post with their claim word. Each dealer's rules (shipping, payment, offers) are below their name.</p>
-        {ev.phase !== 'ended' && ev.status === 'live' && <p class="ev-join"><a href={`/app.html?join_event=${ev.slug}`} rel="nofollow">Selling in this sale? Join as a seller</a></p>}
+        {ev.kind === 'bst_thread' ? (
+          <>
+            <p class="ev-how">Cards dealers posted in this buy / sell / trade thread on X. To buy, message the dealer or use the card's page. Some cards are open to trades too.</p>
+            {ev.thread_url && <p class="ev-join"><a href={ev.thread_url} target="_blank" rel="noopener nofollow">See the thread on X</a></p>}
+          </>
+        ) : (
+          <>
+            <p class="ev-how">Cards are claimed on X: reply to the dealer's post with their claim word. Each dealer's rules (shipping, payment, offers) are below their name.</p>
+            {ev.phase !== 'ended' && ev.status === 'live' && <p class="ev-join"><a href={`/app.html?join_event=${ev.slug}`} rel="nofollow">Selling in this sale? Join as a seller</a></p>}
+          </>
+        )}
         {ev.raffle_note && <p class="ev-raffle"><b>From the host:</b> {ev.raffle_note} <span class="muted">CardShow doesn't run raffles or drawings.</span></p>}
       </header>
 
