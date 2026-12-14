@@ -30,7 +30,8 @@ const extra = `;(() => { const orig = window.supabase.createClient; window.supab
   };
   c.rpc = (n, a) => {
     const known = ['x_my_account', 'my_house_rules', 'set_house_rules', 'my_stack_events', 'get_stack_event', 'stack_event_join',
-      'stack_event_leave', 'stack_event_add_listings', 'stack_event_remove_listings', 'list_stack_events', 'stack_event_save'];
+      'stack_event_leave', 'stack_event_add_listings', 'stack_event_remove_listings', 'list_stack_events', 'stack_event_save',
+      'dealer_stacks', 'send_stack_invoice', 'release_stack_item'];
     if (!known.includes(n)) return rpc(n, a);
     window.__mockLog.push({ table: 'rpc', op: n, payload: a });
     const s = st(); let data;
@@ -51,6 +52,15 @@ const extra = `;(() => { const orig = window.supabase.createClient; window.supab
     if (n === 'stack_event_leave') { s.members[a.p_slug].u1 = 'left'; const k = (s.cards[a.p_slug] || []).length; s.cards[a.p_slug] = []; data = { ok: true, cards_removed: k }; }
     if (n === 'stack_event_add_listings') { const l = (s.cards[a.p_slug] ||= []); let added = 0; a.p_ids.forEach(id => { if (!l.includes(id)) { l.push(id); added++; } }); data = { ok: true, added, skipped: [] }; }
     if (n === 'stack_event_remove_listings') { s.cards[a.p_slug] = (s.cards[a.p_slug] || []).filter(id => !a.p_ids.includes(id)); data = { ok: true, removed: a.p_ids.length }; }
+    if (n === 'dealer_stacks') data = (s.stacks || []).map(k => { const held = k.items.filter(i => i.status !== 'released');
+      return { ...k, held_count: held.length, subtotal_cents: held.reduce((a, i) => a + i.price_cents, 0), shipping_estimate_cents: held.length && !k.no_estimate ? 500 : null }; });
+    if (n === 'release_stack_item') { const k = (s.stacks || []).find(x => x.items.some(i => i.id === a.p_item_id)); k.items.find(i => i.id === a.p_item_id).status = 'released';
+      data = { ok: true, stack: { id: k.id } }; }
+    if (n === 'send_stack_invoice') { const k = s.stacks.find(x => x.id === a.p_stack_id);
+      if (a.p_shipping_cents == null && k.no_estimate) data = { error: 'shipping_required' };
+      else { const sub = k.items.filter(i => i.status !== 'released').reduce((x, i) => x + i.price_cents, 0); const ship = a.p_shipping_cents ?? 500;
+        k.status = 'invoiced'; k.items.forEach(i => { if (i.status === 'held') i.status = 'invoiced'; });
+        k.order = { status: 'awaiting_payment', total_cents: sub + ship }; data = { ok: true, order_id: 'o-' + k.id, total_cents: sub + ship }; } }
     if (n === 'list_stack_events') data = { events: s.events.map(e => pub(s, e)), platform_owner: true };
     if (n === 'stack_event_save') {
       const p = a.p;
@@ -268,6 +278,54 @@ const live = { id: 'ev1', slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['
   await page.evaluate(() => { localStorage.setItem('xListingsTest', '0'); location.hash = '#/s/home'; }); await wait(900);
   check('switch off: no Home card', !(await page.isVisible('#xeHomeSale')));
   check('dashboard: no page errors', s.errors.length === 0, JSON.stringify(s.errors));
+  await s.ctx.close();
+}
+// ── Seller: Stacks (Take, step 2) ──
+{
+  const stacks = [{ id: 'st1', status: 'open', buyer_name: 'Bo', buyer_contact: 'bo@example.test', buyer_x_handle: 'Bo_Buys',
+      invoice_requested_at: new Date().toISOString(), ship_to: { name: 'Bo B', line1: '1 Main St', city: 'Austin', state: 'TX', postal: '78701' },
+      event: { slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['thfstack26'] }, rules: { gs_fee_pct: 3 },
+      items: [{ id: 'i1', status: 'held', price_cents: 5000, card: { title: 'Wemby Auto', stock_code: 'S-1' } },
+              { id: 'i2', status: 'held', price_cents: 500, card: { title: 'Skenes Base' } }] },
+    { id: 'st2', status: 'open', buyer_name: 'Cy', buyer_contact: 'cy@example.test', no_estimate: true,
+      event: { slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['thfstack26'] },
+      items: [{ id: 'i3', status: 'held', price_cents: 900, card: { title: 'C Card' } }] }];
+  const s = await setup({ xe: { acc: { username: 'dealer_x' }, rules: { claim_word: 'take' }, events: [live], members: { thfstack26: { u1: 'joined' } },
+    cards: { thfstack26: ['c1'] }, stacks } });
+  const { page } = s;
+  const notes = [];
+  await page.route('**/.netlify/functions/*-notify-now', r => { notes.push({ url: r.request().url(), body: JSON.parse(r.request().postData() || '{}') }); r.fulfill({ body: '{}' }); });
+  await page.evaluate(() => { location.hash = '#/s/home'; }); await wait(900);
+  await page.waitForSelector('#xkHomeStacks .xe-home-sale', { timeout: 5000 }).catch(() => {});
+  const ht = ((await page.textContent('#xkHomeStacks').catch(() => '')) || '').replace(/\s+/g, ' ');
+  check('Stacks: Home card counts buyers, cards and who asked for their total', /2 buyers · 3 cards taken · \$64/.test(ht) && /1 asked for their total/.test(ht), ht);
+  check('Stacks: Home card sits under the live sale card', await page.evaluate(() => document.getElementById('xeHomeSale').nextElementSibling.id === 'xkHomeStacks'));
+  await page.click('#xkHomeStacks button:has-text("Open stacks")'); await wait(700);
+  const pt = (await page.textContent('#xkOverlay')).replace(/\s+/g, ' ');
+  check('Stacks: buyer, X handle, contact, cards with codes, asked badge, address', /Bo/.test(pt) && /@Bo_Buys/.test(pt) && /bo@example\.test/.test(pt)
+    && /S-1 · Wemby Auto · \$50/.test(pt) && /Asked for total/.test(pt) && /Ship to: Bo B, 1 Main St, Austin, TX 78701/.test(pt), pt);
+  check('Stacks: shipping filled from the house rules', (await page.inputValue('#xkShip_st1')) === '5');
+  const reply = await page.getAttribute('.xk-stack[data-stack="st1"] a:has-text("Reply on X")', 'href');
+  check('Stacks: Reply on X opens a post to the buyer', /x\.com\/intent\/post\?text=/.test(reply) && /@Bo_Buys got it: 2 cards in your stack/.test(decodeURIComponent(reply)), reply);
+  check('Stacks: no Reply on X without a buyer handle', (await page.locator('.xk-stack[data-stack="st2"] a:has-text("Reply on X")').count()) === 0);
+  await page.click('.xk-stack[data-stack="st2"] button:has-text("Send invoice")'); await wait(500);
+  check('Stacks: no shipping rule → asks for shipping', /Enter the shipping/.test(await page.textContent('#xkErr_st2')));
+  await page.fill('#xkShip_st2', '4.5'); await page.click('.xk-stack[data-stack="st2"] button:has-text("Send invoice")'); await wait(800);
+  const inv2 = await page.evaluate(() => window.__mockLog.filter(l => l.op === 'send_stack_invoice').pop().payload);
+  check('Stacks: typed shipping sent in cents', inv2.p_shipping_cents === 450);
+  await page.click('.xk-stack[data-stack="st1"] button:has-text("Let it go") >> nth=1'); await wait(800);
+  check('Stacks: Let it go releases one card and tells the buyer', (await xe(s)).stacks[0].items[1].status === 'released'
+    && notes.some(n => /stack-notify-now/.test(n.url) && n.body.stack_id === 'st1'));
+  await page.click('.xk-stack[data-stack="st1"] button:has-text("Send invoice")'); await wait(900);
+  const t1 = (await page.textContent('.xk-stack[data-stack="st1"]')).replace(/\s+/g, ' ');
+  check('Stacks: Send invoice → invoice sent, the buyer emailed through the order', /Invoice sent · \$55 · waiting for payment/.test(t1)
+    && notes.some(n => /order-notify-now/.test(n.url) && n.body.order_id === 'o-st1'), t1);
+  check('Stacks: controls 44px, no sideways scroll', (await small(page, '#xkOverlay .btn, #xkOverlay .show-input')).length === 0 && await noSide(page),
+    JSON.stringify(await small(page, '#xkOverlay .btn, #xkOverlay .show-input')));
+  await page.evaluate(() => xkClosePanel()); await page.evaluate(() => { location.hash = '#/s/inventory'; }); await wait(400);
+  await page.evaluate(() => { location.hash = '#/s/home'; }); await wait(900);
+  check('Stacks: nothing open → no Home card', !(await page.isVisible('#xkHomeStacks')));
+  check('Stacks: no page errors', s.errors.length === 0, JSON.stringify(s.errors));
   await s.ctx.close();
 }
 await browser.close();

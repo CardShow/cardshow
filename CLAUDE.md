@@ -169,6 +169,9 @@ supabase/migrations/20261229120000_x_stacks_events.sql → X stack sales Phase 2
 js/x-stack-events.js              → Admin "🧵 Stack sales" tab (platform owner) and the seller's Stack sales list + join dialog in Profile (same switch as js/x-stacks.js) — loaded after js/x-stacks.js
 buyer/src/pages/e/[slug].astro / buyer/src/lib/events.js → Stack sale hub /e/<slug> on the buyer site (proxied by _redirects)
 supabase/migrations/20261230120000_x_stacks_handles.sql → sellers' linked X handle + Message on X link: _xs_seller_x(), get_seller_x_accounts(handles), hub sellers carry x
+supabase/migrations/20261231120000_x_stacks_take.sql → X stack sales step 2: Take (take_listing, first take wins), stacks / stack_items / stack_notices, send_stack_invoice (stack → order, source 'x_stack'), my_stacks / dealer_stacks, listing_take_state, expire_stacks; Hold and Buy now refused on cards in a live sale — see "Take and Stacks"
+js/x-stack-stacks.js              → Seller side of Take: Home "Stacks" card, Stacks dialog (Let it go, shipping, Send invoice, Reply on X) — loaded after js/x-stack-events.js
+netlify/lib/stack-notices.js / netlify/functions/stack-notify-now.js → Stack emails through Loops (take / ready to pay / let go / stack empty), reusing the two hold emails
 buyer/src/lib/houseRules.js / buyer/src/components/HouseRules.astro → "House rules" card on /d/<handle> (and the event hub from Phase 2); same lines as xsRulesLines() in js/x-stacks.js
 docs/ebay-integration-plan.md     → eBay backlog plan: comps, cross-listing, two-way delisting (not started)
 supabase/migrations/20261216120000_mcp_seller_phase3b.sql → Seller MCP Phase 3b: mcp_add_cards (details an assistant read from a chat photo), mcp_photo_links + mcp_photo_upload_link, photo batches 'collecting'
@@ -506,6 +509,8 @@ storefronts show no House rules card. Its check query returns 6.
 Then `supabase/migrations/20261229120000_x_stacks_events.sql` (Phase 2: events, joining, the hub, event search filters; after the
 dealer storefront migration too). Until it runs, the Stack sales tab and list say they're being set up and `/e/<slug>` pages 404. Check query returns 9.
 Then `supabase/migrations/20261230120000_x_stacks_handles.sql` (sellers' X handles on buyer pages). Until it runs, pages simply show no X links. Check query returns 2.
+Then `supabase/migrations/20261231120000_x_stacks_take.sql` (Take, Stacks, invoices; after the orders migration too). Until it runs, card pages show
+Buy now / Hold as before (the take-state lookup fails quietly), the Stacks card never appears and the 5-minute job logs that `expire_stacks` is missing. Check query returns 9.
 
 Required for Instagram listings (see "Instagram posts to listings"), after the marketplace migrations and the Show Mode
 sales migration: `supabase/migrations/20261219120000_ig_listings.sql`. Until it runs, Profile → Instagram listings says it's being
@@ -8225,7 +8230,50 @@ cards, (4) read "take" replies on X every ~5 minutes during live sales within th
 - **Preview gotcha:** the main site's `_redirects` proxies `/e/*` to buyer **production**, so on a main-site deploy preview the sale page
   404s until the buyer site is deployed from main; test on `deploy-preview-<PR>--cardshow-buyer.netlify.app/e/<slug>`.
 
-**Next:** step 2 (Take + Stacks + checkout), then Phase 3 (reading stack sale posts from X).
+### Take and Stacks (step 2, session 2026-12-14)
+Decisions (Stephen, 2026-12-11): buyers don't need to link X (the X handle is asked at Take, optional, prefilled when known); first
+take wins, no seller confirm window; reply takes on X come later (Phase 7).
+- **Migration `20261231120000_x_stacks_take.sql`** (after the handles and orders migrations; re-runnable; check query returns 9):
+  - `listing_reservations.reason` gains `take` and `stack`. Trigger `listing_reservations_stack_guard`: a `hold` / `buy_now` reservation on a
+    card in a live sale raises `in_live_sale` (Take replaces them; the buyer UI hides those buttons anyway). Offers still work.
+  - `stack_events.max_takes_per_buyer` (50). `orders`: cards cap 1–100 (was 20), `source` (`buy_now` / `x_stack`), `stack_id`,
+    `buyer_x_handle`, `payment_fee_cents` / `payment_fee_pct` (the seller's PayPal G&S fee, shown to the buyer, not in `total_cents`).
+    `_order_json` adds those plus `event`.
+  - `stacks` (one open per sale + seller + buyer; buyer name/contact/X handle, ship_to, status open / invoiced / cancelled, order_id,
+    invoice_requested_at), `stack_items` (listing, reservation, price at take, held / released / invoiced), `stack_notices` (service only).
+    Parties read their own rows.
+  - `take_listing(listing, name, contact, x_handle)`: card must be in a live sale (`_stack_live_event`: published, started, not ended,
+    seller joined), active, unflagged, priced, not own. The card row is locked, so the second buyer gets `taken`. Caps: per-sale takes,
+    the seller's `max_cards_per_stack`. A seller with `takes_beat_offers` off refuses while an offer is open (`offer_pending`); otherwise
+    the take closes the card's open offers (`_offer_close_cards`, reason `taken`, offerers emailed). The reservation lasts until the sale
+    ends plus `grace_hours`. X handle cleaned (`@`, x.com/ links), bad → `bad_x_handle`.
+  - `release_stack_item(item)` (buyer or seller, open stacks only), `request_stack_invoice(stack, ship_to)` (buyer: "Send me my total",
+    optional US address; once invoiced it adds the address to the order), `send_stack_invoice(stack, shipping_cents?)` (seller):
+    takes whose card sold at the table drop off; shipping from the house rules (`_stack_shipping_cents`: free over `free_over_cents`,
+    else the first tier that fits the card count) unless typed, else `shipping_required`; the takes become one `stack` reservation and
+    an order already `awaiting_payment` (pay within `pay_within_hours`, default 48), so the buyer's order email ('confirmed') carries
+    the payment links at once. From there it's a normal order: mark paid (sold, `sold_channel 'cardshow'`), shipped.
+  - `my_stacks()`, `dealer_stacks()` (with buyer contact), public `listing_take_state(ids)` (sale, claim word, taken, `mine` for the
+    taker), `expire_stacks()` (service role, 5-minute job after the hold sweep: takes whose reservation ended come off, empty stacks close),
+    `stack_notices_due` / `stack_notice_sent` / `stack_party`.
+- **Emails** (`netlify/lib/stack-notices.js`, Hold templates): seller: a buyer took a card (with their X handle), ready to pay, let go.
+  Buyer: a card came off your stack, stack empty. The invoice is the order's `confirmed` email, worded as "Your stack total from #tag"
+  with the G&S fee and an address reminder (`order-notices.js`). Sent at once by `stack-notify-now` and by the 5-minute job.
+- **Buyer site:** card page (`/c/…`): while the card is in a live sale, **Take · $X** replaces Buy now and Hold (server reads
+  `listing_take_state`; the browser re-reads it, since pages are cached a minute). Form: name, contact, X handle (remembered on the
+  device, or the seller's own linked X). After: "✓ In your stack" with the stack total, **Tell @seller on X** (an X post with the claim
+  word, card, link, @seller, #tag), See your stack, Let it go. Taken by someone else: "Taken". `/account` → **Your stacks** (hidden when
+  empty): sale, seller + X, cards with Let it go, total + shipping estimate, G&S note, US address + **Send me my total**. The invoice
+  shows under Your orders as "Your stack total from #tag" with pay links.
+- **Seller app** (`js/x-stack-stacks.js`, behind `xsEnabled()`): Home **Stacks** card under the live-sale card (buyers, cards, total, who
+  asked for their total) → **Stacks** dialog: per buyer the X handle, contact, address, cards (Let it go), shipping (from the rules,
+  editable), **Send invoice**, **Reply on X** (a post to the buyer). Invoiced stacks show the order status and Open in Orders.
+- **Tests:** `x-stacks-take.test.sh` (47 SQL checks), `stack-notices.test.mjs` (14), `x-stack-events.e2e.mjs` +11 Stacks checks,
+  `buyer/test/site.e2e.mjs` +20 Take/Stacks checks (iPhone 13, Pixel 7, Desktop Chrome). A two-session race wasn't run; first take wins
+  rests on the row lock (`for update`), checked one after the other.
+- **Not built:** reply takes on X (Phase 7), Take on hub tiles (tap the card), combining stacks across sales, a seller confirm step.
+
+**Next:** Phase 3 (reading stack sale posts from X into cards).
 
 ## Dealer storefront (session 2026-12-09)
 Every seller has a public page of their listed cards at **getcardshow.com/d/<handle>** (the buyer site's storefront,

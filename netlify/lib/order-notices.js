@@ -64,6 +64,15 @@ function compose(n) {
     const howToPay = n.fulfillment === 'local_pickup'
       ? `Pay ${dealer} ${total} at pickup${n.pickup_show?.name ? ' at ' + n.pickup_show.name : ''}${pay.length ? ', or now: ' + pay.join(' · ') : ''}.`
       : (pay.length ? `Pay ${total} to ${dealer}: ${pay.join(' · ')}.` : `Contact ${dealer} to pay ${total}.`);
+    if (n.source === 'x_stack') {
+      const tag = n.event?.hashtags?.[0] ? ` from #${n.event.hashtags[0]}` : '';
+      const fee = n.payment_fee_cents ? ` If you pay with PayPal Goods & Services, add ${money(n.payment_fee_cents)} (${n.payment_fee_pct}% fee).` : '';
+      const addr = n.ship_to ? '' : ' Add your shipping address on your order so it can ship.';
+      return { templateEnv: 'LOOPS_HOLD_BUYER_ID', vars: { ...vars,
+        headline: `Your stack total${tag}: ${total}`,
+        message: `${dealer} sent your invoice for ${count} ${count === 1 ? 'card' : 'cards'} (${money(n.subtotal_cents)} + ${n.shipping_cents ? money(n.shipping_cents) + ' shipping' : 'free shipping'}). ${howToPay}${n.payment?.note ? ' ' + n.payment.note : ''}${fee} Pay by ${whenText(n.pay_by)}.${addr} CardShow doesn't charge you anything.`,
+        actionLabel: 'Pay now' } };
+    }
     return { templateEnv: 'LOOPS_HOLD_BUYER_ID', vars: { ...vars,
       headline: `${dealer} confirmed your order`,
       message: `${title} is yours once you pay. ${howToPay}${n.payment?.note ? ' ' + n.payment.note : ''} Pay by ${whenText(n.pay_by)}. CardShow doesn't charge you anything.`,

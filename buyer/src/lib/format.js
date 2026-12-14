@@ -121,7 +121,8 @@ export function orderStatusText(o, fmtWhen = iso => new Date(iso).toLocaleString
   const dealer = o?.dealer?.display_name || o?.dealer?.handle || 'The dealer';
   switch (o?.status) {
     case 'awaiting_confirmation': return `Waiting for ${dealer} to confirm they have it (by ${fmtWhen(o.confirm_by)}).`;
-    case 'awaiting_payment': return o.fulfillment === 'local_pickup'
+    case 'awaiting_payment': if (o.source === 'x_stack') return `Your stack total${o.event?.hashtags?.[0] ? ' from #' + o.event.hashtags[0] : ''}. Pay ${dealer} by ${fmtWhen(o.pay_by)}.${o.payment_fee_cents ? ` PayPal Goods & Services adds ${o.payment_fee_pct}%.` : ''}${o.ship_to ? '' : ' Add your shipping address under Your stacks.'}`;
+      return o.fulfillment === 'local_pickup'
       ? `Confirmed. Pay ${dealer} at pickup or now, by ${fmtWhen(o.pay_by)}.` : `Confirmed. Pay ${dealer} by ${fmtWhen(o.pay_by)}.`;
     case 'paid': return o.fulfillment === 'ship' ? `Paid. ${dealer} will ship it.` : `Paid. Pick it up from ${dealer}.`;
     case 'shipped': return `Shipped${o.carrier ? ' with ' + o.carrier : ''}${o.tracking_number ? ' · tracking ' + o.tracking_number : ''}.`;

@@ -11,6 +11,7 @@ const { createClient } = require('@supabase/supabase-js');
 const { runHoldNotices } = require('../lib/hold-notices');
 const { runOfferNotices } = require('../lib/offer-notices');
 const { runOrderNotices } = require('../lib/order-notices');
+const { runStackNotices } = require('../lib/stack-notices');
 const { sendShowFeedNotices } = require('../lib/csf-events');
 
 exports.handler = async () => {
@@ -55,10 +56,19 @@ exports.handler = async () => {
     catch (e) { console.error('[expire-listing-reservations] order emails:', e.message); orderNotices = { error: e.message }; }
     if (orderNotices && (orderNotices.due || orderNotices.error)) console.log('[expire-listing-reservations] order emails', JSON.stringify(orderNotices));
   }
+  // Stack sales (20261231120000): takes whose hold ended come off their stack; then the stack emails.
+  let stackNotices = null;
+  const stRes = await db.rpc('expire_stacks');
+  if (stRes.error) console.warn('[expire-listing-reservations] expire_stacks:', stRes.error.message);
+  else {
+    try { stackNotices = await runStackNotices(db, { budgetMs: 6000 }); }
+    catch (e) { console.error('[expire-listing-reservations] stack emails:', e.message); stackNotices = { error: e.message }; }
+    if (stackNotices && (stackNotices.due || stackNotices.error)) console.log('[expire-listing-reservations] stack emails', JSON.stringify(stackNotices));
+  }
   // Emails about Card Shop Finder shows taken down (20261210120000); retried here between the 6-hourly syncs.
   let feedNotices = null;
   try { feedNotices = await sendShowFeedNotices(db, { budgetMs: 4000 }); }
   catch (e) { feedNotices = { error: e.message }; }
   if (feedNotices && feedNotices.due) console.log('[expire-listing-reservations] show feed emails', JSON.stringify(feedNotices));
-  return { statusCode: 200, body: JSON.stringify({ expired: data, offers_ended: offersEnded, orders_ended: ordersEnded, notices, offerNotices, orderNotices, feedNotices }) };
+  return { statusCode: 200, body: JSON.stringify({ expired: data, offers_ended: offersEnded, orders_ended: ordersEnded, notices, offerNotices, orderNotices, stackNotices, feedNotices }) };
 };

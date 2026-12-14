@@ -67,7 +67,7 @@ export function stackEvent() {
 }
 
 export async function start({ port = 0 } = {}) {
-  const state = { calls: [], saved: [], refresh: [], holds: [], holdCalls: [], offers: [], offerCalls: [], orders: [], orderCalls: [], users: { 'buyer@example.test': 'password123' }, failSearch: false };
+  const state = { calls: [], saved: [], refresh: [], holds: [], holdCalls: [], offers: [], offerCalls: [], orders: [], orderCalls: [], takeLive: new Set(), takes: [], stackCalls: [], users: { 'buyer@example.test': 'password123' }, failSearch: false };
   const all = listings();
   const pub = l => { const { _whatsapp, _instagram, features, _events, _auto, _numbered, ...rest } = l; return rest; };
   const server = http.createServer(async (req, res) => {
@@ -196,6 +196,59 @@ export async function start({ port = 0 } = {}) {
           created_at: iso(Date.now()), expires_at: iso(Date.now() + day), name: j.p_name, contact: j.p_contact, note: j.p_note };
         state.holds.push(h); state.holdCalls.push(j); l.listing_status = 'reserved';
         return send(200, { ok: true, reservation_id: h.id, expires_at: h.expires_at });
+      }
+      // stack sales: Take (enough of 20261231120000_x_stacks_take.sql; tests put card ids in state.takeLive)
+      if (name === 'listing_take_state') {
+        const me = /tok-buyer/.test(req.headers.authorization || '');
+        const out = {};
+        for (const id of j.p_ids || []) {
+          if (!state.takeLive.has(id)) continue;
+          const l = all.find(x => x.id === id); if (!l) continue;
+          const mine = me && state.takes.some(t => t.listing_id === id && t.status === 'held');
+          out[id] = { event: { slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['thfstack26'], ends_at: iso(now + day), url: '/e/thfstack26' },
+            claim_word: 'take', taken: l.listing_status !== 'active', ...(mine ? { mine: true } : {}) };
+        }
+        return send(200, out);
+      }
+      if (['take_listing', 'my_stacks', 'release_stack_item', 'request_stack_invoice', 'x_my_account'].includes(name)) {
+        if (!/tok-buyer/.test(req.headers.authorization || '')) return send(401, { message: 'JWT required' });
+        state.stackCalls.push({ name, ...j });
+        const SID = 'ac000000-0000-4000-8000-000000000001';
+        const stack = () => {
+          const held = state.takes.filter(t => t.status === 'held');
+          return { id: SID, status: state.stackStatus || 'open', buyer_x_handle: state.takeX || undefined, invoice_requested_at: state.invoiceAsked || undefined,
+            ship_to: state.stackShipTo, held_count: held.length, subtotal_cents: held.reduce((a, t) => a + t.price_cents, 0),
+            shipping_estimate_cents: held.length ? 500 : undefined, rules: { claim_word: 'take', gs_fee_pct: 3 },
+            event: { slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['thfstack26'], url: '/e/thfstack26' },
+            dealer: { handle: 'dealer_a', display_name: 'Dealer A', x: X_DEALER_A },
+            items: state.takes.map(t => ({ id: t.id, status: t.status, price_cents: t.price_cents, card: pub(all.find(x => x.id === t.listing_id)) })) };
+        };
+        if (name === 'x_my_account') return send(200, { error: 'not_a_seller' });
+        if (name === 'my_stacks') return send(200, state.takes.length ? [stack()] : []);
+        if (name === 'release_stack_item') {
+          const t = state.takes.find(x => x.id === j.p_item_id);
+          if (!t || t.status !== 'held') return send(200, { error: 'not_open' });
+          t.status = 'released'; all.find(x => x.id === t.listing_id).listing_status = 'active';
+          return send(200, { ok: true, stack: stack() });
+        }
+        if (name === 'request_stack_invoice') {
+          const a = j.p_ship_to || {};
+          if (!/^[A-Z]{2}$/.test(a.state || '') || !/^\d{5}$/.test(a.postal || '') || !a.line1) return send(200, { error: 'bad_address' });
+          state.stackShipTo = a; state.invoiceAsked = iso(Date.now());
+          return send(200, { ok: true, stack: stack() });
+        }
+        const l = all.find(x => x.id === j.p_listing_id);
+        if (!l) return send(200, { error: 'not_found' });
+        if (!state.takeLive.has(l.id)) return send(200, { error: 'not_in_live_sale' });
+        if (!String(j.p_name || '').trim()) return send(200, { error: 'missing_name' });
+        const x = String(j.p_x_handle || '').trim().replace(/^@/, '');
+        if (x && !/^[A-Za-z0-9_]{1,15}$/.test(x)) return send(200, { error: 'bad_x_handle' });
+        if (state.takes.some(t => t.listing_id === l.id && t.status === 'held')) return send(200, { error: 'already_yours' });
+        if (l.listing_status !== 'active') return send(200, { error: 'taken' });
+        if (x) state.takeX = x;
+        const t = { id: `ad000000-0000-4000-8000-00000000000${state.takes.length}`, listing_id: l.id, status: 'held', price_cents: l.price_cents };
+        state.takes.push(t); l.listing_status = 'reserved';
+        return send(200, { ok: true, stack_id: SID, item_id: t.id, expires_at: iso(now + 2 * day), stack: stack() });
       }
       // orders (enough of 20261212120000_marketplace_orders.sql; tests move the dealer's side by editing state.orders)
       if (['place_order', 'my_orders', 'cancel_order', 'order_received'].includes(name)) {

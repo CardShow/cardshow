@@ -37,6 +37,12 @@ let xAcct: any = null;
 if (found && dealer?.handle) {
   try { const m = await rpc('get_seller_x_accounts', { p_handles: [dealer.handle] }); xAcct = m?.[dealer.handle] || null; } catch { xAcct = null; }
 }
+// In a live stack sale on X? Then Take replaces Buy now and Hold (first take wins). Never blocks the page.
+let take: any = null;
+if (found && status !== 'sold') {
+  try { const m = await rpc('listing_take_state', { p_ids: [l.id] }); take = m?.[l.id] || null; } catch { take = null; }
+}
+const takeTag = take?.event?.hashtags?.[0] || '';
 const modes: string[] = found && Array.isArray(l.sale_modes) ? l.sale_modes : ['ship'];
 const ships = modes.includes('ship');
 const pickup = modes.includes('local_pickup');
@@ -132,10 +138,42 @@ const jsonLd = found ? {
         {status !== 'sold' && (
           <section class="box buy" aria-label="How to buy">
             <h2>How to buy</h2>
+            {take && (
+              <div class="hold take" id="takeBox" data-id={l.id} data-url={l.url} data-title={l.title} data-price={l.price_cents}
+                   data-claim={take.claim_word || 'take'} data-tag={takeTag} data-x={xAcct?.handle || ''} data-site={site}
+                   data-status={take.taken ? 'taken' : 'open'}>
+                <p class="take-live"><span class="live-dot" aria-hidden="true"></span>Live now in <a href={take.event.url}>#{takeTag}</a>
+                  <span class="muted small" data-ends={take.event.ends_at}></span></p>
+                <div id="takeStart" hidden={take.taken}>
+                  <button class="btn btn-primary" type="button" id="takeBtn">Take · {money(l.price_cents)}</button>
+                  <p class="muted small">First to tap Take gets it. It goes in your stack with {dealer?.display_name || dealer?.handle}. When you’re done, ask for your total (with shipping) and pay them directly. CardShow charges you nothing.</p>
+                </div>
+                <p class="hold-other" id="takeTaken" hidden={!take.taken}>Taken. Someone claimed this card first.</p>
+                <form id="takeForm" class="hold-form" hidden>
+                  <label class="field">Your name<input name="name" maxlength="60" autocomplete="name" required /></label>
+                  <label class="field">How the seller can reach you<input name="contact" maxlength="120" placeholder="Phone, email or Instagram" required /></label>
+                  <label class="field">Your X handle (optional)<input name="x" maxlength="40" autocomplete="off" placeholder="@yourhandle" /></label>
+                  <div class="hold-actions">
+                    <button class="btn btn-primary" type="submit" id="takeSubmit">Take it</button>
+                    <button class="btn" type="button" id="takeBack">Cancel</button>
+                  </div>
+                </form>
+                <div id="takeMine" class="hold-mine" hidden>
+                  <b>✓ In your stack</b>
+                  <span class="muted small" id="takeMineSub"></span>
+                  <div class="hold-actions">
+                    {xAcct?.handle && <a class="btn" id="takeTell" href="#" target="_blank" rel="noopener">Tell @{xAcct.handle} on X</a>}
+                    <a class="btn" href="/account#stacks">See your stack</a>
+                  </div>
+                  <button class="linkish" type="button" id="takeRelease">Let it go</button>
+                </div>
+                <p class="notice small" id="takeMsg" role="status" hidden></p>
+              </div>
+            )}
             <div class="hold buy-now" id="buyBox" data-id={l.id} data-status={status} data-url={l.url} data-price={l.price_cents}
                  data-ship={ships ? '1' : ''} data-pickup={pickup ? '1' : ''} data-ship-cents={l.shipping_cents ?? ''}
                  data-dealer-name={dealer?.display_name || dealer?.handle}>
-              {status === 'active' && (
+              {status === 'active' && !take && (
                 <div id="buyStart">
                   <button class="btn btn-primary" type="button" id="buyBtn">Buy now · {money(l.price_cents)}</button>
                   <p class="muted small">The dealer confirms they still have it, then you pay them directly (Venmo, PayPal, Zelle or at their table). CardShow charges you nothing.</p>
@@ -182,7 +220,7 @@ const jsonLd = found ? {
               <p class="notice small" id="buyMsg" role="status" hidden></p>
             </div>
             <div class="hold" id="holdBox" data-id={l.id} data-status={status} data-url={l.url}>
-              {status === 'reserved' && <p class="hold-other" id="holdOther">Another buyer is holding this card. If they don’t buy it, it goes back on sale within a day.</p>}
+              {status === 'reserved' && !take && <p class="hold-other" id="holdOther">Another buyer is holding this card. If they don’t buy it, it goes back on sale within a day.</p>}
               <div id="holdMine" class="hold-mine" hidden>
                 <b>✓ On hold for you</b>
                 <span id="holdPrice" hidden></span>
@@ -191,7 +229,7 @@ const jsonLd = found ? {
                 <button class="btn btn-primary" type="button" id="holdBuy">Buy it now</button>
                 <button class="linkish" type="button" id="holdCancel">Cancel my hold</button>
               </div>
-              {status === 'active' && (
+              {status === 'active' && !take && (
                 <div id="holdStart">
                   <button class="btn btn-primary" type="button" id="holdBtn">Hold this card</button>
                   <p class="muted small">The dealer sets it aside for you for 24 hours. You pay the dealer when you meet, at their table or however you arrange. Nothing is charged on CardShow.</p>
@@ -327,6 +365,11 @@ const jsonLd = found ? {
   .linkish { background: none; border: 0; color: var(--muted); text-decoration: underline; cursor: pointer; padding: 0; align-self: flex-start; font: inherit; font-size: 14px; }
   #holdMsg, #offerMsg, #buyMsg { margin: 0; }
   .buy-now [hidden] { display: none !important; }
+  .take [hidden] { display: none !important; }
+  .take { padding: 12px; border: 1px solid var(--accent); border-radius: 10px; }
+  .take-live { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 600; }
+  .take-live a { color: var(--accent); }
+  .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); display: inline-block; }
   .buy-how { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
   .buy-how legend { font-weight: 600; margin-bottom: 4px; }
   .radio { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -357,6 +400,135 @@ const jsonLd = found ? {
 <script>
   import { sb, currentUser, getBundle, addToBundle, dropFromBundle, inBundle, BUNDLE_MAX } from '../../lib/browser.js';
   import { payLinks, orderStatusText } from '../../lib/format.js';
+
+  // ── Take (stack sales on X): first take wins; the card goes in the buyer's stack with this seller. ──
+  const tb = document.getElementById('takeBox') as HTMLElement | null;
+  if (tb) {
+    const $t = (id: string) => document.getElementById(id) as any;
+    const listingId = tb.dataset.id!;
+    let myItem = '';
+    const tsay = (t: string) => { const m = $t('takeMsg'); m.hidden = !t; m.textContent = t; };
+    const endsEl = tb.querySelector('[data-ends]') as HTMLElement | null;
+    if (endsEl) {
+      const ms = new Date(endsEl.dataset.ends!).getTime() - Date.now();
+      const h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000);
+      endsEl.textContent = ms > 0 ? `· ends in ${h ? h + 'h ' : ''}${m}m` : '· ending now';
+    }
+    const tellUrl = () => {
+      const d = tb.dataset;
+      const text = `${d.claim} ${d.title} ${d.site}${d.url} @${d.x}${d.tag ? ' #' + d.tag : ''}`;
+      return `https://x.com/intent/post?text=${encodeURIComponent(text)}`;
+    };
+    const showMine = (itemId: string, sub: string) => {
+      myItem = itemId;
+      $t('takeStart').hidden = true; $t('takeForm').hidden = true; $t('takeTaken').hidden = true;
+      $t('takeMine').hidden = false; $t('takeMineSub').textContent = sub;
+      $t('takeRelease').hidden = !itemId;
+      if ($t('takeTell')) $t('takeTell').href = tellUrl();
+      document.getElementById('offerBox')?.setAttribute('hidden', '');
+    };
+    const showOpen = () => { myItem = ''; $t('takeMine').hidden = true; $t('takeForm').hidden = true; $t('takeTaken').hidden = true; $t('takeStart').hidden = false; };
+    const showTaken = () => { $t('takeStart').hidden = true; $t('takeForm').hidden = true; $t('takeTaken').hidden = false; };
+    const notifyStack = async (stackId: string) => {
+      try {
+        const { data } = await sb().auth.getSession();
+        const t = data?.session?.access_token; if (!t || !stackId) return;
+        fetch('/.netlify/functions/stack-notify-now', { method: 'POST', keepalive: true,
+          headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ stack_id: stackId }) }).catch(() => {});
+      } catch {}
+    };
+    const stackSub = (st: any) => {
+      const n = Number(st?.held_count || 0), sub = Number(st?.subtotal_cents || 0);
+      return n ? `Your stack with this seller: ${n} ${n === 1 ? 'card' : 'cards'}, ${dollars(sub)}. Ask for your total from your account when you’re done.` : '';
+    };
+    const dollars = (c: number) => `$${(c / 100).toLocaleString('en-US', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
+    const TERR: Record<string, string> = {
+      taken: 'Taken. Someone claimed this card first.',
+      unavailable: 'This card isn’t available any more.',
+      not_in_live_sale: 'This sale has ended, so the card can’t be taken now.',
+      take_limit: 'You’ve taken as many cards as this sale allows.',
+      stack_full: 'Your stack with this seller is full. Ask for your total first.',
+      offer_pending: 'Someone has an offer on this card, and this seller doesn’t let takes beat offers.',
+      own_listing: 'This is your own card.',
+      bad_x_handle: 'That doesn’t look like an X handle. Leave it empty or use something like @yourname.',
+      missing_name: 'Add your name.',
+      missing_contact: 'Add a phone number, email or Instagram so the seller can reach you.',
+      no_price: 'This card has no price yet.',
+      not_found: 'This card isn’t listed any more.',
+    };
+    const findMine = async () => {
+      try {
+        const { data } = await sb().rpc('my_stacks');
+        for (const st of (Array.isArray(data) ? data : [])) {
+          const it = (st.items || []).find((i: any) => i.status === 'held' && i.card?.id === listingId);
+          if (it) return { item: it.id, stack: st };
+        }
+      } catch {}
+      return null;
+    };
+    const openTake = async () => {
+      const user = await currentUser();
+      if (!user) { location.href = `/account?next=${encodeURIComponent(tb.dataset.url + '?take=1')}`; return; }
+      const f = $t('takeForm') as HTMLFormElement;
+      let saved: any = {}; try { saved = JSON.parse(localStorage.getItem('cardshowTakeContact') || localStorage.getItem('cardshowHoldContact') || '{}'); } catch {}
+      (f.elements.namedItem('name') as HTMLInputElement).value ||= saved.name || '';
+      (f.elements.namedItem('contact') as HTMLInputElement).value ||= saved.contact || user.email || '';
+      const xi = f.elements.namedItem('x') as HTMLInputElement;
+      if (!xi.value) {
+        if (saved.x) xi.value = '@' + saved.x;
+        else { try { const { data } = await sb().rpc('x_my_account'); if (data?.account?.username) xi.value = '@' + data.account.username; } catch {} }
+      }
+      $t('takeStart').hidden = true; f.hidden = false; tsay('');
+      (f.elements.namedItem((f.elements.namedItem('name') as HTMLInputElement).value ? 'contact' : 'name') as HTMLInputElement).focus();
+    };
+    $t('takeBtn')?.addEventListener('click', openTake);
+    $t('takeBack').addEventListener('click', () => { showOpen(); tsay(''); });
+    $t('takeForm').addEventListener('submit', async (e: Event) => {
+      e.preventDefault();
+      const f = e.target as HTMLFormElement;
+      const name = (f.elements.namedItem('name') as HTMLInputElement).value.trim();
+      const contact = (f.elements.namedItem('contact') as HTMLInputElement).value.trim();
+      const x = (f.elements.namedItem('x') as HTMLInputElement).value.trim();
+      const btn = $t('takeSubmit') as HTMLButtonElement; btn.disabled = true; tsay('');
+      try {
+        const { data, error } = await sb().rpc('take_listing', { p_listing_id: listingId, p_name: name, p_contact: contact, p_x_handle: x || null });
+        if (error) throw error;
+        if (data?.ok) {
+          try { localStorage.setItem('cardshowTakeContact', JSON.stringify({ name, contact, x: data.stack?.buyer_x_handle || '' })); } catch {}
+          showMine(data.item_id, stackSub(data.stack));
+          tsay($t('takeTell') ? 'It’s yours. Tell the seller on X so they see it in the thread too.' : 'It’s yours. The seller has been told.');
+          notifyStack(data.stack_id);
+        } else if (data?.error === 'already_yours') {
+          const m = await findMine(); showMine(m?.item || '', stackSub(m?.stack));
+        } else {
+          tsay(TERR[data?.error] || 'Couldn’t take this card. Try again.');
+          if (data?.error === 'taken' || data?.error === 'unavailable') showTaken();
+        }
+      } catch { tsay('Couldn’t take this card. Check your connection and try again.'); }
+      finally { btn.disabled = false; }
+    });
+    $t('takeRelease').addEventListener('click', async () => {
+      if (!myItem || !confirm('Let this card go? It goes back on sale for everyone.')) return;
+      const { data, error } = await sb().rpc('release_stack_item', { p_item_id: myItem });
+      if (error || data?.error) { tsay(data?.error === 'not_open' ? 'Your total was already sent. Contact the seller to change it.' : 'Couldn’t let it go. Try again.'); return; }
+      showOpen(); tsay('Done. The card is back on sale.');
+      notifyStack(data?.stack?.id);
+    });
+    (async () => {
+      // The page can be a minute old (cached): read the live state.
+      try {
+        const { data } = await sb().rpc('listing_take_state', { p_ids: [listingId] });
+        const st = data?.[listingId];
+        if (st?.mine) { const m = await findMine(); showMine(m?.item || '', stackSub(m?.stack)); return; }
+        if (st?.taken) { showTaken(); return; }
+        if (st) showOpen();
+      } catch {}
+      if (new URLSearchParams(location.search).get('take') === '1') {
+        const u = new URL(location.href); u.searchParams.delete('take'); history.replaceState(null, '', u.pathname + u.search + u.hash);
+        if (!$t('takeStart').hidden) openTake();
+      }
+    })();
+  }
 
   // ── Holds: the dealer sets the card aside for 24 hours; the buyer pays them when they meet. ──
   const box = document.getElementById('holdBox') as HTMLElement | null;
