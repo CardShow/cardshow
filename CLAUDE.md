@@ -160,7 +160,7 @@ supabase/migrations/20261221120000_ig_listings_reader.sql → Instagram listings
 supabase/migrations/20261220120000_ig_listings_intake.sql → Instagram listings Phase 2: daily limits, ig_import_create_service / ig_listing_account_service (collector), ig_import_upload / ig_my_imports (app), mcp_import_cards_from_photos / mcp_import_submit / mcp_my_imports
 supabase/migrations/20261219120000_ig_listings.sql → dealer_social_accounts, dealer_listing_defaults, listing_imports / _images / _items, card_captures entry_point 'instagram', ig_* functions, set_listing_defaults()
 docs/ig-listings-phase0.md        → Instagram listings Phase 0 discovery report (answers to the spec's 11 questions)
-docs/x-stacks-phase0.md           → X instant listing for stack sales: Phase 0 discovery report (reuse map, X API cost, proposed spec changes; all approved 2026-12-11)
+docs/x-stacks-phase0.md           → X instant listing for stack sales: Phase 0 discovery report (reuse map, X API cost, proposed spec changes; all approved 2026-12-11); section 12 = B/S/T threads amendment (2026-12-14, not yet approved)
 supabase/migrations/20261228120000_x_stacks.sql → X stack sales Phase 1: dealer_social_accounts platform 'x' + x_user_id, x_oauth_states, x_api_usage, seller_house_rules + set_house_rules()/my_house_rules()/get_seller_house_rules(), stack_events / _sellers / _listings, listing_imports X sources — see "X stack sales"
 netlify/lib/x-oauth.js            → Sign in with X (OAuth 2.0 PKCE): authorize URL, code → token, GET /2/users/me, revoke; no token is stored
 netlify/functions/x-connect.js / x-callback.js → POST with a seller session → X sign-in URL; /x/callback (_redirects) links the account and sends the seller to /app.html?x_link=<result>

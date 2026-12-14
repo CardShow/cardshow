@@ -377,6 +377,82 @@ New ones:
 7. **Shipping by country** ("$5 Canada / $10 US"): needed in v1, or US-only for the pilot?
 8. **Who creates the pilot event:** you (platform owner), with Chuy named as host?
 
+## 12. Amendment: B/S/T threads (2026-12-14, for approval)
+
+Stephen asked for X selling to cover Buy/Sell/Trade threads as well as stack sales. Example:
+[@GotdemCards "Sunday Cards on Cards"](https://x.com/GotdemCards/status/2132088413994074562) (2026-12-13; read through a
+public mirror, the replies and quote posts weren't visible).
+
+### What that thread looks like
+- A host's post opens the thread: "B/S/T/ Buy Sell Trade thread", a sponsor link, and rules. Rule 1: "If you are going to post
+  in this thread QUOTE REPOST The original Thread". So sellers' posts are **quote posts of the host's post**, plus some
+  replies under it (42 replies and 2 quotes when read).
+- **No sale hashtag**: only #THFpro and #TheHobbyFamily, general hobby tags. The thread is identified by its first post.
+- **Weekly**: a new "Sunday Cards on Cards" post each Sunday.
+- **No set end time, no claim word**; each seller sets their own terms.
+- **Buy, sell and trade**: posts can be for sale, trade only, or "looking for" lists.
+- Sellers' terms are often in their X bio already (the host's: "$2 PWE / $6 BMWT").
+
+### Quote search: checked (2026-12-14)
+- X's [search operators page](https://docs.x.com/x-api/posts/search/integrate/operators) (standard tier, the one that covers
+  self-serve / pay-per-use) lists `quotes_of_tweet_id:` as a **standalone** operator ("Matches Quote Tweets of a specific
+  Post"), next to `in_reply_to_tweet_id:` and `conversation_id:`. So recent search can run
+  `quotes_of_tweet_id:<root> (from:a OR from:b …) has:media -is:retweet`, under the same 512-character limit.
+- Search matches the quoting post's own text, not the quoted post's ([build a query](https://docs.x.com/x-api/posts/search/integrate/build-a-query)),
+  which is what we want: the seller's caption.
+- There's also `GET /2/tweets/{id}/quote_tweets` ([Get Quoted Posts](https://docs.x.com/x-api/posts/get-quoted-posts); bearer
+  token, 10–100 a page, `exclude=replies,retweets`). It has **no author filter**, so we'd pay for every quote from everyone.
+  Use it only as a fallback if the operator is refused on our plan.
+- **Still to confirm live** (first run, X console open): that the operator is accepted on pay-per-use, and the cost per post
+  returned. Recent search only reaches back 7 days, so a thread can't be read past that.
+
+### Proposed changes
+1. **One sale with two kinds.** `stack_events.kind`: `stack` (as built: hashtags, a start and end, Take, Stacks) or
+   `bst_thread` (a root post and its host; hashtags and end time optional). Hub page, search filter, storefront chip and
+   MCP `get_event` work for both. New columns: `kind`, `root_post_id` (unique among bst_thread rows), `host_x_user_id`,
+   `series_key`, `last_activity_at`.
+2. **Reading a thread.** Per followed thread, two queries limited to our connected, opted-in sellers:
+   `quotes_of_tweet_id:<root> …` and `conversation_id:<root> …` (replies), both `has:media -is:retweet`, with a
+   `since_id` cursor per thread and query. Sellers' own replies under their quote post are followed like today's
+   `x_threads`. We only pay for our sellers' posts.
+3. **Sellers opt in once.** Joining a new thread every week is too much work. A seller setting,
+   `x_bst_opt_in` ("Bring in my posts from B/S/T threads CardShow follows"), applies to every followed thread. Joining stays
+   for stack sales. Same rule as the spec: nothing is imported for a seller who hasn't connected X and opted in.
+4. **Finding threads.**
+   - A seller pastes a thread link ("Add a B/S/T thread" on the import screen); it's followed for opted-in sellers.
+   - The platform owner adds, approves or stops threads in Admin → Stack sales (renamed "X sales").
+   - **Series**: for a host the platform owner trusts, a daily check of that account's recent posts for "B/S/T", "Buy Sell
+     Trade" or the series name (`from:host` search, a few posts a day) starts following each new thread.
+   - A thread stops being read after 3 days with no new posts from our sellers, and never past 7 days (search's limit).
+5. **What each post means.** The Phase 4 reader adds an intent per card:
+   - **for sale** → import and list (review by default, auto-list behind the pilot flag, as now);
+   - **trade only** ("FT", "for trade", "trade only", "NFS/NFT" handled as not for sale) → into inventory marked
+     "Open to trades", not listed unless it has a price;
+   - **looking for** ("LF", "ISO", "wants") → not imported (later: buyer wants or saved searches);
+   - no cards → ignored quietly.
+   New inventory column `open_to_trade` (bool), shown on listings as "Open to trades".
+6. **No Take in B/S/T threads.** Take, first-take-wins and Stacks need a fixed window. Cards from a thread are normal
+   listings: Buy now, Make an offer, Hold, with the seller's house rules. Take stays for stack sales, and Phase 7 (reply
+   takes) stays stack-only.
+7. **House rules from the X bio.** When a seller connects X, CardShow reads the bio (it already reads the profile) and
+   suggests rules ("$2 PWE / $6 BMWT" → two shipping prices). The seller confirms; nothing is saved without that.
+8. **Thread page** (`/e/<slug>`): the host's name and a link to the thread, and the CardShow cards from it. Never the
+   sponsor's link or affiliate code. Copy says it's the host's thread on X, not a CardShow event.
+9. **Import sources**: `x_bst_quote` and `x_bst_reply` on `listing_imports`; the post label is the thread name and date.
+10. **Budget**: the same daily cap covers both kinds. Series checks and thread reads count like any other read.
+
+### Effect on the build plan
+- Phases 1–3 stand. Phase 3's collector gains the quote query and the `bst_thread` kind (small).
+- Phase 4 gains trade-only and looking-for, and `open_to_trade`.
+- New small phase after Phase 4: thread links from sellers, series discovery, bio-to-house-rules.
+- Phases 5–7 (Take, Stacks, reply takes) are stack-only.
+
+### Open questions
+1. **Which hosts get series following** in the pilot (@GotdemCards and who else)?
+2. **Trade-only cards**: list them with "Make an offer / trade" and no price, or keep them off the marketplace?
+3. **Looking-for posts**: ignore in v1, or keep them for a later "wants" feature?
+4. **Sponsor credit**: show the sponsor's name on the thread page (no link), or leave it off?
+
 ## Sources
 
 - X API pay-per-use pricing: [DEV Community](https://dev.to/xcropio/twitter-x-api-pricing-2026-pay-per-use-rates-enterprise-and-cost-per-tweet-2eam),
@@ -384,3 +460,5 @@ New ones:
 - X search query rules: [docs.x.com build a query](https://docs.x.com/x-api/posts/search/integrate/build-a-query),
   [search introduction](https://docs.x.com/x-api/posts/search/introduction)
 - Stack sale posts: linked in section 9
+- X quote search: [search operators](https://docs.x.com/x-api/posts/search/integrate/operators), [Get Quoted Posts](https://docs.x.com/x-api/posts/get-quoted-posts)
+- B/S/T thread example: [@GotdemCards](https://x.com/GotdemCards/status/2132088413994074562)
