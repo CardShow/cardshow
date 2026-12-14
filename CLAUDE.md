@@ -160,7 +160,7 @@ supabase/migrations/20261221120000_ig_listings_reader.sql → Instagram listings
 supabase/migrations/20261220120000_ig_listings_intake.sql → Instagram listings Phase 2: daily limits, ig_import_create_service / ig_listing_account_service (collector), ig_import_upload / ig_my_imports (app), mcp_import_cards_from_photos / mcp_import_submit / mcp_my_imports
 supabase/migrations/20261219120000_ig_listings.sql → dealer_social_accounts, dealer_listing_defaults, listing_imports / _images / _items, card_captures entry_point 'instagram', ig_* functions, set_listing_defaults()
 docs/ig-listings-phase0.md        → Instagram listings Phase 0 discovery report (answers to the spec's 11 questions)
-docs/x-stacks-phase0.md           → X instant listing for stack sales: Phase 0 discovery report (reuse map, X API cost, proposed spec changes; all approved 2026-12-11); section 12 = B/S/T threads amendment (2026-12-14, not yet approved)
+docs/x-stacks-phase0.md           → X instant listing for stack sales: Phase 0 discovery report (reuse map, X API cost, proposed spec changes; all approved 2026-12-11); section 12 = B/S/T threads amendment (approved 2026-12-14, folded into Phase 4)
 supabase/migrations/20261228120000_x_stacks.sql → X stack sales Phase 1: dealer_social_accounts platform 'x' + x_user_id, x_oauth_states, x_api_usage, seller_house_rules + set_house_rules()/my_house_rules()/get_seller_house_rules(), stack_events / _sellers / _listings, listing_imports X sources — see "X stack sales"
 netlify/lib/x-oauth.js            → Sign in with X (OAuth 2.0 PKCE): authorize URL, code → token, GET /2/users/me, revoke; no token is stored
 netlify/functions/x-connect.js / x-callback.js → POST with a seller session → X sign-in URL; /x/callback (_redirects) links the account and sends the seller to /app.html?x_link=<result>
@@ -8338,7 +8338,7 @@ with the hashtag on X, then Admin → Stack sales → Check X now. The post appe
 **Not built here:** reading cards and captions the X way (numbered lists, "L to R", PWE/BMWT, sold markers, house rules: Phase 4); a post with no
 cards is still marked failed (Phase 4 ignores it quietly); a seller who changed their X username isn't found by `from:` until they reconnect X.
 
-**Next:** Phase 4 (reading X stack posts into cards: caption rules, inventory, listing with the sale's defaults).
+**Next:** Phase 4 (reading X stack posts into cards: caption rules, inventory, listing with the sale's defaults), now including B/S/T threads (approved 2026-12-14, see section 12 of `docs/x-stacks-phase0.md`: `bst_thread` sales read by quote + reply search, one-time `x_bst_opt_in`, sale / trade / looking-for intent, `open_to_trade`, thread links pasted by sellers; no Take in threads).
 
 ## Dealer storefront (session 2026-12-09)
 Every seller has a public page of their listed cards at **getcardshow.com/d/<handle>** (the buyer site's storefront,

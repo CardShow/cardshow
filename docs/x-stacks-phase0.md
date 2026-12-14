@@ -377,7 +377,7 @@ New ones:
 7. **Shipping by country** ("$5 Canada / $10 US"): needed in v1, or US-only for the pilot?
 8. **Who creates the pilot event:** you (platform owner), with Chuy named as host?
 
-## 12. Amendment: B/S/T threads (2026-12-14, for approval)
+## 12. Amendment: B/S/T threads (2026-12-14, approved 2026-12-14)
 
 Stephen asked for X selling to cover Buy/Sell/Trade threads as well as stack sales. Example:
 [@GotdemCards "Sunday Cards on Cards"](https://x.com/GotdemCards/status/2132088413994074562) (2026-12-13; read through a
@@ -442,12 +442,18 @@ public mirror, the replies and quote posts weren't visible).
 10. **Budget**: the same daily cap covers both kinds. Series checks and thread reads count like any other read.
 
 ### Effect on the build plan
-- Phases 1–3 stand. Phase 3's collector gains the quote query and the `bst_thread` kind (small).
-- Phase 4 gains trade-only and looking-for, and `open_to_trade`.
-- New small phase after Phase 4: thread links from sellers, series discovery, bio-to-house-rules.
+Approved by Stephen on 2026-12-14 and folded into Phase 4:
+- Phases 1–3 stand as built.
+- **Phase 4** now covers:
+  - reading X stack posts into cards (caption rules, inventory, listing with the sale's settings);
+  - the `bst_thread` kind with its root post, host and quote + reply reads;
+  - the once-only `x_bst_opt_in` setting;
+  - the sale / trade / looking-for intent and `open_to_trade`;
+  - seller-pasted thread links.
+- **After Phase 4** (small phase): weekly thread finding for trusted hosts, and house rules suggested from the X bio.
 - Phases 5–7 (Take, Stacks, reply takes) are stack-only.
 
-### Open questions
+### Open questions (still open)
 1. **Which hosts get series following** in the pilot (@GotdemCards and who else)?
 2. **Trade-only cards**: list them with "Make an offer / trade" and no price, or keep them off the marketplace?
 3. **Looking-for posts**: ignore in v1, or keep them for a later "wants" feature?
