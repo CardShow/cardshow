@@ -152,6 +152,8 @@ try {
   res = await page.goto(BASE + '/d/dealer_a');
   check('storefront: name, count, Instagram, their cards', res.status() === 200 && /Dealer A/.test(await page.textContent('h1'))
     && /1 card listed/.test(await page.textContent('.store-head')) && (await tiles()) === 1);
+  check('storefront: the seller\'s shipping record from their stacks', /Shipped with tracking: 24 of 24/.test(await page.textContent('.store-record'))
+    && /Usual time to ship: 2 days/.test(await page.textContent('.store-record')));
   check('storefront: logo, bio, contact buttons', (await page.getAttribute('.store-logo', 'src') || '').endsWith('/storage/v1/object/public/store-logos/aaaaaaaa-0000-4000-8000-000000000001/logo-1.png')
     && /Vintage baseball & Pokemon slabs/.test(await page.textContent('.store-bio'))
     && /^https:\/\/wa\.me\/15550102000\?text=/.test(await page.getAttribute('.store-contact a >> nth=0', 'href'))
@@ -211,6 +213,8 @@ try {
   await page.click('.ev-seller >> nth=1');
   await page.waitForURL(/seller=dealer_a/);
   const dealerBox = await page.textContent('.ev-dealer');
+  check('hub: the dealer\'s shipping record (tile and box)', /Shipped with tracking: 24 of 24/.test(dealerBox)
+    && /24 of 24 shipped with tracking/.test(await page.textContent('.ev-sellers')));
   check('hub: picking a dealer filters and shows their house rules', (await tiles()) === 1 && /Claim a card with "take"/.test(dealerBox) && /Pay with PayPal/.test(dealerBox));
   check('hub: dealer box links their X profile and Message on X', (await page.getAttribute('.ev-dealer a[data-x-handle]', 'href')) === 'https://x.com/dealera_cards'
     && (await page.getAttribute('.ev-dealer a[data-x-dm]', 'href')).startsWith('https://x.com/messages/compose?recipient_id=1234567&text=')
@@ -736,6 +740,26 @@ try {
     const ot = await page.textContent('#orders');
     check('account: the invoice shows as "Your stack total from #thfstack26" with a pay link', /Your stack total from #thfstack26/.test(ot)
       && /Goods & Services adds 3%/.test(ot) && (await page.locator('#orders a[href*="paypal.me/DealerA/18005.00"]').count()) === 1, ot);
+    check('invoice: cards, shipping, both ways to pay with totals, the handle with Copy', /Cards \$18,000 · Shipping \$5/.test(ot)
+      && /Friends & Family · \$18,005/.test(ot) && /Goods & Services · \$18,545\.15/.test(ot) && /paypal\.me\/DealerA/.test(ot)
+      && (await page.locator('#orders button[data-act="copy"]').count()) === 1, ot);
+    await page.check('#orders input[value="gs"]'); await page.waitForSelector('#orders a[href*="paypal.me/DealerA/18545.15"]');
+    check('invoice: Goods & Services puts the fee into the pay link and the total', /Total \$18,545\.15/.test(await page.textContent('#orders')));
+    const onotes = [];
+    await page.route('**/.netlify/functions/order-notify-now', r => { onotes.push(1); r.fulfill({ body: '{}' }); });
+    await page.click('#orders button[data-act="ipaid"]');
+    await page.waitForFunction(() => /seller has been told/.test(document.getElementById('acctMsg')?.textContent || ''));
+    const bpc = mock.state.orderCalls.filter(c => c.name === 'order_buyer_paid').pop();
+    check('invoice: I paid sends Goods & Services and the app; the seller is told', bpc?.p_how === 'gs' && bpc?.p_method === 'PayPal' && onotes.length === 1
+      && /You said you paid \$18,545\.15/.test(await page.textContent('#orders')), JSON.stringify(bpc));
+    const ib = await page.locator('#orders button[data-act="ipaid"]').boundingBox();
+    check('invoice: no sideways scroll; I paid 44px', await noSideScroll() && !!ib && ib.height >= 44);
+    mock.state.orders[0] = { ...mock.state.orders[0], status: 'shipped', tracking_number: '9400111', carrier: 'USPS', has_ship_photo: true };
+    await page.route('**/.netlify/functions/order-ship-photo', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ url: BASE + '/search' }) }));
+    await page.reload(); await page.waitForSelector('#orders button[data-act="photo"]');
+    const pop = page.waitForEvent('popup');
+    await page.click('#orders button[data-act="photo"]');
+    check('shipped stack: tracking shown; See the package photo opens a signed link', /tracking 9400111/.test(await page.textContent('#orders')) && !!(await pop.catch(() => null)));
     mock.state.orders = []; mock.state.takes = []; mock.state.takeLive.clear(); mock.state.stackShipTo = undefined; mock.state.invoiceAsked = undefined;
     char.listing_status = 'active';
     await page.goto(BASE + CHAR_URL); await page.waitForSelector('#buyBtn');

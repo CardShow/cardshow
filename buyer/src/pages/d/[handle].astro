@@ -9,7 +9,7 @@ import { env } from '../../lib/env.js';
 import { logoUrl, dateRange, place } from '../../lib/format.js';
 import CsfCredit from '../../components/CsfCredit.astro';
 import HouseRules from '../../components/HouseRules.astro';
-import { PHASE_LABEL } from '../../lib/events.js';
+import { PHASE_LABEL, recordLines } from '../../lib/events.js';
 
 const handle = String(Astro.params.handle || '').slice(0, 40);
 // Filters from the URL (same names as /search): q, category, graded, min, max, sort, page. The dealer is fixed.
@@ -22,6 +22,7 @@ const eventSlug = /^[a-z0-9][a-z0-9-]{2,59}$/.test(Astro.url.searchParams.get('e
 if (eventSlug) params.event = eventSlug;
 const filtered = ['q', 'category', 'raw', 'price_min_cents', 'price_max_cents', 'deals_only', 'event'].some(k => params[k] !== undefined);
 let store: any = null, result: any = { total: 0, results: [] }, failed = false, rules: any = null, events: any[] = [];
+let takenIds = new Set<string>(), record: any = null;
 if (/^[\w.-]{1,40}$/.test(handle)) {
   try {
     // House rules are optional: a failure there (or before the X stacks migration) never breaks the page.
@@ -33,6 +34,14 @@ if (/^[\w.-]{1,40}$/.test(handle)) {
     // Stack sales they joined (optional, like the rules).
     const ev = await rpc('dealer_stack_events', { p_handle: handle }).catch(() => null);
     events = Array.isArray(ev) ? ev : [];
+    // Cards taken in a live stack sale say "Taken" (not "On hold"); and the seller's shipping record.
+    const held = (result?.results || []).filter((l: any) => l.listing_status === 'reserved').map((l: any) => l.id);
+    const [ts, rec] = await Promise.all([
+      held.length && events.some((e: any) => e.phase === 'live') ? rpc('listing_take_state', { p_ids: held }).catch(() => null) : null,
+      rpc('get_seller_stack_records', { p_handles: [handle] }).catch(() => null),
+    ]);
+    takenIds = new Set(Object.entries(ts || {}).filter(([, v]: any) => v?.taken).map(([k]) => k));
+    record = rec?.[handle] || (rec && Object.values(rec)[0]) || null;
   } catch (e: any) { failed = true; console.error('[storefront]', e?.message); }
 }
 const found = store && !store.error;
@@ -130,6 +139,9 @@ const xDmUrl = xAcct?.dm_url ? `${xAcct.dm_url}&text=${encodeURIComponent(`Hi ${
           })}
         </section>
       )}
+      {recordLines(record).length > 0 && (
+        <ul class="store-record" data-record>{recordLines(record).map(t => <li>{t}</li>)}</ul>
+      )}
       <HouseRules data={rules} />
       <form method="get" class="store-filters" id="storeFilters" action={`/d/${handle}`}>
         <label class="field grow">Search their cards<input name="q" value={form.q || ''} placeholder="Player, set, card…" /></label>
@@ -156,7 +168,7 @@ const xDmUrl = xAcct?.dm_url ? `${xAcct.dm_url}&text=${encodeURIComponent(`Hi ${
       </form>
       {filtered && <p class="muted results-line" id="storeResults">{(result.total || 0).toLocaleString('en-US')} {result.total === 1 ? 'card' : 'cards'} match · <a href={`/d/${handle}`}>clear</a></p>}
       {result.total === 0 && <div class="notice">{filtered ? 'No cards match. Try fewer filters.' : 'No cards listed right now.'}</div>}
-      <div class="grid">{result.results.map((l: any) => <ListingTile l={l} />)}</div>
+      <div class="grid">{result.results.map((l: any) => <ListingTile l={l} taken={takenIds.has(l.id)} />)}</div>
       {pages > 1 && (
         <nav class="pager" aria-label="Pages">
           {page > 1 ? <a class="btn" href={href(page - 1)} rel="prev">← Previous</a> : <span />}
@@ -188,6 +200,8 @@ const xDmUrl = xAcct?.dm_url ? `${xAcct.dm_url}&text=${encodeURIComponent(`Hi ${
   .store-shows li > :global(.csf-credit) { font-size: 0.8rem; }
   .store-events { display: flex; flex-direction: column; gap: 8px; margin: 0 0 16px; }
   .store-event { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .store-record { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--good); font-size: 0.9rem; }
+  .store-record li::before { content: "✓ "; }
   .ev-chip { font-family: 'DM Mono', monospace; min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; color: inherit; }
   .ev-toggle { color: var(--accent); min-height: 44px; display: inline-flex; align-items: center; }
   .store-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 0 0 12px; }

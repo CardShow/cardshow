@@ -32,7 +32,8 @@ const extra = `;(() => { const orig = window.supabase.createClient; window.supab
     const known = ['x_my_account', 'my_house_rules', 'set_house_rules', 'my_stack_events', 'get_stack_event', 'stack_event_join',
       'stack_event_leave', 'stack_event_add_listings', 'stack_event_remove_listings', 'list_stack_events', 'stack_event_save',
       'dealer_stacks', 'send_stack_invoice', 'release_stack_item', 'x_import_upload', 'ig_my_imports',
-      'x_set_bst_opt_in', 'x_bst_thread_add', 'stack_event_set_auto_list', 'x_bst_thread_save'];
+      'x_set_bst_opt_in', 'x_bst_thread_add', 'stack_event_set_auto_list', 'x_bst_thread_save',
+      'mark_order_paid', 'dealer_cancel_order', 'ship_order', 'set_order_ship_photo', 'stack_event_host_report'];
     if (!known.includes(n)) return rpc(n, a);
     window.__mockLog.push({ table: 'rpc', op: n, payload: a });
     const s = st(); let data;
@@ -81,6 +82,13 @@ const extra = `;(() => { const orig = window.supabase.createClient; window.supab
       else { const sub = k.items.filter(i => i.status !== 'released').reduce((x, i) => x + i.price_cents, 0); const ship = a.p_shipping_cents ?? 500;
         k.status = 'invoiced'; k.items.forEach(i => { if (i.status === 'held') i.status = 'invoiced'; });
         k.order = { status: 'awaiting_payment', total_cents: sub + ship }; data = { ok: true, order_id: 'o-' + k.id, total_cents: sub + ship }; } }
+    const byOrder = id => (s.stacks || []).find(k => k.order_id === id);
+    if (n === 'mark_order_paid') { const k = byOrder(a.p_order_id); k.stage = 'paid'; k.order.status = 'paid'; k.order.paid_method = a.p_payment_method; data = { ok: true, status: 'paid' }; }
+    if (n === 'dealer_cancel_order') { const k = byOrder(a.p_order_id); k.stage = 'cancelled'; k.order.status = 'cancelled'; k.order.end_reason = a.p_reason; data = { ok: true, status: 'cancelled' }; }
+    if (n === 'ship_order') { if (String(a.p_tracking || '').length < 4) data = { error: 'missing_tracking' };
+      else { const k = byOrder(a.p_order_id); k.stage = 'shipped'; Object.assign(k.order, { status: 'shipped', carrier: a.p_carrier, tracking_number: a.p_tracking }); data = { ok: true, status: 'shipped' }; } }
+    if (n === 'set_order_ship_photo') { const k = byOrder(a.p_order_id); k.order.has_ship_photo = true; k.order.photo_path = a.p_path; data = { ok: true, has_ship_photo: true }; }
+    if (n === 'stack_event_host_report') data = s.hostReport || { error: 'not_allowed' };
     if (n === 'x_import_upload') { (s.xImports ||= []).push(a); data = { ok: true, import: { id: a.p_import_id, source: 'upload', status: 'received',
       image_count: a.p_images.length, permalink: a.p_permalink, created_at: new Date().toISOString() } }; }
     if (n === 'ig_my_imports') data = { ok: true, imports: (s.xImports || []).map(x => ({ id: x.p_import_id, source: 'upload', status: 'received',
@@ -401,7 +409,7 @@ const live = { id: 'ev1', slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['
     && notes.some(n => /stack-notify-now/.test(n.url) && n.body.stack_id === 'st1'));
   await page.click('.xk-stack[data-stack="st1"] button:has-text("Send invoice")'); await wait(900);
   const t1 = (await page.textContent('.xk-stack[data-stack="st1"]')).replace(/\s+/g, ' ');
-  check('Stacks: Send invoice → invoice sent, the buyer emailed through the order', /Invoice sent · \$55 · waiting for payment/.test(t1)
+  check('Stacks: Send invoice → invoice sent, the buyer emailed through the order', /Invoice sent/.test(t1) && /\$55 · pay by/.test(t1)
     && notes.some(n => /order-notify-now/.test(n.url) && n.body.order_id === 'o-st1'), t1);
   check('Stacks: controls 44px, no sideways scroll', (await small(page, '#xkOverlay .btn, #xkOverlay .show-input')).length === 0 && await noSide(page),
     JSON.stringify(await small(page, '#xkOverlay .btn, #xkOverlay .show-input')));
@@ -458,6 +466,83 @@ const live = { id: 'ev1', slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['
   check('P4 owner: dialog controls 44px', (await small(o.page, '#xeThreadOverlay .btn, #xeThreadOverlay .igi-input')).length === 0);
   check('P4: no page errors (owner)', o.errors.length === 0, JSON.stringify(o.errors));
   await o.ctx.close();
+}
+
+// ── Phase 5: paying, shipping, release, Needs you, host view ──
+{
+  const live = { id: 'ev1', slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['thfstack26'], kind: 'stack', status: 'live', phase: 'live',
+    starts_at: new Date(Date.now() - 3600e3).toISOString(), ends_at: new Date(Date.now() + 864e5).toISOString(), host: { handle: 'tester', display_name: 'Tester' } };
+  const ev = { slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['thfstack26'] };
+  const past = new Date(Date.now() - 7200e3).toISOString(), soon = new Date(Date.now() + 864e5).toISOString();
+  const stacks = [
+    { id: 'p1', status: 'invoiced', stage: 'invoiced', order_id: 'o-p1', buyer_name: 'Bo', buyer_contact: 'bo@example.test', buyer_x_handle: 'Bo_Buys', event: ev,
+      ship_to: { name: 'Bo B', line1: '1 Main St', city: 'Austin', state: 'TX', postal: '78701' },
+      order: { status: 'awaiting_payment', total_cents: 6000, payment_fee_cents: 180, payment_fee_pct: 3, pay_by: soon,
+               buyer_paid_at: past, buyer_paid_how: 'gs', buyer_paid_method: 'Venmo', buyer_paid_cents: 6180 },
+      items: [{ id: 'q1', status: 'invoiced', price_cents: 5500, card: { title: 'Wemby Auto' } }] },
+    { id: 'p2', status: 'invoiced', stage: 'invoiced', order_id: 'o-p2', buyer_name: 'Cy', buyer_contact: 'cy@example.test', event: ev,
+      order: { status: 'awaiting_payment', total_cents: 900, pay_by: past, overdue: true },
+      items: [{ id: 'q2', status: 'invoiced', price_cents: 900, card: { title: 'C Card' } }] },
+    { id: 'p3', status: 'invoiced', stage: 'paid', order_id: 'o-p3', buyer_name: 'Di', buyer_contact: 'di@example.test', event: ev,
+      ship_to: { name: 'Di D', line1: '2 Oak', city: 'Reno', state: 'NV', postal: '89501' },
+      order: { status: 'paid', total_cents: 1500 }, items: [{ id: 'q3', status: 'invoiced', price_cents: 1500, card: { title: 'D Card' } }] }];
+  const hostReport = { event: { slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['thfstack26'] },
+    totals: { takes: 7, buyers: 3, paid_stacks: 2, paid_cents: 7000 },
+    buyers: [{ name: 'Bo', x_handle: 'Bo_Buys', paid_cents: 5500, cards: 2, paid_stacks: 1 }, { name: 'Cy', paid_cents: 0, cards: 0, paid_stacks: 0, open_stacks: 1 }],
+    sellers: [{ handle: 'tester', display_name: 'Tester', takes: 7, stacks: 3, paid_stacks: 2, paid_cents: 7000, shipped: 1 }] };
+  const s = await setup({ xe: { acc: { username: 'dealer_x' }, rules: { claim_word: 'take' }, events: [live], members: { thfstack26: { u1: 'joined' } },
+    cards: { thfstack26: [] }, stacks, hostReport } });
+  const { page } = s;
+  const notes = [];
+  await page.route('**/.netlify/functions/*-notify-now', r => { notes.push({ url: r.request().url(), body: JSON.parse(r.request().postData() || '{}') }); r.fulfill({ body: '{}' }); });
+  await page.evaluate(() => { location.hash = '#/s/home'; }); await wait(900);
+  await page.waitForSelector('#xkHomeStacks .xe-home-sale', { timeout: 5000 }).catch(() => {});
+  await wait(600);
+  const needs = ((await page.textContent('#ss2HomeNeeds').catch(() => '')) || '').replace(/\s+/g, ' ');
+  check('P5: Needs you: buyer says they paid, invoice past pay-by', /1 buyer says they paid/.test(needs) && /1 stack invoice is past the pay-by time/.test(needs), needs);
+  check('P5: Home Stacks card with nothing open: waiting for payment and to ship', /2 waiting for payment · 1 to ship/.test((await page.textContent('#xkHomeStacks')).replace(/\s+/g, ' ')));
+  await page.click('#xkHomeStacks button:has-text("Open stacks")'); await wait(700);
+  const r1 = (await page.textContent('.xk-stack[data-stack="p1"]')).replace(/\s+/g, ' ');
+  check('P5: the buyer\'s "I paid" shows: amount, app, Goods & Services', /Bo says they paid \$61\.80 with Venmo \(Goods & Services\)/.test(r1)
+    && /\$60 \(\$61\.80 with Goods & Services\)/.test(r1), r1);
+  check('P5: Paid with is prefilled from what the buyer said', (await page.inputValue('#xkMethod_p1')) === 'Venmo');
+  check('P5: no Release on an invoice that isn\'t overdue', (await page.locator('.xk-stack[data-stack="p1"] button:has-text("Release the cards")').count()) === 0);
+  await page.click('.xk-stack[data-stack="p1"] button:has-text("Mark paid")'); await wait(800);
+  const mp = await page.evaluate(() => window.__mockLog.filter(l => l.op === 'mark_order_paid').pop().payload);
+  check('P5: Mark paid sends the order and method; buyer emailed', mp.p_order_id === 'o-p1' && mp.p_payment_method === 'Venmo'
+    && notes.some(n => /order-notify-now/.test(n.url) && n.body.order_id === 'o-p1'));
+  check('P5: after Mark paid the row asks for tracking', await page.isVisible('#xkTrack_p1'));
+  const r2 = (await page.textContent('.xk-stack[data-stack="p2"]')).replace(/\s+/g, ' ');
+  check('P5: overdue invoice says so and offers Release the cards', /Past the pay-by time/.test(r2)
+    && (await page.locator('.xk-stack[data-stack="p2"] button:has-text("Release the cards")').count()) === 1, r2);
+  await page.click('.xk-stack[data-stack="p2"] button:has-text("Release the cards")'); await wait(800);
+  const rel = await page.evaluate(() => window.__mockLog.filter(l => l.op === 'dealer_cancel_order').pop().payload);
+  check('P5: Release cancels for not paid; row says released', rel.p_reason === 'not_paid'
+    && /Released: payment didn't arrive/.test(await page.textContent('.xk-stack[data-stack="p2"]')));
+  await page.click('.xk-stack[data-stack="p3"] button:has-text("Mark shipped")'); await wait(400);
+  check('P5: Mark shipped needs a tracking number', /Add the tracking number/.test(await page.textContent('#xkErr_p3'))
+    && !(await page.evaluate(() => window.__mockLog.some(l => l.op === 'ship_order'))));
+  await page.fill('#xkTrack_p3', '9400111899223');
+  await page.setInputFiles('#xkPhoto_p3', { name: 'env.jpg', mimeType: 'image/jpeg',
+    buffer: Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP////////////////////////////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', 'base64') });
+  await page.click('.xk-stack[data-stack="p3"] button:has-text("Mark shipped")'); await wait(1200);
+  const sh = await page.evaluate(() => window.__mockLog.filter(l => l.op === 'ship_order').pop().payload);
+  const ph = await page.evaluate(() => (window.__mockLog.filter(l => l.op === 'set_order_ship_photo').pop() || {}).payload);
+  check('P5: shipped with carrier and tracking', sh.p_carrier === 'USPS' && sh.p_tracking === '9400111899223');
+  check('P5: package photo goes to the seller\'s own ship folder', ph && /^u1\/ship\/o-p3\/envelope\.jpg$/.test(ph.p_path), JSON.stringify(ph));
+  check('P5: shipped row shows tracking and the photo', /tracking 9400111899223 · package photo added/.test((await page.textContent('.xk-stack[data-stack="p3"]')).replace(/\s+/g, ' ')));
+  check('P5: controls 44px, no sideways scroll', (await small(page, '#xkOverlay .btn, #xkOverlay .show-input')).length === 0 && await noSide(page),
+    JSON.stringify(await small(page, '#xkOverlay .btn, #xkOverlay .show-input')));
+  await page.evaluate(() => xkClosePanel());
+  await page.evaluate(() => openProfile()); await wait(900);
+  check('P5: the host sees Host view on their sale', await page.isVisible('#xeProfileEvents button:has-text("Host view")'));
+  await page.click('#xeProfileEvents button:has-text("Host view")'); await wait(700);
+  const hv = (await page.textContent('#xeHostOverlay')).replace(/\s+/g, ' ');
+  check('P5: host view lists buyers\' paid totals and sellers\' takes', /7 takes · 3 buyers · 2 paid stacks · \$70 paid/.test(hv) && /Bo @Bo_Buys \$5521/.test(hv)
+    && /Tester7 2 of 3\$701/.test(hv) && /doesn't run raffles/.test(hv), hv);
+  check('P5: host view: no sideways scroll', await noSide(page));
+  check('P5: no page errors', s.errors.length === 0, JSON.stringify(s.errors));
+  await s.ctx.close();
 }
 await browser.close();
 console.log(fails ? `${fails} FAILED (${deviceName})` : `all passed (${deviceName})`);

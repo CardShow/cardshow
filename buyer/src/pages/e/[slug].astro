@@ -10,7 +10,7 @@ import { rpc } from '../../lib/api.js';
 import { env } from '../../lib/env.js';
 import { fromQuery, PAGE_SIZE, SORTS, CATEGORIES } from '../../lib/search.js';
 import { logoUrl } from '../../lib/format.js';
-import { PRICE_BANDS, PHASE_LABEL, whenLine, sinceParam, initials } from '../../lib/events.js';
+import { PRICE_BANDS, PHASE_LABEL, whenLine, sinceParam, initials, recordLines } from '../../lib/events.js';
 
 const key = String(Astro.params.slug || '').slice(0, 100);
 const sp = Astro.url.searchParams;
@@ -43,6 +43,11 @@ if (failed) { Astro.locals.cache = 0; Astro.response.status = 503; }
 else if (!found) { Astro.response.status = 404; Astro.locals.cache = 30; }
 
 const sellers: any[] = found ? ev.sellers || [] : [];
+// Shipping records (only sellers with 5+ shipped stacks). Optional: a failed lookup never breaks the page.
+let records: Record<string, any> = {};
+if (found && sellers.length) {
+  try { records = (await rpc('get_seller_stack_records', { p_handles: sellers.map(s => s.handle) })) || {}; } catch { records = {}; }
+}
 const sellerNow = seller ? sellers.find(s => s.handle.toLowerCase() === seller.toLowerCase()) : null;
 const filtered = !!(form.q || form.category || form.graded || seller || band || numbered || autos || since || sort !== 'newest');
 const pages = Math.max(1, Math.ceil((result.total || 0) / PAGE_SIZE));
@@ -116,6 +121,7 @@ const description = found ? `${ev.name} (${tags.join(' ')}): ${ev.cards} cards f
                 <span class="ev-sn">{s.display_name}</span>
                 {s.x?.handle && <span class="ev-sx" data-x-handle>@{s.x.handle}</span>}
                 <span class="ev-sc">{s.cards} {s.cards === 1 ? 'card' : 'cards'}</span>
+                {records[s.handle] && <span class="ev-sr" data-record>{records[s.handle].tracked} of {records[s.handle].shipped} shipped with tracking</span>}
               </a>
             );
           })}
@@ -129,6 +135,9 @@ const description = found ? `${ev.name} (${tags.join(' ')}): ${ev.cards} cards f
               <a class="btn" href={`https://x.com/${encodeURIComponent(sellerNow.x.handle)}`} rel="nofollow noopener" target="_blank" data-x-handle>@{sellerNow.x.handle} on X</a>
               {sellerNow.x.dm_url && <a class="btn" href={`${sellerNow.x.dm_url}&text=${encodeURIComponent(`Hi! I'm looking at your cards in the ${ev.name} sale on CardShow.`)}`} rel="nofollow noopener" target="_blank" data-x-dm>Message on X</a>}
             </p>
+          )}
+          {recordLines(records[sellerNow.handle]).length > 0 && (
+            <ul class="ev-record" data-record>{recordLines(records[sellerNow.handle]).map(t => <li>{t}</li>)}</ul>
           )}
           <HouseRules data={{ rules: sellerNow.rules, payment_kinds: sellerNow.payment_kinds }} />
           {!sellerNow.rules && <p class="muted">This dealer hasn't posted house rules on CardShow. Check their posts on X.</p>}
@@ -169,7 +178,7 @@ const description = found ? `${ev.name} (${tags.join(' ')}): ${ev.cards} cards f
         <div class="notice">{since ? 'Nothing new since your last visit.' : filtered ? 'No cards match. Try fewer filters.'
           : ev.phase === 'upcoming' ? 'Cards show up here as dealers post them.' : 'No cards in this sale on CardShow yet.'}</div>
       )}
-      <div class="grid">{result.results.map((l: any) => <ListingTile l={l} />)}</div>
+      <div class="grid">{result.results.map((l: any) => <ListingTile l={l} taken={ev.kind !== 'bst_thread'} />)}</div>
       {pages > 1 && (
         <nav class="pager" aria-label="Pages">
           {page > 1 ? <a class="btn" href={qs({ page: page - 1 })} rel="prev">← Previous</a> : <span />}
@@ -201,6 +210,9 @@ const description = found ? `${ev.name} (${tags.join(' ')}): ${ev.cards} cards f
     justify-content: center; font-weight: 700; }
   .ev-sn { font-size: 0.85rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ev-sx { font-size: 0.75rem; color: var(--accent); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ev-sr { font-size: 0.7rem; color: var(--good); text-align: center; }
+  .ev-record { list-style: none; margin: 4px 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--good); font-size: 0.9rem; }
+  .ev-record li::before { content: "✓ "; }
   .ev-dx { display: flex; flex-wrap: wrap; gap: 8px; }
   .ev-dx .btn { min-height: 44px; display: inline-flex; align-items: center; color: inherit; }
   .ev-sc { font-size: 0.75rem; color: var(--muted-text, #9aa3c2); }

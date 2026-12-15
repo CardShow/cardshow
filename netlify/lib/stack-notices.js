@@ -1,7 +1,8 @@
 // Stack sale emails (X stack sales step 2, see CLAUDE.md "Take and Stacks"). Reads stack_notices_due(), sends each
 // through Loops and marks it with stack_notice_sent(). Reuses "Hold - Dealer" / "Hold - Buyer" (LOOPS_HOLD_DEALER_ID /
 // LOOPS_HOLD_BUYER_ID): all the text is in the data variables. Kinds:
-//   take               → seller: a buyer took a card
+//   take               → seller: a buyer took a card      } batched per stack: sent once no take has come in for
+//   take_confirmed     → buyer: you took a card             } DIGEST_MS (10 min), one email listing every new take
 //   invoice_requested  → seller: the buyer asked for their total
 //   released           → the other side: a take was let go (or, to the buyer, the card sold at the table)
 //   ended              → buyer: nothing left in their stack
@@ -18,21 +19,30 @@ function itemsText(n) {
   return items.map(i => `${i.card?.stock_code ? i.card.stock_code + ' · ' : ''}${i.card?.title || 'Card'} · ${money(i.price_cents)}`).join('\n');
 }
 
-// → { templateEnv, vars } or null when nobody is emailed.
+const DIGEST_MS = 10 * 60 * 1000;
+const TAKE_KINDS = new Set(['take', 'take_confirmed']);
+
+// → { templateEnv, vars } or null when nobody is emailed. n.cards (takes batched together) wins over n.card.
 function compose(n) {
   const dealer = n.dealer?.display_name || n.dealer?.handle || 'The seller';
   const buyer = n.buyer_name || 'A buyer';
   const xb = n.buyer_x_handle ? ` (@${n.buyer_x_handle} on X)` : '';
   const tag = n.event?.hashtags?.[0] ? `#${n.event.hashtags[0]}` : 'your stack sale';
   const card = n.card?.title || 'a card';
+  const batch = (n.cards || []).filter(Boolean);
+  const many = batch.length > 1;
+  const tookWhat = many ? `${batch.length} cards` : card;
+  const tookList = (many ? batch : [n.card].filter(Boolean)).map(c => `${c.stock_code ? c.stock_code + ' · ' : ''}${c.title || 'Card'} · ${money(c.price_cents)}`).join('\n');
+  const tookCents = (many ? batch : [n.card].filter(Boolean)).reduce((a, c) => a + Number(c.price_cents || 0), 0);
   const count = Number(n.held_count || 0);
   const stackLine = `${count} ${count === 1 ? 'card' : 'cards'} · ${money(Number(n.subtotal_cents || 0))}`;
   if (n.to === 'dealer') {
     const vars = { cardList: itemsText(n), buyerName: n.buyer_name || '', buyerContact: n.buyer_contact || '', buyerNote: '',
                    holdEnds: n.event?.ends_at ? whenText(n.event.ends_at) : '', actionUrl: `${SITE()}/app`, actionLabel: 'Open your stacks' };
     if (n.kind === 'take') return { templateEnv: 'LOOPS_HOLD_DEALER_ID', vars: { ...vars,
-      headline: `${buyer} took ${card}`,
-      message: `${buyer}${xb} took ${card} for ${money(n.card?.price_cents)} in ${tag}. Their stack: ${stackLine}. Send the invoice from Stacks in the CardShow app when they ask or when the sale ends.` } };
+      cardList: tookList || vars.cardList,
+      headline: `${buyer} took ${tookWhat}`,
+      message: `${buyer}${xb} took ${tookWhat} for ${money(tookCents)} in ${tag}. Their stack: ${stackLine}. Send the invoice from Stacks in the CardShow app when they ask or when the sale ends.` } };
     if (n.kind === 'invoice_requested') return { templateEnv: 'LOOPS_HOLD_DEALER_ID', vars: { ...vars,
       headline: `${buyer} is ready to pay`,
       message: `${buyer}${xb} asked for their total in ${tag} (${stackLine}). Open Stacks in the CardShow app, check shipping and tap Send invoice.` } };
@@ -42,6 +52,10 @@ function compose(n) {
     return null;
   }
   const vars = { cardList: itemsText(n), actionUrl: `${SITE()}/account#stacks`, actionLabel: 'See your stack' };
+  if (n.kind === 'take_confirmed') return { templateEnv: 'LOOPS_HOLD_BUYER_ID', vars: { ...vars,
+    cardList: tookList || vars.cardList,
+    headline: `You took ${tookWhat} from ${dealer}`,
+    message: `You took ${tookWhat} for ${money(tookCents)} in ${tag}. They're held for you until the sale ends. Your stack from ${dealer}: ${stackLine}. When you're done, ask for your total on your CardShow account; ${dealer} sends it with shipping and you pay them directly. CardShow doesn't charge you anything.` } };
   if (n.kind === 'released') return { templateEnv: 'LOOPS_HOLD_BUYER_ID', vars: { ...vars,
     headline: `${card} came off your stack`,
     message: `${card} is no longer in your stack from ${dealer} (${tag}). It may have sold at their table, or they let it go. You haven't been charged.` } };
@@ -55,14 +69,34 @@ function compose(n) {
 async function runStackNotices(db, { stackId = null, fetchImpl = fetch, budgetMs = 8000, now = () => Date.now(), log = console } = {}) {
   const started = now();
   const out = { due: 0, emailed: 0, skipped: 0, failed: 0, waiting: 0 };
-  const { data: due, error } = await db.rpc('stack_notices_due', { p_limit: 100, p_stack_id: stackId });
+  const { data: due, error } = await db.rpc('stack_notices_due', { p_limit: 300, p_stack_id: stackId });
   if (error) throw new Error(`stack_notices_due: ${error.message}`);
   const key = process.env.LOOPS_API_KEY;
+  // Takes: one email per stack and side, once no new take has come in for DIGEST_MS.
+  const groups = new Map();
+  const list = [];
   for (const n of due || []) {
+    if (!TAKE_KINDS.has(n.kind)) { list.push({ n, ids: [n.notice_id] }); continue; }
+    const k = `${n.stack_id}|${n.kind}`;
+    if (!groups.has(k)) { groups.set(k, { n: { ...n, cards: [] }, ids: [], newest: 0 }); list.push(groups.get(k)); }
+    const g = groups.get(k);
+    g.ids.push(n.notice_id);
+    g.newest = Math.max(g.newest, Date.parse(n.notice_at || 0) || 0);
+    const held = (n.items || []).some(i => i.card?.id === n.card?.id && i.status !== 'released');
+    if (n.card && held && !g.n.cards.some(c => c.id === n.card.id)) g.n.cards.push(n.card);
+  }
+  const markAll = async ids => { for (const id of ids) await db.rpc('stack_notice_sent', { p_notice_id: id }); };
+  for (const g of list) {
     if (now() - started > budgetMs) break;
+    const n = g.n;
     out.due += 1;
+    if (TAKE_KINDS.has(n.kind)) {
+      if (g.newest && now() - g.newest < DIGEST_MS) { out.batching = (out.batching || 0) + 1; continue; }
+      if (!n.cards.length) { await markAll(g.ids); out.skipped += 1; continue; }
+      if (n.cards.length === 1) n.card = n.cards[0];
+    }
     const mail = compose(n);
-    if (!mail || !n.email) { await db.rpc('stack_notice_sent', { p_notice_id: n.notice_id }); out.skipped += 1; continue; }
+    if (!mail || !n.email) { await markAll(g.ids); out.skipped += 1; continue; }
     const tid = process.env[mail.templateEnv];
     if (!key || !tid) { out.waiting += 1; log.log?.(`[stack-notices] email not set up (${mail.templateEnv}); kept for later`); continue; }
     try {
@@ -74,10 +108,10 @@ async function runStackNotices(db, { stackId = null, fetchImpl = fetch, budgetMs
       });
       if (!r.ok) { out.failed += 1; continue; }
     } catch { out.failed += 1; continue; }
-    await db.rpc('stack_notice_sent', { p_notice_id: n.notice_id });
+    await markAll(g.ids);
     out.emailed += 1;
   }
   return out;
 }
 
-module.exports = { runStackNotices, compose };
+module.exports = { runStackNotices, compose, DIGEST_MS };

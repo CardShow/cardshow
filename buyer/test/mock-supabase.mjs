@@ -141,6 +141,10 @@ export async function start({ port = 0 } = {}) {
           url: '/e/thfstack26', phase: 'live', cards: 1, starts_at: iso(now - 3600000), ends_at: iso(now + day) }]);
         return send(200, []);
       }
+      if (name === 'get_seller_stack_records') {
+        const hs = (j.p_handles || []).map(h => String(h).toLowerCase());
+        return send(200, hs.includes('dealer_a') ? { dealer_a: { shipped: 24, tracked: 24, usual_days: 2 } } : {});
+      }
       if (name === 'get_seller_x_accounts') {
         const hs = (j.p_handles || []).map(h => String(h).toLowerCase());
         return send(200, hs.includes('dealer_a') ? { dealer_a: X_DEALER_A } : {});
@@ -255,7 +259,7 @@ export async function start({ port = 0 } = {}) {
         return send(200, { ok: true, stack_id: SID, item_id: t.id, expires_at: iso(now + 2 * day), stack: stack() });
       }
       // orders (enough of 20261212120000_marketplace_orders.sql; tests move the dealer's side by editing state.orders)
-      if (['place_order', 'my_orders', 'cancel_order', 'order_received'].includes(name)) {
+      if (['place_order', 'my_orders', 'cancel_order', 'order_received', 'order_buyer_paid'].includes(name)) {
         if (!/tok-buyer/.test(req.headers.authorization || '')) return send(401, { message: 'JWT required' });
         state.orderCalls.push({ name, ...j });
         if (name === 'my_orders') return send(200, state.orders.map(o => ({ ...o, total_cents: o.subtotal_cents + (o.shipping_cents || 0),
@@ -263,6 +267,12 @@ export async function start({ port = 0 } = {}) {
         if (name !== 'place_order') {
           const o = state.orders.find(x => x.id === j.p_order_id);
           if (!o) return send(200, { error: 'not_found' });
+          if (name === 'order_buyer_paid') {
+            if (!['ff', 'gs'].includes(j.p_how)) return send(200, { error: 'bad_how' });
+            const amt = o.subtotal_cents + (o.shipping_cents || 0) + (j.p_how === 'gs' ? (o.payment_fee_cents || 0) : 0);
+            Object.assign(o, { buyer_paid_at: iso(Date.now()), buyer_paid_how: j.p_how, buyer_paid_method: j.p_method, buyer_paid_cents: amt });
+            return send(200, { ok: true, amount_cents: amt });
+          }
           if (name === 'cancel_order') { o.status = 'cancelled'; o.end_reason = 'buyer_cancelled'; all.find(x => x.id === o.listing_ids[0]).listing_status = 'active'; return send(200, { ok: true, status: 'cancelled' }); }
           o.status = 'completed'; return send(200, { ok: true });
         }

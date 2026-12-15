@@ -97,6 +97,8 @@ function xeRenderMine() {
     if (!joined && e.can_join) acts.push(`<button type="button" class="btn btn-primary ig-btn" onclick="xeOpenJoin('${e.slug}')">Join</button>`);
     acts.push(`<a class="ig-link xe-link" href="${_xeSite()}/e/${e.slug}" target="_blank" rel="noopener">Open the ${thread ? 'thread' : 'sale'} page</a>`);
     if (thread && e.thread_url) acts.push(`<a class="ig-link xe-link" href="${_xsEsc(e.thread_url)}" target="_blank" rel="noopener">View the thread on X</a>`);
+    if (!thread && e.host?.handle && typeof currentSeller !== 'undefined' && e.host.handle === currentSeller)
+      acts.push(`<button type="button" class="btn btn-ghost ig-btn" onclick="xeHostView('${e.slug}')">Host view</button>`);
     if (joined) acts.push(`<button type="button" class="ig-link ig-danger xe-link" onclick="xeLeave('${e.slug}')">Leave</button>`);
     const auto = joined && open && _xeAutoAvail ? `<label class="xe-auto"><input type="checkbox" ${e.my_auto_list ? 'checked' : ''}
         onchange="xeSetAutoList('${e.slug}', this.checked, this)"> List my cards from ${thread ? 'this thread' : 'this sale'} automatically
@@ -454,6 +456,7 @@ function xeAdminRender() {
     if (e.status !== 'draft' && !thread) acts.push(`<button type="button" class="btn btn-ghost" onclick="xeCopyJoin('${e.slug}')">Copy join link</button>`);
     if (thread && e.thread_url) acts.push(`<a class="btn btn-ghost" href="${_xsEsc(e.thread_url)}" target="_blank" rel="noopener">Thread on X</a>`);
     acts.push(`<a class="btn btn-ghost" href="${_xeSite()}/e/${e.slug}" target="_blank" rel="noopener">Open page</a>`);
+    if (!thread && e.status !== 'draft') acts.push(`<button type="button" class="btn btn-ghost" onclick="xeHostView('${e.slug}')">Host view</button>`);
     return `<div class="xe-admin-row" data-slug="${_xsEsc(e.slug)}">
       <div class="xe-admin-main">${thread ? '<span class="chip xe-kind">B/S/T thread</span> ' : ''}<b>${_xsEsc(e.name)}</b> <span class="chip xe-status">${_xsEsc(status)}</span>
         <div class="ig-muted">${_xsEsc(_xeTags(e))} · ${_xsEsc(_xeWhen(e))}${e.host?.display_name ? ' · Host ' + _xsEsc(e.host.display_name) : ''}</div>
@@ -722,4 +725,42 @@ function _xeTickNow() {
 function _xeAfterDashLoad() {
   xeRenderHomeSale();
   if (typeof _ss2On !== 'undefined' && _ss2On && _ss2Route === 'inventory' && typeof applyInventoryFilters === 'function') applyInventoryFilters();
+}
+
+
+// ── Host view (X stack sales Phase 5): each buyer's paid total (for raffles the host runs) and each seller's takes and
+// paid stacks. Platform owner or the sale's host (stack_event_host_report). Buyers by name and X handle only.
+async function xeHostView(slug) {
+  const ov = _xeOverlay('xeHostOverlay', 'xeHostTitle');
+  const money = c => '$' + (Number(c || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 });
+  const frame = body => `<div class="modal xs-modal xe-host-modal">
+    <div class="modal-header"><div><div class="modal-player" id="xeHostTitle">Host view</div>
+      <div class="muted small">Paid = the seller marked the stack paid. CardShow doesn't run raffles or drawings; this is for the host's own.</div></div>
+      <button class="modal-close" type="button" onclick="document.getElementById('xeHostOverlay').classList.remove('open')" aria-label="Close">✕</button></div>
+    <div class="modal-body">${body}</div></div>`;
+  ov.innerHTML = frame('<p class="muted">Loading…</p>');
+  ov.classList.add('open');
+  let r;
+  try {
+    const { data, error } = await db.rpc('stack_event_host_report', { p_slug: slug });
+    if (error) throw error;
+    r = data;
+  } catch (e) {
+    const missing = /could not find the function|PGRST202/i.test(String(e && (e.message || e.code) || ''));
+    ov.innerHTML = frame(`<p class="muted">${missing ? 'The host view is being set up.' : 'Couldn\'t load the host view. Try again.'}</p>`);
+    return;
+  }
+  if (!r || r.error) { ov.innerHTML = frame(`<p class="muted">${r && r.error === 'not_allowed' ? 'Only the host can see this.' : 'That sale wasn\'t found.'}</p>`); return; }
+  const tag = r.event?.hashtags?.[0] ? '#' + r.event.hashtags[0] : '';
+  const t = r.totals || {};
+  const buyers = (r.buyers || []).map(b => `<tr><td>${_xsEsc(b.name || 'Buyer')}${b.x_handle ? ` <a class="xe-link" href="https://x.com/${encodeURIComponent(b.x_handle)}" target="_blank" rel="noopener">@${_xsEsc(b.x_handle)}</a>` : ''}</td>
+      <td class="num">${money(b.paid_cents)}</td><td class="num">${b.cards || 0}</td><td class="num">${b.paid_stacks || 0}${b.open_stacks ? ` <span class="muted small">(+${b.open_stacks} open)</span>` : ''}</td></tr>`).join('');
+  const sellers = (r.sellers || []).map(s => `<tr><td>${_xsEsc(s.display_name || s.handle)}</td><td class="num">${s.takes || 0}</td>
+      <td class="num">${s.paid_stacks || 0} of ${s.stacks || 0}</td><td class="num">${money(s.paid_cents)}</td><td class="num">${s.shipped || 0}</td></tr>`).join('');
+  ov.innerHTML = frame(`<p><b>${_xsEsc(r.event?.name || '')}</b> ${_xsEsc(tag)}</p>
+    <p class="xe-host-tot">${t.takes || 0} takes · ${t.buyers || 0} buyers · ${t.paid_stacks || 0} paid stacks · ${money(t.paid_cents)} paid</p>
+    <h3 class="xe-host-h">Buyers</h3>
+    ${buyers ? `<div class="xe-host-scroll"><table class="xe-host-table"><thead><tr><th>Buyer</th><th class="num">Paid</th><th class="num">Cards</th><th class="num">Paid stacks</th></tr></thead><tbody>${buyers}</tbody></table></div>` : '<p class="muted">No takes yet.</p>'}
+    <h3 class="xe-host-h">Sellers</h3>
+    ${sellers ? `<div class="xe-host-scroll"><table class="xe-host-table"><thead><tr><th>Seller</th><th class="num">Takes</th><th class="num">Paid stacks</th><th class="num">Paid</th><th class="num">Shipped</th></tr></thead><tbody>${sellers}</tbody></table></div>` : '<p class="muted">No sellers yet.</p>'}`);
 }

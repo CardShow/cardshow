@@ -39,3 +39,12 @@ export function sinceParam(v, now = Date.now()) {
 
 export const initials = name => String(name || '?').replace(/[^A-Za-z0-9 ]/g, '').split(/\s+/).filter(Boolean).slice(0, 2)
   .map(w => w[0].toUpperCase()).join('') || '?';
+
+// A seller's record from their stacks (get_seller_stack_records; only sellers with 5+ shipped stacks have one).
+// → ["Shipped with tracking: 24 of 24", "Usual time to ship: 2 days"], or [] when there's no record.
+export function recordLines(rec) {
+  if (!rec || !Number(rec.shipped)) return [];
+  const d = Number(rec.usual_days);
+  const days = !Number.isFinite(d) ? '' : d <= 0 ? 'Usually ships within a day' : `Usual time to ship: ${d} ${d === 1 ? 'day' : 'days'}`;
+  return [`Shipped with tracking: ${Number(rec.tracked) || 0} of ${Number(rec.shipped)}`, days].filter(Boolean);
+}

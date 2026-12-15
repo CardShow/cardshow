@@ -39,7 +39,8 @@ const take = compose(rows()[0]);
 check('take → seller email with the X handle, hashtag and stack total', take.templateEnv === 'LOOPS_HOLD_DEALER_ID'
   && take.vars.headline === 'Bo took Wemby Auto' && take.vars.message.includes('@Bo_Buys on X') && take.vars.message.includes('#thfstack26')
   && take.vars.message.includes('2 cards · $55'), JSON.stringify(take));
-check('card list leaves out released takes', take.vars.cardList === 'S-1 · Wemby Auto · $50\nSkenes Base · $5');
+check('card list leaves out released takes', compose(rows()[1]).vars.cardList === 'S-1 · Wemby Auto · $50\nSkenes Base · $5');
+check('take email lists the card that was taken', take.vars.cardList === 'Wemby Auto · $50');
 check('ready to pay → seller', compose(rows()[1]).vars.headline === 'Bo is ready to pay');
 const rel = compose({ ...base, kind: 'released', to: 'buyer' });
 check('released → buyer, nothing charged', rel.templateEnv === 'LOOPS_HOLD_BUYER_ID' && rel.vars.message.includes("haven't been charged"));

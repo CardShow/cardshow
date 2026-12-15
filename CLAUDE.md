@@ -177,6 +177,8 @@ netlify/lib/x-search.js           → X recent search (app bearer token): hashta
 netlify/functions/x-stack-collector.js → Scheduled (every 15 min, needs X_LISTINGS_ENABLED=true + X_BEARER_TOKEN): joined sellers' stack sale posts and their thread replies → listing_imports, within X_DAILY_BUDGET_USD
 supabase/migrations/20270102120000_x_stacks_listing.sql → X stack sales Phase 4: B/S/T threads (stack_events.kind 'bst_thread', root_post_id, x_bst_cursors, x_bst_thread_save / x_bst_thread_add, x_set_bst_opt_in), inventory.open_to_trade, X listing rules in ig_import_list_items, per-sale auto-list (stack_event_set_auto_list) — see "Phase 4" under "X stack sales"
 netlify/lib/x-post-reader.js      → X stack sales Phase 4: reading an X post's text (prices in order, grid labels, sale / trade / looking for, SOLD/SPF, promos, shipping text), CardSight only for slabs and $50+ posts
+supabase/migrations/20270103120000_x_stacks_invoices.sql → X stack sales Phase 5: "I paid" (order_buyer_paid), overdue stack invoices kept for the seller to release, envelope photo (set_order_ship_photo), seller record (get_seller_stack_records), host view (stack_event_host_report), take confirmation emails — see "Phase 5" under "X stack sales"
+netlify/functions/order-ship-photo.js → POST {order_id} with a session: a 10-minute signed link to the seller's package photo, for that order's buyer (or seller) only
 netlify/functions/x-stack-admin.js → Platform owner POST {action:'status'|'collect'}: Admin → Stack sales → "Reading posts from X" and Check X now
 buyer/src/lib/houseRules.js / buyer/src/components/HouseRules.astro → "House rules" card on /d/<handle> (and the event hub from Phase 2); same lines as xsRulesLines() in js/x-stacks.js
 docs/ebay-integration-plan.md     → eBay backlog plan: comps, cross-listing, two-way delisting (not started)
@@ -521,6 +523,8 @@ Then `supabase/migrations/20270101120000_x_stacks_collector.sql` (Phase 3: readi
 after it). Until it runs the collector fails with a run error and "From X" says it's being set up. Check query returns 8.
 Then `supabase/migrations/20270102120000_x_stacks_listing.sql` (Phase 4: B/S/T threads, listing cards from X posts). Until it runs the collector's
 targets call still works (no threads), X imports list with the Instagram defaults, and the thread controls say they couldn't save. Check query returns 7.
+Then `supabase/migrations/20270103120000_x_stacks_invoices.sql` (Phase 5: paying, shipping, seller record, host view). Until it runs, "I paid", the
+package photo and the host view fail with a plain message, stack invoices still expire at their pay-by time, and pages show no shipping record. Check query returns 6.
 
 Required for Instagram listings (see "Instagram posts to listings"), after the marketplace migrations and the Show Mode
 sales migration: `supabase/migrations/20261219120000_ig_listings.sql`. Until it runs, Profile → Instagram listings says it's being
@@ -8417,7 +8421,57 @@ ig-add, ig-intake, ig-sync, x-stack-collector, x-stacks / ig-import e2e. Not run
 **Not built here:** weekly thread finding for trusted hosts (waiting on Stephen's list), house rules suggested from an X bio, the sponsor on
 the thread page (decided off), a "wants" feature, trade-only cards on the marketplace (decided off), Take in threads (by design).
 
-**Next:** Phase 5 of the spec.
+### Phase 5 — paying, shipping, the seller's record, the host view (session 2026-12-15)
+Most of the spec's Phase 5 (Take, Stacks, invoice → order, mark paid, ship) was built in step 2 ("Take and Stacks" above). This closes the rest.
+**Migration `20270103120000_x_stacks_invoices.sql`** (after Phase 4; re-runnable; check query returns 6):
+- `orders`: `buyer_paid_at`, `buyer_paid_how` ('ff' | 'gs'), `buyer_paid_method`, `buyer_paid_cents`, `ship_photo_path`. `order_events` kind `buyer_paid`;
+  `stack_notices` kind `take_confirmed`. Settings `stack_overdue_days` (7), `stack_record_min` (5).
+- **"I paid"** `order_buyer_paid(order, how, method)` (buyer, invoice still open): amount = total, plus the seller's G&S fee for 'gs'; can be changed;
+  the seller is emailed once. Nothing is sold until the seller taps Mark paid (`mark_order_paid`, unchanged).
+- **Overdue:** a stack invoice (`source 'x_stack'`) no longer expires at `pay_by`. It reads `overdue: true` and the seller can **Release the cards**
+  (`dealer_cancel_order(order, 'not_paid')`: back on sale, buyer emailed). After `pay_by` + 7 days it expires on its own (`_order_status`,
+  `expire_orders`). Trigger `listing_reservations_stack_extend` adds those days to every 'stack' reservation so the 5-minute sweep doesn't free
+  the cards first (invoices already out were extended by the migration). Buy now orders are unchanged.
+- **Package photo** `set_order_ship_photo(order, path)` (seller, paid/shipped): path must be `<seller>/ship/<order>/<file>` in `card-captures` and
+  uploaded already. `order_ship_photo_service(order, user)` (service role) gives the path to that order's buyer or seller only; the buyer gets a
+  10-minute signed link from `netlify/functions/order-ship-photo.js` (assistant tokens refused). `_order_json` says only `has_ship_photo`.
+  Tracking was already required by `ship_order`.
+- **Stage** `_stack_stage()`: open → invoiced → paid → shipped → delivered (or cancelled), in `_stack_json` (`stage`) with the order's payment,
+  overdue, tracking and photo fields.
+- **Seller record** `get_seller_stack_records(handles[])` (anon): per seller with 5+ shipped stack orders, `{shipped, tracked, usual_days}` (median
+  paid → shipped, rounded). Shown on the hub (dealer tile "24 of 24 shipped with tracking", dealer box) and the storefront ("Shipped with tracking:
+  24 of 24 · Usual time to ship: 2 days"); `recordLines()` in `buyer/src/lib/events.js`.
+- **Host view** `stack_event_host_report(slug)` (platform owner or `host_seller_id`): buyers by name and X handle (never contact or email) with paid
+  total, cards and paid stacks; sellers with takes, paid stacks, paid total, shipped; totals. "Paid" = marked paid by the seller.
+- **Take confirmation:** trigger `stack_items_take_notice` queues `take_confirmed` to the buyer. `stack_notices_due` adds `notice_at`.
+
+**Emails:** `netlify/lib/stack-notices.js` batches takes: one email per stack and side once no take has come in for 10 minutes (`DIGEST_MS`):
+seller "Bo took 3 cards" with the list, buyer "You took 3 cards from Dealer A" (held until the sale ends, how to get the total). Takes let go
+before then are left out. `order-notices.js`: seller "Bo says they paid $61.80 with PayPal (Goods & Services)"; for stacks, buyer emails for paid,
+shipped (tracking, photo note) and released for no payment.
+
+**Buyer site:** `/account` → Your orders: a stack invoice shows the cards, shipping, **Friends & Family / Goods & Services** with both totals, each
+payment handle with **Copy** and a pay link carrying the chosen amount, the seller's note, an overdue warning, and **I paid** (which app, from the
+seller's methods). Shipped orders with a photo get **See the package photo**. Your stacks says the stage (`stackStageText()`). Tiles on the hub, and
+on storefronts for cards held in a live sale (`listing_take_state`), say **Taken** instead of On hold (`ListingTile` prop `taken`).
+
+**Seller app** (`js/x-stack-stacks.js`): after the invoice the Stacks row shows the stage chip; invoiced: total (and with G&S), what the buyer says
+they paid, Paid with (prefilled) + **Mark paid**, **Release the cards** when overdue; paid: carrier, tracking (required), optional package photo
+(resized, uploaded to the seller's folder) + **Mark shipped**; shipped / delivered / released lines. Home's Stacks card also shows "N waiting for
+payment · N to ship" when nothing is open. Home "Needs you" (`xkNeedsRows()`, hooked into `_ss2RenderNeeds`): buyers who say they paid, buyers
+asking for their total, new takes since the seller last opened Stacks (`xkSeen:<handle>`), invoices past pay-by, and stacks to ship (only with the
+marketplace switch off; otherwise the Orders row counts them). **Host view** (`xeHostView()` in `js/x-stack-events.js`): Admin → Stack sales
+rows, and Profile → Stack sales for the sale's host.
+
+**Tests:** `x-stacks-invoices.test.sh` (35 SQL checks + a two-session race: two Takes at once, the first wins), `x-stacks-invoices.test.mjs` (19:
+batching, emails, the photo link), `x-stack-events.e2e.mjs` +18 P5 checks, `buyer/test/site.e2e.mjs` +7 (invoice, I paid, photo, records), all on
+iPhone 13, Pixel 7, Desktop Chrome. `x-stacks-take.test.sh` passes 47/47 with this migration loaded too; `stack-notices.test.mjs` updated (the
+take email lists the new takes).
+
+**Not built:** "I paid" for Buy now orders in the UI (the function accepts any open order), reminders to pay before the deadline, a buyer-facing
+copy of the host view, and Phase 6 (event end, deleted posts).
+
+**Next:** Phase 6 of the spec.
 
 ## Dealer storefront (session 2026-12-09)
 Every seller has a public page of their listed cards at **getcardshow.com/d/<handle>** (the buyer site's storefront,
