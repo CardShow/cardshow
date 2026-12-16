@@ -14,6 +14,9 @@ const _igsBusy = {};
 function _igsOn() { return typeof _igrOn === 'function' && _igrOn(); }
 function _igsEsc(s) { return typeof _igrEsc === 'function' ? _igrEsc(s) : String(s ?? ''); }
 function _igsMoney(c) { return typeof _igrMoney === 'function' ? _igrMoney(c) : '$' + (c / 100); }
+// X imports (stack sales, Phase 6) use the same notices; only the wording differs.
+function _igsIsX(n) { return /^x_/.test(String(n && n.source || '')); }
+function _igsWhere(n) { return _igsIsX(n) ? 'X' : 'Instagram'; }
 function _igsPlural(n, w) { return `${n} ${w}${n === 1 ? '' : 's'}`; }
 function _igsCardIdx(id) { return (typeof inventory !== 'undefined' ? inventory : []).findIndex(c => c && c._dbId === id); }
 
@@ -42,16 +45,16 @@ function _igsText(n) {
   const k = (n.cards || []).length;
   const open = _igsOpenCards(n).length;
   switch (n.kind) {
-    case 'post_deleted': return { title: `Your Instagram post was deleted, so ${_igsPlural(k, 'listing')} ${k === 1 ? 'was' : 'were'} taken down`,
+    case 'post_deleted': return { title: `Your ${_igsWhere(n)} post was deleted, so ${_igsPlural(k, 'listing')} ${k === 1 ? 'was' : 'were'} taken down`,
       meta: 'The cards are still in your inventory. Re-list them?' };
-    case 'post_sold': return { title: `Your Instagram post says ${_igsPlural(k, 'card')} sold, so ${k === 1 ? 'it\'s' : 'they\'re'} off sale`,
+    case 'post_sold': return { title: `Your ${_igsWhere(n)} post says ${_igsPlural(k, 'card')} sold, so ${k === 1 ? 'it\'s' : 'they\'re'} off sale`,
       meta: open ? 'Log the sale so your report is right' : 'All logged' };
-    case 'price_updated': return { title: `Price updated from your Instagram post on ${_igsPlural(k, 'card')}`,
+    case 'price_updated': return { title: `Price updated from your ${_igsWhere(n)} post on ${_igsPlural(k, 'card')}`,
       meta: 'Your post has a new price, so the asking price changed' };
-    case 'mark_post_sold': return { title: `${_igsPlural(k, 'card')} from your Instagram post sold`,
+    case 'mark_post_sold': return { title: `${_igsPlural(k, 'card')} from your ${_igsWhere(n)} post sold`,
       meta: 'Mark your post sold so buyers don\'t ask about it' };
   }
-  return { title: 'Update from your Instagram post', meta: '' };
+  return { title: `Update from your ${_igsWhere(n)} post`, meta: '' };
 }
 
 // Rows for Home → Needs you (seller-shell.js).
@@ -78,7 +81,7 @@ function _igsCardLine(n, c) {
 function _igsNoticeHTML(n) {
   const t = _igsText(n);
   const busy = _igsBusy[n.id];
-  const post = n.permalink ? `<a class="mk-link" href="${_igsEsc(n.permalink)}" target="_blank" rel="noopener">View on Instagram</a>` : '';
+  const post = n.permalink ? `<a class="mk-link" href="${_igsEsc(n.permalink)}" target="_blank" rel="noopener">View on ${_igsWhere(n)}</a>` : '';
   const open = _igsOpenCards(n).length;
   let actions = '';
   if (n.kind === 'post_deleted') {
@@ -104,7 +107,8 @@ function _igsNoticeHTML(n) {
 function igSyncHTML() {
   const list = igSyncNotices();
   if (!list.length) return '';
-  return `<div class="igs-section"><div class="ss2-card-title">Updates from your Instagram posts</div>${list.map(_igsNoticeHTML).join('')}</div>`;
+  const where = list.every(_igsIsX) ? 'X posts' : list.some(_igsIsX) ? 'posts' : 'Instagram posts';
+  return `<div class="igs-section"><div class="ss2-card-title">Updates from your ${where}</div>${list.map(_igsNoticeHTML).join('')}</div>`;
 }
 
 async function _igsAfter(reloadInventory) {

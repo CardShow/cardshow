@@ -91,6 +91,10 @@
   schedule = "*/15 * * * *"
 
 # Instagram listings Phase 6: daily check that dealers' posts are still up and their captions unchanged.
+# X stack sales Phase 6: are sellers' X posts in live sales still up (deleted → untaken listings come down).
+[functions."x-stack-source-check"]
+  schedule = "47 11 * * *"
+
 [functions."ig-listing-source-check"]
   schedule = "37 10 * * *"
 

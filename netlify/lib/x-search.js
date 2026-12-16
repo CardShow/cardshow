@@ -106,6 +106,36 @@ async function search({ query, sinceId = null, startTime = null, maxResults = 10
   return { posts: Array.isArray(body.data) ? body.data : [], media, meta: body.meta || {} };
 }
 
+// Phase 6: are these posts still up? GET /2/tweets?ids= (up to 100). X bills each post it returns. A post X says is
+// "not found" was deleted (or its account is gone); anything else it can't show (protected, suspended) is unknown.
+// Returns { found: [ids], deleted: [ids], unknown: [ids] }.
+const LOOKUP_API = 'https://api.x.com/2/tweets';
+async function lookupPosts(ids, { bearer = process.env.X_BEARER_TOKEN, fetchImpl = fetch } = {}) {
+  const want = [...new Set((ids || []).map(String).filter(id => /^[0-9]{1,25}$/.test(id)))].slice(0, 100);
+  if (!want.length) return { found: [], deleted: [], unknown: [] };
+  const qs = new URLSearchParams({ ids: want.join(','), 'tweet.fields': 'id' });
+  let r;
+  try {
+    r = await fetchImpl(`${LOOKUP_API}?${qs}`, { headers: { Authorization: `Bearer ${bearer}` }, signal: AbortSignal.timeout(8000) });
+  } catch (e) { throw new Error(`X lookup failed: ${e.message}`); }
+  if (r.status === 401 || r.status === 403) throw new XAuthError(`X refused the app's token (${r.status})`);
+  if (r.status === 429) {
+    const reset = Number(r.headers && r.headers.get && r.headers.get('x-rate-limit-reset')) || null;
+    throw new XRateLimitError('X rate limit reached', reset ? new Date(reset * 1000).toISOString() : null);
+  }
+  let body = null;
+  try { body = await r.json(); } catch { body = null; }
+  if (!r.ok || !body) throw new Error(`X lookup answered ${r.status}`);
+  const found = new Set((Array.isArray(body.data) ? body.data : []).map(p => String(p.id)));
+  const deleted = new Set();
+  for (const e of (Array.isArray(body.errors) ? body.errors : [])) {
+    const id = String(e.resource_id || e.value || '');
+    if (!want.includes(id) || found.has(id)) continue;
+    if (/resource-not-found/.test(String(e.type || '')) || /not found/i.test(String(e.title || ''))) deleted.add(id);
+  }
+  return { found: [...found], deleted: [...deleted], unknown: want.filter(id => !found.has(id) && !deleted.has(id)) };
+}
+
 // The post's full text (long posts from X Premium accounts come in note_tweet).
 function postText(p) { return (p.note_tweet && p.note_tweet.text) || p.text || ''; }
 
@@ -143,4 +173,4 @@ function permalink(username, id) { return `https://x.com/${cleanUser(username)}/
 
 module.exports = { API, MAX_QUERY, POST_CENTS, MEDIA_HOST_RE, XAuthError, XRateLimitError, budgetCents,
   orGroups, hashtagQueries, threadQueries, bstQueries, quotedId, newerId, olderId, search, postText, isRetweet, photoUrls, hasHashtag,
-  permalink, cleanTag, cleanUser };
+  permalink, cleanTag, cleanUser, lookupPosts, LOOKUP_API };

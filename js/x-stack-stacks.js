@@ -245,12 +245,15 @@ function xkNeedsRows(mk) {
   const seen = Number(localStorage.getItem(_xkSeenKey()) || 0);
   const fresh = _xkOpen().reduce((a, s) => a + (s.items || []).filter(i => i.status === 'held' && Date.parse(i.taken_at) > seen).length, 0);
   const asked = _xkOpen().filter(s => s.invoice_requested_at).length;
+  // Phase 6: the sale ended with cards still in these stacks and nobody asked yet.
+  const ended = _xkOpen().filter(s => s.event?.phase === 'ended' && !s.invoice_requested_at).length;
   const said = _xkStacks.filter(s => s.stage === 'invoiced' && s.order?.buyer_paid_at).length;
   const overdue = _xkStacks.filter(s => s.stage === 'invoiced' && s.order?.overdue && !s.order?.buyer_paid_at).length;
   const ship = _xkStacks.filter(s => s.stage === 'paid').length;
   const pl = (n, one, many) => n === 1 ? one : many;
   if (said) out.push({ n: said, title: `${said} ${pl(said, 'buyer says they paid', 'buyers say they paid')}`, meta: 'Check it arrived, then mark it paid', js: 'xkOpenPanel()', urgent: true });
   if (asked) out.push({ n: asked, title: `${asked} ${pl(asked, 'buyer wants their total', 'buyers want their total')}`, meta: 'Send the invoice', js: 'xkOpenPanel()' });
+  if (ended) out.push({ n: ended, title: `The sale ended: ${ended} ${pl(ended, 'stack needs', 'stacks need')} an invoice`, meta: 'Send invoices so buyers can pay', js: 'xkOpenPanel()', urgent: true });
   if (fresh) out.push({ n: fresh, title: `${fresh} new ${pl(fresh, 'take', 'takes')} in your stack sales`, meta: 'See who took what', js: 'xkOpenPanel()' });
   if (overdue) out.push({ n: overdue, title: `${overdue} stack ${pl(overdue, 'invoice is', 'invoices are')} past the pay-by time`, meta: 'Remind them or release the cards', js: 'xkOpenPanel()' });
   if (ship && !mk) out.push({ n: ship, title: `${ship} ${pl(ship, 'stack', 'stacks')} to ship`, meta: 'Add tracking', js: 'xkOpenPanel()' });

@@ -56,6 +56,12 @@ exports.handler = async () => {
     catch (e) { console.error('[expire-listing-reservations] order emails:', e.message); orderNotices = { error: e.message }; }
     if (orderNotices && (orderNotices.due || orderNotices.error)) console.log('[expire-listing-reservations] order emails', JSON.stringify(orderNotices));
   }
+  // Stack sales that just ended (20270104120000): untaken cards of sellers who chose take_down come off sale, open
+  // stacks get one end reminder each side. Missing before that migration: logged, the rest carries on.
+  let salesEnded = null;
+  const endRes = await db.rpc('stack_events_end_service');
+  if (endRes.error) console.warn('[expire-listing-reservations] stack_events_end_service:', endRes.error.message);
+  else { salesEnded = endRes.data; if (salesEnded && salesEnded.events) console.log('[expire-listing-reservations] sales ended', JSON.stringify(salesEnded)); }
   // Stack sales (20261231120000): takes whose hold ended come off their stack; then the stack emails.
   let stackNotices = null;
   const stRes = await db.rpc('expire_stacks');
@@ -70,5 +76,5 @@ exports.handler = async () => {
   try { feedNotices = await sendShowFeedNotices(db, { budgetMs: 4000 }); }
   catch (e) { feedNotices = { error: e.message }; }
   if (feedNotices && feedNotices.due) console.log('[expire-listing-reservations] show feed emails', JSON.stringify(feedNotices));
-  return { statusCode: 200, body: JSON.stringify({ expired: data, offers_ended: offersEnded, orders_ended: ordersEnded, notices, offerNotices, orderNotices, stackNotices, feedNotices }) };
+  return { statusCode: 200, body: JSON.stringify({ expired: data, offers_ended: offersEnded, orders_ended: ordersEnded, sales_ended: salesEnded, notices, offerNotices, orderNotices, stackNotices, feedNotices }) };
 };

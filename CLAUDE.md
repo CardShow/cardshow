@@ -179,6 +179,8 @@ supabase/migrations/20270102120000_x_stacks_listing.sql → X stack sales Phase 
 netlify/lib/x-post-reader.js      → X stack sales Phase 4: reading an X post's text (prices in order, grid labels, sale / trade / looking for, SOLD/SPF, promos, shipping text), CardSight only for slabs and $50+ posts
 supabase/migrations/20270103120000_x_stacks_invoices.sql → X stack sales Phase 5: "I paid" (order_buyer_paid), overdue stack invoices kept for the seller to release, envelope photo (set_order_ship_photo), seller record (get_seller_stack_records), host view (stack_event_host_report), take confirmation emails — see "Phase 5" under "X stack sales"
 netlify/functions/order-ship-photo.js → POST {order_id} with a session: a 10-minute signed link to the seller's package photo, for that order's buyer (or seller) only
+supabase/migrations/20270104120000_x_stacks_sync.sql → X stack sales Phase 6: deleted-post check list (x_sync_due_service / x_sync_checked_service), sale end (stack_events_end_service: after-sale take-down, one end reminder per open stack), set_after_sale — see "Phase 6" under "X stack sales"
+netlify/functions/x-stack-source-check.js → Scheduled (daily 11:47 UTC, needs X_LISTINGS_ENABLED=true + X_BEARER_TOKEN): are sellers' X posts in live sales still up; deleted → untaken listings come down
 netlify/functions/x-stack-admin.js → Platform owner POST {action:'status'|'collect'}: Admin → Stack sales → "Reading posts from X" and Check X now
 buyer/src/lib/houseRules.js / buyer/src/components/HouseRules.astro → "House rules" card on /d/<handle> (and the event hub from Phase 2); same lines as xsRulesLines() in js/x-stacks.js
 docs/ebay-integration-plan.md     → eBay backlog plan: comps, cross-listing, two-way delisting (not started)
@@ -525,6 +527,8 @@ Then `supabase/migrations/20270102120000_x_stacks_listing.sql` (Phase 4: B/S/T t
 targets call still works (no threads), X imports list with the Instagram defaults, and the thread controls say they couldn't save. Check query returns 7.
 Then `supabase/migrations/20270103120000_x_stacks_invoices.sql` (Phase 5: paying, shipping, seller record, host view). Until it runs, "I paid", the
 package photo and the host view fail with a plain message, stack invoices still expire at their pay-by time, and pages show no shipping record. Check query returns 6.
+Then `supabase/migrations/20270104120000_x_stacks_sync.sql` (Phase 6: deleted posts, sale end; after the Instagram sync migration too). Until it runs, the daily
+X check and the 5-minute job's sale-end step log that their functions are missing, and the "When a sale ends" setting doesn't save. Check query returns 4.
 
 Required for Instagram listings (see "Instagram posts to listings"), after the marketplace migrations and the Show Mode
 sales migration: `supabase/migrations/20261219120000_ig_listings.sql`. Until it runs, Profile → Instagram listings says it's being
@@ -8471,7 +8475,34 @@ take email lists the new takes).
 **Not built:** "I paid" for Buy now orders in the UI (the function accepts any open order), reminders to pay before the deadline, a buyer-facing
 copy of the host view, and Phase 6 (event end, deleted posts).
 
-**Next:** Phase 6 of the spec.
+### Phase 6 — keeping it in sync (session 2026-12-16)
+**Migration `20270104120000_x_stacks_sync.sql`** (after Phase 5 and `20261225120000_ig_listings_sync.sql`; re-runnable; check query returns 4):
+- **Deleted posts:** `x_sync_due_service(limit)` (service role): X imports with cards on CardShow (`_ig_sync_cards`), in a sale that has started and isn't past
+  its end + grace hours, not known deleted, not checked in 20 hours. `x_sync_checked_service(ids)` marks them checked. A deleted post goes through the
+  Instagram Phase 6 function `ig_sync_post_deleted_service()`: active (untaken) listings delisted (reason `source_deleted`), cards kept, a `post_deleted`
+  notice with Re-list; taken (reserved) cards stay with their buyer. `ig_sync_notices()` now returns the import's `source`.
+- **Sold elsewhere:** nothing new; a sold card isn't a public listing, so it leaves the hub, its count and the sale's search at once (tested).
+- **After-sale setting:** `seller_house_rules.after_sale` ('keep' default | 'take_down'), set by `set_after_sale(value)` (`rules_needed` without stack sale
+  rules); `my_house_rules()` returns it. Not part of the public rules.
+- **Sale end:** `stack_events_end_service()` (service role), once per stack sale (`stack_events.end_processed_at`) after `ends_at` or End now, for sales that
+  ended in the last 30 days: sellers with 'take_down' get their untaken sale listings delisted (reason `event_ended`); every open stack with held cards gets
+  one `end_reminder` stack notice to each side (unique index per stack and side). Takes stay held through the grace hours as before. Threads are skipped.
+
+**Jobs:** `netlify/functions/x-stack-source-check.js` (daily 11:47 UTC; needs `X_LISTINGS_ENABLED=true`, `X_BEARER_TOKEN`): `GET /2/tweets?ids=` 100 at a time
+(`lookupPosts()` in `x-search.js`); X's "Not Found" error = deleted, other errors (protected, suspended) = unknown, left for the next day. Each post X returns
+counts in `x_api_usage` ($0.005); stops at the daily budget, on a refused token (`x_auth`) or rate limit. `expire-listing-reservations.js` runs
+`stack_events_end_service()` before `expire_stacks()`.
+**Emails** (`stack-notices.js`): `end_reminder` to the buyer ("#tag has ended: your stack from Dealer A", how to get the total, held until end + grace); to the
+seller one email per sale listing every buyer still waiting ("#tag ended: send 2 invoices"). Skipped (marked sent) when the stack was invoiced since.
+**App:** Stack sale rules dialog → "When a sale ends · Cards nobody took: Stay for sale on my storefront / Come off sale" (saved with `set_after_sale` after the
+rules). Home → Needs you: "The sale ended: N stacks need an invoice" (open stacks of ended sales nobody asked about). X post notices say "Your X post was deleted…",
+"View on X", "Updates from your X posts" (`js/ig-sync.js`, platform from `source`).
+**Buyer site:** `/e/<slug>` of an ended stack sale: "Sale ended · see what's left (N cards still for sale)" linking to the grid (`#evCards`), "Claims are closed…".
+**Tests:** `x-stacks-sync.test.sh` (28 SQL checks), `x-stacks-sync.test.mjs` (19: lookup, daily check, budget, token, 5-minute job order, reminder emails),
+`x-stack-events.e2e.mjs` +9 P6 checks, `buyer/test/site.e2e.mjs` +1 (all on iPhone 13, Pixel 7, Desktop Chrome). Unchanged: Phase 5 SQL (36) and node, collector,
+listing, ig-sync SQL / node / e2e.
+**Not checked live:** X's lookup answer for a deleted post (built from X's documented "resource-not-found" error), and the daily job on a real sale.
+**Not built:** the optional "Sold out, see what's left" reply on X (v1 never posts), Phase 7 (reply takes, invites, host self-serve).
 
 ## Dealer storefront (session 2026-12-09)
 Every seller has a public page of their listed cards at **getcardshow.com/d/<handle>** (the buyer site's storefront,

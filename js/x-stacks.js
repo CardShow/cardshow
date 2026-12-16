@@ -100,6 +100,9 @@ async function xsOpenInProfile() {
   await xsLoad();
 }
 
+// Phase 6: what happens to cards nobody took when a sale ends ('keep' or 'take_down'). Not part of the public rules.
+let _xsAfterSale = 'keep';
+
 async function xsLoad() {
   try {
     const [acc, rules] = await Promise.all([db.rpc('x_my_account'), db.rpc('my_house_rules')]);
@@ -108,6 +111,7 @@ async function xsLoad() {
     _xsAccount = acc.data?.account || null;
     _xsRules = rules.data?.rules || null;
     _xsKinds = rules.data?.payment_kinds || [];
+    _xsAfterSale = rules.data?.after_sale || 'keep';
   } catch (e) {
     _xsUnavailable = true;
   }
@@ -259,6 +263,14 @@ async function xsOpenRules() {
         <label class="or-row"><span class="or-label">Most cards in one stack</span>
           <input type="number" class="show-input" name="max_cards" min="1" max="500" step="1" inputmode="numeric" value="${r.max_cards_per_stack ?? ''}" placeholder="No limit"></label>
 
+        <div class="xs-h">When a sale ends</div>
+        <label class="or-row"><span class="or-label">Cards nobody took</span>
+          <select class="show-input" name="after_sale" id="xsAfterSale">
+            <option value="keep" ${_xsAfterSale !== 'take_down' ? 'selected' : ''}>Stay for sale on my storefront</option>
+            <option value="take_down" ${_xsAfterSale === 'take_down' ? 'selected' : ''}>Come off sale</option>
+          </select></label>
+        <div class="ig-muted">Only you see this. Cards buyers took stay held for them either way.</div>
+
         <div class="xs-h">What buyers see</div>
         <ul class="xs-preview" id="xsPreviewList"></ul>
         <div class="mo-err" id="xsRulesErr" role="alert"></div>
@@ -352,6 +364,12 @@ async function xsSaveRules(e) {
     if (error) throw error;
     if (data?.error) { err.textContent = data.error === 'not_a_seller' ? 'Only seller accounts can do this.' : 'Check the highlighted field and try again.'; return; }
     _xsRules = data.rules;
+    const after = document.getElementById('xsAfterSale')?.value || 'keep';
+    if (after !== _xsAfterSale) {
+      const res = await db.rpc('set_after_sale', { p_value: after });
+      if (!res.error && res.data?.ok) _xsAfterSale = after;
+      else console.warn('[x-stacks] after-sale setting', res.error || res.data);
+    }
     xsCloseRules();
     showToast('Stack sale rules saved');
     xsRenderProfile();
@@ -398,4 +416,4 @@ document.addEventListener('keydown', e => {
       && !document.getElementById('ordPayOverlay')?.classList.contains('open')) xsCloseRules();
 });
 
-function xsReset() { _xsAccount = undefined; _xsRules = undefined; _xsKinds = []; _xsUnavailable = false; xsCloseRules(); }
+function xsReset() { _xsAccount = undefined; _xsRules = undefined; _xsKinds = []; _xsAfterSale = 'keep'; _xsUnavailable = false; xsCloseRules(); }

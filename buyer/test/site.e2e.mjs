@@ -225,6 +225,13 @@ try {
     res.status() === 200 && /buy \/ sell \/ trade thread/.test(bstHead) && !/claim word/.test(bstHead)
     && (await page.getAttribute('.ev-join a', 'href')) === 'https://x.com/GotdemCards/status/2132088413994074562'
     && (await page.locator('a[href*="join_event"]').count()) === 0);
+  res = await page.goto(BASE + '/e/thfstack25');
+  const endHead = await page.textContent('.ev-head');
+  check('ended sale: "Sale ended · see what\'s left" with the cards still for sale, claims closed, no join link',
+    res.status() === 200 && /Sale ended · see what's left/.test(endHead) && /2 cards still for sale/.test(endHead)
+    && /Claims are closed/.test(endHead) && !/claim word/.test(endHead) && /Ended /.test(endHead)
+    && (await page.getAttribute('.ev-ended a', 'href')) === '#evCards' && (await page.locator('#evCards').count()) === 1
+    && (await page.locator('a[href*="join_event"]').count()) === 0, endHead);
   await page.goto(BASE + '/e/thfstack26?seller=dealer_b');
   check('hub: a dealer with no rules says so', /hasn't posted house rules/.test(await page.textContent('.ev-dealer')));
   await page.goto(BASE + '/e/thfstack26');

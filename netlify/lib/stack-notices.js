@@ -6,6 +6,8 @@
 //   invoice_requested  → seller: the buyer asked for their total
 //   released           → the other side: a take was let go (or, to the buyer, the card sold at the table)
 //   ended              → buyer: nothing left in their stack
+//   end_reminder       → the sale ended with cards in the stack (Phase 6): the buyer is told how to get their total;
+//                        the seller gets one email per sale listing every buyer still waiting for an invoice
 // The invoice itself goes out as the order's 'confirmed' email (order-notices.js). Without LOOPS_API_KEY or an
 // email's id nothing is marked sent.
 
@@ -20,6 +22,13 @@ function itemsText(n) {
 }
 
 const DIGEST_MS = 10 * 60 * 1000;
+
+// When the sale's takes are let go: its end plus the grace hours ("Dec 18, 5:00 PM PT").
+function holdEndText(n) {
+  const end = Date.parse(n.event?.ends_at || '');
+  if (!Number.isFinite(end)) return '';
+  return whenText(new Date(end + Number(n.event?.grace_hours || 0) * 3600000).toISOString());
+}
 const TAKE_KINDS = new Set(['take', 'take_confirmed']);
 
 // → { templateEnv, vars } or null when nobody is emailed. n.cards (takes batched together) wins over n.card.
@@ -46,6 +55,15 @@ function compose(n) {
     if (n.kind === 'invoice_requested') return { templateEnv: 'LOOPS_HOLD_DEALER_ID', vars: { ...vars,
       headline: `${buyer} is ready to pay`,
       message: `${buyer}${xb} asked for their total in ${tag} (${stackLine}). Open Stacks in the CardShow app, check shipping and tap Send invoice.` } };
+    if (n.kind === 'end_reminder') {
+      const stacks = (n.stacks || [n]).filter(Boolean);
+      const lines = stacks.map(x => `${x.buyer_name || 'A buyer'}${x.buyer_x_handle ? ` (@${x.buyer_x_handle})` : ''} · ${Number(x.held_count || 0)} ${Number(x.held_count) === 1 ? 'card' : 'cards'} · ${money(Number(x.subtotal_cents || 0))}`);
+      const k = stacks.length;
+      return { templateEnv: 'LOOPS_HOLD_DEALER_ID', vars: { ...vars,
+        cardList: lines.join('\n'), holdEnds: holdEndText(n),
+        headline: `${tag} ended: send ${k === 1 ? 'your invoice' : `${k} invoices`}`,
+        message: `${tag} has ended. ${k === 1 ? 'One buyer has' : `${k} buyers have`} cards waiting for an invoice. Open Stacks in the CardShow app, check shipping and tap Send invoice. Takes are held for them${holdEndText(n) ? ` until ${holdEndText(n)}` : ''}.` } };
+    }
     if (n.kind === 'released') return { templateEnv: 'LOOPS_HOLD_DEALER_ID', vars: { ...vars,
       headline: `${buyer} let ${card} go`,
       message: `${buyer} let ${card} go, so it's back on sale in ${tag}.` } };
@@ -59,6 +77,9 @@ function compose(n) {
   if (n.kind === 'released') return { templateEnv: 'LOOPS_HOLD_BUYER_ID', vars: { ...vars,
     headline: `${card} came off your stack`,
     message: `${card} is no longer in your stack from ${dealer} (${tag}). It may have sold at their table, or they let it go. You haven't been charged.` } };
+  if (n.kind === 'end_reminder') return { templateEnv: 'LOOPS_HOLD_BUYER_ID', vars: { ...vars,
+    headline: `${tag} has ended: your stack from ${dealer}`,
+    message: `${tag} has ended. Your stack from ${dealer}: ${stackLine}. Ask for your total on your CardShow account, or wait for ${dealer} to send it; it comes with shipping and you pay them directly. Your cards are held for you${holdEndText(n) ? ` until ${holdEndText(n)}` : ''}. CardShow doesn't charge you anything.` } };
   if (n.kind === 'ended') return { templateEnv: 'LOOPS_HOLD_BUYER_ID', vars: { ...vars,
     headline: `Your stack from ${dealer} is empty`,
     message: `Nothing is left in your stack from ${dealer} in ${tag}, so it's closed. You haven't been charged.`,
@@ -76,6 +97,18 @@ async function runStackNotices(db, { stackId = null, fetchImpl = fetch, budgetMs
   const groups = new Map();
   const list = [];
   for (const n of due || []) {
+    // End reminders: skip stacks invoiced (or emptied) since; the seller's are grouped into one email per sale.
+    if (n.kind === 'end_reminder') {
+      if (n.status !== 'open') { await db.rpc('stack_notice_sent', { p_notice_id: n.notice_id }); out.skipped += 1; continue; }
+      if (n.to === 'dealer') {
+        const k = `end|${n.event?.id || ''}|${n.dealer?.handle || ''}|${n.email || ''}`;
+        if (!groups.has(k)) { groups.set(k, { n: { ...n, stacks: [] }, ids: [] }); list.push(groups.get(k)); }
+        const g = groups.get(k);
+        g.ids.push(n.notice_id); g.n.stacks.push(n);
+        continue;
+      }
+      list.push({ n, ids: [n.notice_id] }); continue;
+    }
     if (!TAKE_KINDS.has(n.kind)) { list.push({ n, ids: [n.notice_id] }); continue; }
     const k = `${n.stack_id}|${n.kind}`;
     if (!groups.has(k)) { groups.set(k, { n: { ...n, cards: [] }, ids: [], newest: 0 }); list.push(groups.get(k)); }
@@ -114,4 +147,4 @@ async function runStackNotices(db, { stackId = null, fetchImpl = fetch, budgetMs
   return out;
 }
 
-module.exports = { runStackNotices, compose, DIGEST_MS };
+module.exports = { runStackNotices, compose, DIGEST_MS, holdEndText };

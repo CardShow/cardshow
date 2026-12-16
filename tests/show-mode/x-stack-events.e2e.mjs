@@ -33,13 +33,16 @@ const extra = `;(() => { const orig = window.supabase.createClient; window.supab
       'stack_event_leave', 'stack_event_add_listings', 'stack_event_remove_listings', 'list_stack_events', 'stack_event_save',
       'dealer_stacks', 'send_stack_invoice', 'release_stack_item', 'x_import_upload', 'ig_my_imports',
       'x_set_bst_opt_in', 'x_bst_thread_add', 'stack_event_set_auto_list', 'x_bst_thread_save',
-      'mark_order_paid', 'dealer_cancel_order', 'ship_order', 'set_order_ship_photo', 'stack_event_host_report'];
+      'mark_order_paid', 'dealer_cancel_order', 'ship_order', 'set_order_ship_photo', 'stack_event_host_report',
+      'set_after_sale', 'ig_sync_notices'];
     if (!known.includes(n)) return rpc(n, a);
     window.__mockLog.push({ table: 'rpc', op: n, payload: a });
     const s = st(); let data;
     const ev = k => s.events.find(e => e.slug === String(k || '').toLowerCase().replace(/^#/, '') || (e.hashtags || []).includes(String(k).toLowerCase().replace(/^#/, '')));
     if (n === 'x_my_account') data = { account: s.acc };
-    if (n === 'my_house_rules') data = { rules: s.rules, payment_kinds: [] };
+    if (n === 'my_house_rules') data = { rules: s.rules, payment_kinds: [], after_sale: s.afterSale || 'keep' };
+    if (n === 'set_after_sale') { s.afterSale = a.p_value; data = { ok: true, after_sale: a.p_value }; }
+    if (n === 'ig_sync_notices') data = s.notices || [];
     if (n === 'set_house_rules') { s.rules = a.p_rules; data = { ok: true, rules: a.p_rules }; }
     if (n === 'my_stack_events') data = { auto_list_available: !!s.autoAvail, events: s.events.filter(e => (e.status === 'live' && e.kind !== 'bst_thread') || s.members[e.slug]?.u1).map(e => ({ ...pub(s, e),
       my_status: s.members[e.slug]?.u1 || null, my_cards: (s.cards[e.slug] || []).length, my_auto_list: !!(s.auto || {})[e.slug],
@@ -542,6 +545,45 @@ const live = { id: 'ev1', slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['
     && /Tester7 2 of 3\$701/.test(hv) && /doesn't run raffles/.test(hv), hv);
   check('P5: host view: no sideways scroll', await noSide(page));
   check('P5: no page errors', s.errors.length === 0, JSON.stringify(s.errors));
+  await s.ctx.close();
+}
+// ── Phase 6: sale ended, deleted X post, after-sale setting ──
+{
+  const ended = { id: 'ev1', slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['thfstack26'], kind: 'stack', status: 'live', phase: 'ended',
+    starts_at: new Date(Date.now() - 3 * 864e5).toISOString(), ends_at: new Date(Date.now() - 3600e3).toISOString() };
+  const ev = { slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['thfstack26'], phase: 'ended' };
+  const stacks = [{ id: 'e1', status: 'open', stage: 'open', buyer_name: 'Bo', buyer_contact: 'bo@example.test', event: ev,
+    items: [{ id: 'z1', status: 'held', price_cents: 1200, taken_at: new Date(Date.now() - 2 * 864e5).toISOString(), card: { title: 'Wemby Auto' } }] }];
+  const notices = [{ id: 'nx1', import_id: 'i1', kind: 'post_deleted', source: 'x_hashtag', permalink: 'https://x.com/dealer_x/status/501',
+    created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    cards: [{ id: 'c1', title: 'A One', status: 'Available', listing_status: 'delisted', price: 10 }] }];
+  const s = await setup({ xe: { acc: { username: 'dealer_x' }, rules: { claim_word: 'take', shipping_rules: [{ name: 'PWE', max_cards: 3, cents: 100 }] }, events: [ended], members: { thfstack26: { u1: 'joined' } },
+    cards: { thfstack26: [] }, stacks, notices } });
+  const { page } = s;
+  await page.evaluate(() => { localStorage.setItem('xkSeen:' + currentSeller, String(Date.now())); location.hash = '#/s/home'; }); await wait(900);
+  await page.evaluate(() => typeof igReviewLoad === 'function' && igReviewLoad()); await wait(600);
+  await page.evaluate(() => typeof ss2Refresh === 'function' && ss2Refresh()); await wait(600);
+  const needs = ((await page.textContent('#ss2HomeNeeds').catch(() => '')) || '').replace(/\s+/g, ' ');
+  check('P6: Needs you: the sale ended and a stack needs an invoice', /The sale ended: 1 stack needs an invoice/.test(needs), needs);
+  check('P6: Needs you: the X post was deleted and its listing came down', /Your X post was deleted, so 1 listing was taken down/.test(needs), needs);
+  await page.evaluate(() => { location.hash = '#/s/import/review'; }); await wait(1200);
+  const rev = ((await page.textContent('#igReviewRoot').catch(() => '')) || '').replace(/\s+/g, ' ');
+  check('P6: review screen: "Updates from your X posts", View on X, Re-list', /Updates from your X posts/.test(rev) && /View on X/.test(rev)
+    && /Re-list it/.test(rev) && !/Instagram post/.test(rev), rev.slice(0, 300));
+  await page.evaluate(() => xsOpenRules()); await wait(700);
+  check('P6: rules dialog: "When a sale ends", cards stay for sale by default', await page.isVisible('#xsAfterSale')
+    && (await page.inputValue('#xsAfterSale')) === 'keep' && /Only you see this/.test(await page.textContent('#xsRulesForm')));
+  check('P6: the after-sale choice isn\'t in what buyers see', !/storefront|off sale/i.test(await page.textContent('#xsPreviewList')));
+  await page.selectOption('#xsAfterSale', 'take_down');
+  await page.click('#xsRulesSave'); await wait(900);
+  const saveErr = await page.textContent('#xsRulesErr').catch(() => '');
+  const sa = await page.evaluate(() => (window.__mockLog.filter(l => l.op === 'set_after_sale').pop() || {}).payload);
+  check('P6: saving sends set_after_sale take_down', sa && sa.p_value === 'take_down', JSON.stringify(sa) + ' ' + saveErr);
+  await page.evaluate(() => xsOpenRules()); await wait(600);
+  check('P6: reopened, the dialog shows Come off sale', (await page.inputValue('#xsAfterSale')) === 'take_down');
+  check('P6: select 44px, no sideways scroll', (await small(page, '#xsAfterSale')).length === 0 && await noSide(page));
+  await page.evaluate(() => xsCloseRules());
+  check('P6: no page errors', s.errors.length === 0, JSON.stringify(s.errors));
   await s.ctx.close();
 }
 await browser.close();
