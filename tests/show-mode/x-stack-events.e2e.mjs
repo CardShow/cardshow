@@ -34,7 +34,7 @@ const extra = `;(() => { const orig = window.supabase.createClient; window.supab
       'dealer_stacks', 'send_stack_invoice', 'release_stack_item', 'x_import_upload', 'ig_my_imports',
       'x_set_bst_opt_in', 'x_bst_thread_add', 'stack_event_set_auto_list', 'x_bst_thread_save',
       'mark_order_paid', 'dealer_cancel_order', 'ship_order', 'set_order_ship_photo', 'stack_event_host_report',
-      'set_after_sale', 'ig_sync_notices'];
+      'set_after_sale', 'ig_sync_notices', 'stack_claim_on_x'];
     if (!known.includes(n)) return rpc(n, a);
     window.__mockLog.push({ table: 'rpc', op: n, payload: a });
     const s = st(); let data;
@@ -91,6 +91,18 @@ const extra = `;(() => { const orig = window.supabase.createClient; window.supab
     if (n === 'ship_order') { if (String(a.p_tracking || '').length < 4) data = { error: 'missing_tracking' };
       else { const k = byOrder(a.p_order_id); k.stage = 'shipped'; Object.assign(k.order, { status: 'shipped', carrier: a.p_carrier, tracking_number: a.p_tracking }); data = { ok: true, status: 'shipped' }; } }
     if (n === 'set_order_ship_photo') { const k = byOrder(a.p_order_id); k.order.has_ship_photo = true; k.order.photo_path = a.p_path; data = { ok: true, has_ship_photo: true }; }
+    if (n === 'stack_claim_on_x') {
+      const h = String(a.p_x_handle || '').trim().replace(/^@/, '');
+      if (!/^[A-Za-z0-9_]{1,15}$/.test(h)) data = { error: 'bad_x_handle' };
+      else if (h.toLowerCase() === 'dealer_x') data = { error: 'own_handle' };
+      else { const linked = h.toLowerCase() === 'fan_f'; const id = 'kx' + ((s.stacks || []).length + 1);
+        (s.stacks ||= []).push({ id, status: 'open', stage: 'open', buyer_name: '@' + h, buyer_contact: '@' + h + ' on X', buyer_x_handle: h,
+          buyer_linked: linked, claim_url: linked ? null : '/k/abcd1234efgh5678', x_claims: a.p_listing_ids.length,
+          event: { slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['thfstack26'] },
+          items: a.p_listing_ids.map((x, j) => ({ id: id + 'i' + j, status: 'held', source: 'x_claim', price_cents: 1000, card: { title: 'Card ' + x } })) });
+        data = { ok: true, stack_id: id, buyer_linked: linked, claim_url: linked ? null : '/k/abcd1234efgh5678', x_handle: h, claimed: a.p_listing_ids, skipped: [] }; }
+    }
+    if (n === 'send_stack_invoice' && (s.stacks || []).find(x => x.id === a.p_stack_id)?.buyer_linked === false) { put(s); return Promise.resolve({ data: { error: 'buyer_not_linked', claim_url: '/k/abcd1234efgh5678' }, error: null }); }
     if (n === 'stack_event_host_report') data = s.hostReport || { error: 'not_allowed' };
     if (n === 'x_import_upload') { (s.xImports ||= []).push(a); data = { ok: true, import: { id: a.p_import_id, source: 'upload', status: 'received',
       image_count: a.p_images.length, permalink: a.p_permalink, created_at: new Date().toISOString() } }; }
@@ -420,6 +432,52 @@ const live = { id: 'ev1', slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['
   await page.evaluate(() => { location.hash = '#/s/home'; }); await wait(900);
   check('Stacks: nothing open → no Home card', !(await page.isVisible('#xkHomeStacks')));
   check('Stacks: no page errors', s.errors.length === 0, JSON.stringify(s.errors));
+  await s.ctx.close();
+}
+// ── Claimed on X: the seller records a claim made in an X reply ──
+{
+  const s = await setup({ xe: { acc: { username: 'dealer_x' }, rules: { claim_word: 'take' }, events: [live], members: { thfstack26: { u1: 'joined' } },
+    cards: { thfstack26: ['c1', 'c2'] }, stacks: [] } });
+  const { page } = s;
+  await page.evaluate(() => { location.hash = '#/s/home'; }); await wait(900);
+  await page.waitForSelector('#xeHomeSale button:has-text("Record a claim from X")', { timeout: 5000 }).catch(() => {});
+  check('Claim: Home live-sale card has "Record a claim from X"', await page.isVisible('#xeHomeSale button:has-text("Record a claim from X")'));
+  await page.evaluate(() => { const c = inventory.find(x => x._dbId === 'c2'); if (c) c.ListingStatus = 'reserved'; });
+  await page.click('#xeHomeSale button:has-text("Record a claim from X")'); await wait(700);
+  const dt = (await page.textContent('#xkClaimOverlay')).replace(/\s+/g, ' ');
+  check('Claim: dialog lists the cards in the sale; a held card is marked taken and can\'t be ticked',
+    /Dylan Crews/.test(dt) && /Elly De La Cruz/.test(dt) && /taken/.test(dt) && await page.isDisabled('#xkClaimList input[value="c2"]'), dt.slice(0, 300));
+  await page.click('#xkClaimSave'); await wait(300);
+  check('Claim: needs a handle', /Type their X handle/.test(await page.textContent('#xkClaimErr')));
+  await page.fill('#xkClaimHandle', '@dealer_x'); await page.check('#xkClaimList input[value="c1"]'); await page.click('#xkClaimSave'); await wait(600);
+  check('Claim: the seller\'s own handle is refused', /your own X account/.test(await page.textContent('#xkClaimErr')));
+  await page.fill('#xkClaimHandle', '@Bo_Buys'); await page.click('#xkClaimSave'); await wait(800);
+  const call = await page.evaluate(() => window.__mockLog.filter(l => l.op === 'stack_claim_on_x').pop().payload);
+  check('Claim: sends the ticked cards and the handle', JSON.stringify(call.p_listing_ids) === '["c1"]' && call.p_x_handle === '@Bo_Buys', JSON.stringify(call));
+  const done = (await page.textContent('#xkClaimOverlay')).replace(/\s+/g, ' ');
+  check('Claim: held, with the claim link to reply with', /Held for @Bo_Buys/.test(done) && /1 card is in @Bo_Buys's stack/.test(done)
+    && (await page.inputValue('#xkClaimLink')).endsWith('/k/abcd1234efgh5678'), done);
+  const href = decodeURIComponent(await page.getAttribute('#xkClaimOverlay a:has-text("Reply on X")', 'href'));
+  check('Claim: Reply on X carries the link and the hashtag', /@Bo_Buys got it: 1 card held for you/.test(href) && /\/k\/abcd1234efgh5678/.test(href) && /#thfstack26/.test(href), href);
+  check('Claim: the card shows as held in the app', await page.evaluate(() => inventory.find(x => x._dbId === 'c1').ListingStatus === 'reserved'));
+  check('Claim: controls 44px, no sideways scroll', (await small(page, '#xkClaimOverlay .btn, #xkClaimOverlay .show-input')).length === 0 && await noSide(page),
+    JSON.stringify(await small(page, '#xkClaimOverlay .btn, #xkClaimOverlay .show-input')));
+  await page.click('#xkClaimOverlay button:has-text("Record another")'); await wait(700);
+  await page.evaluate(() => { const c = inventory.find(x => x._dbId === 'c2'); if (c) c.ListingStatus = 'active'; });
+  await page.evaluate(() => xkOpenClaim('thfstack26')); await wait(700);
+  await page.fill('#xkClaimHandle', 'fan_f'); await page.check('#xkClaimList input[value="c2"]'); await page.click('#xkClaimSave'); await wait(800);
+  const linked = (await page.textContent('#xkClaimOverlay')).replace(/\s+/g, ' ');
+  check('Claim: a handle with a connected CardShow account: already theirs, no link', /already theirs/.test(linked) && !(await page.isVisible('#xkClaimLink')), linked);
+  await page.evaluate(() => xkCloseClaim()); await wait(200);
+  await page.evaluate(() => xkOpenPanel()); await wait(900);
+  const pt = (await page.textContent('#xkOverlay')).replace(/\s+/g, ' ');
+  check('Claim: Stacks says the unlinked stack waits for the buyer to open their link', /Claimed on X · waiting for @Bo_Buys to open their link/.test(pt), pt.slice(0, 400));
+  check('Claim: Stacks has Record a claim from X while a sale is live', await page.isVisible('#xkOverlay button:has-text("Record a claim from X")'));
+  const r2 = decodeURIComponent(await page.getAttribute('.xk-stack[data-stack="kx1"] a:has-text("Reply on X")', 'href'));
+  check('Claim: the stack\'s Reply on X carries the claim link', /\/k\/abcd1234efgh5678/.test(r2), r2);
+  await page.click('.xk-stack[data-stack="kx1"] button:has-text("Send invoice")'); await wait(700);
+  check('Claim: Send invoice before they open the link explains why', /haven't opened their claim link/.test(await page.textContent('#xkErr_kx1')));
+  check('Claim: no page errors', s.errors.length === 0, JSON.stringify(s.errors));
   await s.ctx.close();
 }
 // ── Phase 4: B/S/T threads, automatic listing per sale (seller), new thread (owner) ──

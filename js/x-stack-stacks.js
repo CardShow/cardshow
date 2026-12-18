@@ -87,6 +87,11 @@ function xkOpenPanel() {
 function _xkXLink(h) { return h ? `<a class="xe-link" href="https://x.com/${encodeURIComponent(h)}" target="_blank" rel="noopener">@${_xsEsc(h)}</a>` : ''; }
 function _xkReply(s) {
   if (!s.buyer_x_handle) return '';
+  if (s.buyer_linked === false && s.claim_url) {
+    const n0 = Number(s.held_count || 0), url = _xkClaimUrl(s.claim_url);
+    return `<button type="button" class="btn btn-ghost" onclick="xkCopyClaim('${_xsEsc(url)}')">Copy link</button>
+      <a class="btn btn-ghost" href="https://x.com/intent/post?text=${encodeURIComponent(_xkClaimPost(s.buyer_x_handle, url, n0, s.event))}" target="_blank" rel="noopener">Reply on X</a>`;
+  }
   const n = Number(s.held_count || 0);
   const tag = s.event?.hashtags?.[0] ? ' #' + s.event.hashtags[0] : '';
   const text = s.status === 'invoiced'
@@ -104,7 +109,7 @@ function xkRenderPanel() {
   let body;
   if (_xkUnavailable) body = '<p class="muted">Stacks are being set up.</p>';
   else if (list === undefined) body = '<p class="muted">Loading…</p>';
-  else if (!list.length) body = '<p class="muted">No stacks yet. When a buyer taps Take on one of your cards in a live sale, it shows here.</p>';
+  else if (!list.length) body = '<p class="muted">No stacks yet. When a buyer taps Take on one of your cards in a live sale, or you record a claim from X, it shows here.</p>';
   else body = list.map(s => {
     const tag = s.event?.hashtags?.[0] ? '#' + s.event.hashtags[0] : (s.event?.name || 'Stack sale');
     const held = (s.items || []).filter(i => i.status === 'held' || i.status === 'invoiced');
@@ -114,7 +119,7 @@ function xkRenderPanel() {
     const est = s.shipping_estimate_cents;
     const head = `<div class="xk-head"><b>${_xsEsc(s.buyer_name || 'Buyer')}</b> ${_xkXLink(s.buyer_x_handle)}
         <span class="xe-status chip">${_xsEsc(tag)}</span>${s.invoice_requested_at && open ? ' <span class="xe-status chip xk-asked">Asked for total</span>' : ''}</div>
-      <span class="muted small">${_xsEsc(s.buyer_contact || '')}</span>`;
+      <span class="muted small">${s.buyer_linked === false ? 'Claimed on X · waiting for @' + _xsEsc(s.buyer_x_handle || '') + ' to open their link' : _xsEsc(s.buyer_contact || '')}</span>`;
     if (!open) return _xkAfterInvoice(s, head, items);
     return `<div class="xe-row xk-stack" data-stack="${_xsEsc(s.id)}">${head}
       <ul class="xk-items">${items}</ul>
@@ -132,7 +137,8 @@ function xkRenderPanel() {
   }).join('');
   ov.innerHTML = `<div class="modal xs-modal xk-modal">
     <div class="modal-header"><div><div class="modal-player" id="xkTitle">Stacks</div>
-      <div class="muted small">Cards buyers took in your stack sales. Send each buyer their total; they pay you directly.</div></div>
+      <div class="muted small">Cards buyers took in your stack sales. Send each buyer their total; they pay you directly.</div>
+      ${_xkLiveSales().length ? '<button type="button" class="btn btn-ghost xk-claim-btn" onclick="xkOpenClaim()">Record a claim from X</button>' : ''}</div>
       <button class="modal-close" type="button" onclick="xkClosePanel()" aria-label="Close">✕</button></div>
     <div class="modal-body xe-events">${body}</div>
   </div>`;
@@ -246,7 +252,7 @@ function xkNeedsRows(mk) {
   const fresh = _xkOpen().reduce((a, s) => a + (s.items || []).filter(i => i.status === 'held' && Date.parse(i.taken_at) > seen).length, 0);
   const asked = _xkOpen().filter(s => s.invoice_requested_at).length;
   // Phase 6: the sale ended with cards still in these stacks and nobody asked yet.
-  const ended = _xkOpen().filter(s => s.event?.phase === 'ended' && !s.invoice_requested_at).length;
+  const ended = _xkOpen().filter(s => s.event?.phase === 'ended' && !s.invoice_requested_at && s.buyer_linked !== false).length;
   const said = _xkStacks.filter(s => s.stage === 'invoiced' && s.order?.buyer_paid_at).length;
   const overdue = _xkStacks.filter(s => s.stage === 'invoiced' && s.order?.overdue && !s.order?.buyer_paid_at).length;
   const ship = _xkStacks.filter(s => s.stage === 'paid').length;
@@ -282,7 +288,7 @@ async function _xkNotifyStack(stackId) {
 
 const XK_ERRORS = {
   shipping_required: 'Enter the shipping you\'ll charge (0 for free).', bad_shipping: 'Shipping must be $0 to $1,000.',
-  empty: 'Nothing is left in this stack.', not_open: 'This stack was already invoiced.', not_found: 'That stack is gone.',
+  empty: 'Nothing is left in this stack.', buyer_not_linked: 'They haven\'t opened their claim link yet. Reply on X with it; once they sign in you can send the invoice.', not_open: 'This stack was already invoiced.', not_found: 'That stack is gone.',
 };
 async function xkSendInvoice(stackId, btn) {
   const inp = document.getElementById('xkShip_' + stackId);
@@ -337,7 +343,132 @@ async function xkRelease(itemId, btn) {
       r.apply(this, arguments);
       _xkStacks = undefined; _xkLoadedAt = 0; _xkUnavailable = false;
       const b = document.getElementById('xkHomeStacks'); if (b) { b.innerHTML = ''; b.style.display = 'none'; }
-      xkClosePanel();
+      xkClosePanel(); xkCloseClaim();
     };
   }
 })();
+
+// ── Claimed on X: the seller records that a buyer claimed cards in an X reply ─────────────────────────────────────
+// stack_claim_on_x(listing ids, X handle). The cards are held for that buyer like a Take (first one wins). A handle that
+// belongs to a CardShow account with that X account connected goes straight into that buyer's stack; anyone else gets
+// a claim link (/k/<code>) the seller replies with on X, and the buyer opens it to add the stack to their account.
+let _xkClaimSlug = null, _xkClaimInSale = new Set();
+const XK_CLAIM_ERRORS = {
+  bad_x_handle: 'That doesn\'t look like an X handle. Use letters, numbers and _ only.',
+  own_handle: 'That\'s your own X account.', no_cards: 'Tick the cards they claimed.', too_many: 'Pick 20 cards or fewer at a time.',
+  not_a_seller: 'Sign in with your seller account.', not_signed_in: 'Sign in again.',
+};
+const XK_CLAIM_SKIP = {
+  taken: 'already taken', not_in_live_sale: 'not in a live sale', different_sales: 'in a different sale',
+  unavailable: 'not on sale', no_price: 'no asking price', not_found: 'not found',
+};
+function xkCloseClaim() { document.getElementById('xkClaimOverlay')?.classList.remove('open'); }
+function _xkLiveSales() { return typeof _xeJoinedLive === 'function' ? _xeJoinedLive() : []; }
+async function xkOpenClaim(slug) {
+  const live = _xkLiveSales();
+  if (!slug) slug = live[0]?.slug;
+  const ev = live.find(e => e.slug === slug);
+  const ov = _xeOverlay('xkClaimOverlay', 'xkClaimTitle');
+  if (!ev) {
+    ov.innerHTML = `<div class="modal xs-modal" style="max-width:480px"><div class="modal-body"><p class="muted">Claims on X can be recorded while one of your stack sales is live.</p>
+      <div class="modal-actions"><button type="button" class="btn btn-ghost" onclick="xkCloseClaim()">Close</button></div></div></div>`;
+    ov.classList.add('open'); return;
+  }
+  _xkClaimSlug = slug;
+  ov.innerHTML = '<div class="modal xs-modal" style="max-width:520px"><div class="modal-body"><div class="ig-muted">Loading…</div></div></div>';
+  ov.classList.add('open');
+  _xkClaimInSale = new Set();
+  try {
+    const { data, error } = await db.from('stack_event_listings').select('inventory_id').eq('event_id', ev.id);
+    if (!error) (data || []).forEach(r => _xkClaimInSale.add(r.inventory_id));
+  } catch (_) {}
+  const cards = (typeof _xeListedCards === 'function' ? _xeListedCards() : []).filter(c => _xkClaimInSale.has(c._dbId));
+  const picker = live.length > 1 ? `<label class="xk-ship">Sale <select class="show-input" id="xkClaimSale" onchange="xkOpenClaim(this.value)">${
+    live.map(e => `<option value="${_xsEsc(e.slug)}" ${e.slug === slug ? 'selected' : ''}>${_xsEsc(e.name)}</option>`).join('')}</select></label>` : '';
+  ov.innerHTML = `<div class="modal xs-modal" style="max-width:560px;text-align:left">
+    <div class="modal-header">
+      <div><div class="modal-player" id="xkClaimTitle">Record a claim from X</div>
+      <div class="mh-sub">Someone claimed cards in a reply on X? Tick them and type their X handle. The cards are held for them, so nobody else can take them.</div></div>
+      <button class="modal-close" type="button" onclick="xkCloseClaim()" aria-label="Close">✕</button>
+    </div>
+    <div class="modal-body">
+      ${picker}
+      <label class="xk-claim-field">Their X handle
+        <input class="show-input" type="text" id="xkClaimHandle" placeholder="@handle" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      ${cards.length ? `<input type="search" class="show-input" id="xkClaimSearch" placeholder="Search your cards in ${_xsEsc(_xeTags(ev))}" oninput="xkFilterClaim()" autocomplete="off" style="margin-top:10px">
+      <div class="xe-cards" id="xkClaimList">${cards.map(c => {
+        const taken = c.ListingStatus !== 'active';
+        return `<label class="drop-pref-opt xe-card${taken ? ' xk-taken' : ''}" data-text="${_xsEsc(((c.StockCode || '') + ' ' + (c['Card Title'] || '')).toLowerCase())}">
+        <input type="checkbox" value="${c._dbId}" ${taken ? 'disabled' : ''}>
+        <span>${c.StockCode ? `<b>${_xsEsc(c.StockCode)}</b> ` : ''}${_xsEsc(c['Card Title'] || '')} <span class="ig-muted">$${Number(c.Price || 0)}${taken ? ' · taken' : ''}</span></span></label>`; }).join('')}</div>`
+      : '<p class="ig-muted">You have no cards in this sale yet. Add cards to the sale first.</p>'}
+      <div class="mo-err" id="xkClaimErr" role="alert"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" onclick="xkCloseClaim()">Cancel</button>
+        ${cards.length ? '<button type="button" class="btn btn-primary" id="xkClaimSave" onclick="xkSaveClaim()">Hold for them</button>' : ''}
+      </div>
+    </div></div>`;
+  setTimeout(() => document.getElementById('xkClaimHandle')?.focus(), 50);
+}
+function xkFilterClaim() {
+  const q = (document.getElementById('xkClaimSearch')?.value || '').trim().toLowerCase();
+  document.querySelectorAll('#xkClaimList .xe-card').forEach(el => { el.style.display = !q || el.dataset.text.includes(q) ? '' : 'none'; });
+}
+function _xkClaimUrl(path) { return path ? (typeof _xeSite === 'function' ? _xeSite() : 'https://getcardshow.com') + path : ''; }
+function _xkClaimPost(handle, url, n, ev) {
+  const tag = ev?.hashtags?.[0] ? ' #' + ev.hashtags[0] : '';
+  return `@${handle} got it: ${n} ${n === 1 ? 'card' : 'cards'} held for you. Open this to see your stack and pay when the sale ends: ${url}${tag}`;
+}
+async function xkSaveClaim() {
+  const handle = (document.getElementById('xkClaimHandle')?.value || '').trim();
+  const ids = [...document.querySelectorAll('#xkClaimList input:checked')].map(i => i.value);
+  const err = document.getElementById('xkClaimErr'), btn = document.getElementById('xkClaimSave');
+  err.textContent = '';
+  if (!handle) { err.textContent = 'Type their X handle.'; document.getElementById('xkClaimHandle')?.focus(); return; }
+  if (!ids.length) { err.textContent = XK_CLAIM_ERRORS.no_cards; return; }
+  btn.disabled = true;
+  let r;
+  try {
+    const { data, error } = await db.rpc('stack_claim_on_x', { p_listing_ids: ids, p_x_handle: handle });
+    if (error) throw error;
+    r = data;
+  } catch (e) {
+    err.textContent = /stack_claim_on_x|PGRST202|schema cache/i.test(String(e?.message || '')) ? 'Recording X claims is being set up.' : 'Couldn\'t save. Check your connection and try again.';
+    btn.disabled = false; return;
+  }
+  const skipped = (r && r.skipped) || [];
+  const skipText = skipped.map(s => {
+    const c = (typeof inventory !== 'undefined' ? inventory : []).find(x => x._dbId === s.listing_id);
+    const name = c ? (c.StockCode || c['Card Title'] || 'A card') : 'A card';
+    return `${name}: ${XK_CLAIM_SKIP[s.error] || 'couldn\'t be held'}${s.error === 'taken' && s.by ? ' by ' + s.by : ''}`;
+  }).join(' · ');
+  if (!r || r.error) { err.textContent = (r && XK_CLAIM_ERRORS[r.error]) || (skipText ? 'Nothing held. ' + skipText : 'Couldn\'t hold those cards.'); btn.disabled = false; return; }
+  const ev = _xkLiveSales().find(e => e.slug === _xkClaimSlug);
+  const n = (r.claimed || []).length, h = r.x_handle;
+  const url = _xkClaimUrl(r.claim_url);
+  const ov = document.getElementById('xkClaimOverlay');
+  ov.innerHTML = `<div class="modal xs-modal" style="max-width:520px;text-align:left">
+    <div class="modal-header"><div><div class="modal-player" id="xkClaimTitle">Held for @${_xsEsc(h)}</div></div>
+      <button class="modal-close" type="button" onclick="xkCloseClaim()" aria-label="Close">✕</button></div>
+    <div class="modal-body">
+      <p>${n} ${n === 1 ? 'card is' : 'cards are'} in @${_xsEsc(h)}'s stack.${skipText ? ` <span class="ig-muted">Not held: ${_xsEsc(skipText)}.</span>` : ''}</p>
+      ${r.buyer_linked
+        ? '<p class="ig-muted">Their CardShow account has this X account connected, so the stack is already theirs. Send the invoice from Stacks when they\'re done.</p>'
+        : `<p class="ig-muted">They don't have a CardShow account with this X account yet. Reply on X with this link. They open it, sign in and the stack is theirs, then you can send the invoice.</p>
+           <div class="xk-claim-link"><input class="show-input" type="text" readonly value="${_xsEsc(url)}" id="xkClaimLink" aria-label="Claim link" onclick="this.select()"></div>`}
+      <div class="modal-actions">
+        ${r.buyer_linked ? '' : `<button type="button" class="btn btn-ghost" onclick="xkCopyClaim('${_xsEsc(url)}')">Copy link</button>`}
+        <a class="btn btn-primary" href="https://x.com/intent/post?text=${encodeURIComponent(r.buyer_linked
+          ? `@${h} got it: ${n} ${n === 1 ? 'card' : 'cards'} held for you in your CardShow stack.${ev?.hashtags?.[0] ? ' #' + ev.hashtags[0] : ''}`
+          : _xkClaimPost(h, url, n, ev))}" target="_blank" rel="noopener">Reply on X</a>
+        <button type="button" class="btn btn-ghost" onclick="xkOpenClaim('${_xsEsc(_xkClaimSlug)}')">Record another</button>
+      </div>
+    </div></div>`;
+  (r.claimed || []).forEach(id => { const c = (typeof inventory !== 'undefined' ? inventory : []).find(x => x._dbId === id); if (c) c.ListingStatus = 'reserved'; });
+  showToast(`${n} ${n === 1 ? 'card' : 'cards'} held for @${h}`);
+  xkLoad();
+}
+async function xkCopyClaim(url) {
+  try { await navigator.clipboard.writeText(url); showToast('Link copied'); }
+  catch (_) { if (typeof showUrlPrompt === 'function') showUrlPrompt(url); }
+}

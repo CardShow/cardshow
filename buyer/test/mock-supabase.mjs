@@ -207,6 +207,26 @@ export async function start({ port = 0 } = {}) {
         state.holds.push(h); state.holdCalls.push(j); l.listing_status = 'reserved';
         return send(200, { ok: true, reservation_id: h.id, expires_at: h.expires_at });
       }
+      // Claimed on X (20270105120000): tests set state.claim = { code, x, ids }; attaching moves the cards into the buyer's stack.
+      if (name === 'stack_claim_preview' || name === 'stack_claim_attach') {
+        const me = /tok-buyer/.test(req.headers.authorization || '');
+        const c = state.claim;
+        if (!c || c.code !== j.p_code || c.closed) return send(200, { error: 'not_found' });
+        if (c.used) return send(200, { error: 'already_linked', ...(me ? { yours: true } : {}) });
+        const cards = c.ids.map(id => all.find(x => x.id === id));
+        const st = { id: 'ae000000-0000-4000-8000-000000000001', status: 'open', buyer_x_handle: c.x, held_count: cards.length,
+          subtotal_cents: cards.reduce((a, l) => a + l.price_cents, 0),
+          event: { slug: 'thfstack26', name: 'THF Stack 26', hashtags: ['thfstack26'], ends_at: iso(now + day), grace_hours: 24, url: '/e/thfstack26' },
+          dealer: { handle: 'dealer_a', display_name: 'Dealer A', x: X_DEALER_A },
+          items: cards.map((l, i) => ({ id: 'af00000' + i, status: 'held', price_cents: l.price_cents, card: pub(l) })) };
+        if (name === 'stack_claim_preview') return send(200, { stack: st, own: false });
+        if (!me) return send(401, { message: 'JWT required' });
+        state.claimCalls = [...(state.claimCalls || []), j];
+        if (!String(j.p_name || '').trim()) return send(200, { error: 'missing_name' });
+        c.used = true; state.takeX = c.x;
+        cards.forEach(l => { l.listing_status = 'reserved'; state.takes.push({ id: `ad100000-0000-4000-8000-00000000000${state.takes.length}`, listing_id: l.id, status: 'held', price_cents: l.price_cents }); });
+        return send(200, { ok: true, stack_id: st.id, merged: false, stack: st });
+      }
       // stack sales: Take (enough of 20261231120000_x_stacks_take.sql; tests put card ids in state.takeLive)
       if (name === 'listing_take_state') {
         const me = /tok-buyer/.test(req.headers.authorization || '');

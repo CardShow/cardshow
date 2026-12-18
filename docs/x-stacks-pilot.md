@@ -23,7 +23,8 @@ The pilot is a success if, for one real THF stack sale:
 | Sellers who say they'd use it again | most of them |
 
 Below target on listing or edits → fix the reader before a second run. Below target on takes → the buyer side (X
-claims still winning) matters more than the reader, and reply takes (Phase 7) move up.
+claims still winning: compare takes with recorded X claims below) matters more than the reader, and reply takes
+(Phase 7) move up.
 
 ## 2. Shape of the pilot
 
@@ -114,6 +115,7 @@ Send each seller (short, plain words):
   list, and buyers can Take cards on the sale page. When the sale ends you send each buyer one invoice."
 - The link: `https://getcardshow.com/app.html?x_listings=1&join_event=<slug>`.
 - The three steps: Connect X, set your stack sale rules (shipping, claim word, pay-within), add how buyers pay you.
+- During the sale: someone claims a card in an X reply → **Record a claim from X**, so it is held for them and nobody can Take it.
 - What doesn't change: replies on X still work; CardShow never posts for them; payment handles are never shown publicly.
 - Who to ask: Stephen (text or DM).
 
@@ -137,11 +139,16 @@ best onboarding feedback.
 **Known limits to tell sellers up front:**
 - New posts take up to 15 minutes to show (collector runs every 15 minutes), plus reading time.
 - A seller who changed their X username must reconnect X.
-- Claims made in X replies don't reach CardShow (reply takes are Phase 7). A card claimed on X should be taken off in
-  the app, or it may also get a Take.
+- Claims made in X replies don't reach CardShow on their own (reading replies is Phase 7). When someone claims a card in
+  a reply, the seller taps **Record a claim from X** (Home's live-sale card, or Stacks), ticks the cards and types the
+  buyer's X handle. The cards are held for that buyer so nobody can Take them, and they go into a stack.
+  - A buyer whose CardShow account has that X account connected gets the stack straight away.
+  - Anyone else gets a claim link (getcardshow.com/k/...). The seller replies on X with it (the dialog has Reply on X);
+    the buyer opens it, signs in, and the stack is theirs. No invoice can go out until they do.
+  - If the buyer never opens it, the cards come back on sale after the grace hours, like any take.
 
-The last point is the biggest risk of the pilot. **Decide:** ask sellers to mark X claims in CardShow during the sale
-(Stack screen → let it go / Take off), or accept a few double claims and settle them by hand.
+Tell sellers about the button in onboarding (section 6) and in the pre-sale message. Double claims left are the ones a
+seller didn't record in time; settle those by hand (first reply on X wins).
 
 ## 8. Measuring
 
@@ -173,8 +180,14 @@ select
 -- Takes, stacks, money, shipping
 with ev as (select id from stack_events where slug = '<slug>')
 select
-  (select count(*) from stack_items si join stacks s on s.id = si.stack_id join ev on s.event_id = ev.id) as takes,
-  (select count(distinct s.buyer_id) from stacks s join ev on s.event_id = ev.id)                        as buyers,
+  (select count(*) from stack_items si join stacks s on s.id = si.stack_id join ev on s.event_id = ev.id
+     where si.source = 'take')                                                                          as takes,
+  (select count(*) from stack_items si join stacks s on s.id = si.stack_id join ev on s.event_id = ev.id
+     where si.source = 'x_claim')                                                                       as x_claims_recorded,
+  (select count(*) from stacks s join ev on s.event_id = ev.id
+     where s.status = 'open' and s.buyer_id is null)                                                    as claim_links_not_opened,
+  (select count(distinct coalesce(s.buyer_id::text, lower(s.buyer_x_handle))) from stacks s join ev on s.event_id = ev.id
+     where exists (select 1 from stack_items si where si.stack_id = s.id))                              as buyers,
   (select count(*) from stacks s join ev on s.event_id = ev.id where s.order_id is not null)            as invoices_sent,
   (select count(*) from stacks s join ev on s.event_id = ev.id join orders o on o.id = s.order_id
      where o.paid_at is not null)                                                                       as invoices_paid,
@@ -217,5 +230,6 @@ Ask Chuy separately: did the sale page and host view help him run the sale, and 
 
 1. The pilot weekend (section 2).
 2. App switch: pilot link only (recommended) or on for everyone (section 4).
-3. Claims made on X during the sale: ask sellers to mark them in CardShow, or settle double claims by hand (section 7).
+3. ~~Claims made on X during the sale~~: built as **Record a claim from X** (section 7). Still to decide: whether sellers
+   must record every X claim, or only when they want CardShow to invoice it.
 4. Who runs the dry run with Stephen: two of Chuy's sellers, or test accounts only.

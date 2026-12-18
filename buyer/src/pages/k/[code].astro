@@ -1,0 +1,124 @@
+---
+// /k/<code> — a claim link. A seller recorded that someone claimed cards in a reply on X (stack_claim_on_x,
+// 20270105120000) and replied with this link. The buyer sees the cards (stack_claim_preview), signs in and adds the
+// stack to their account (stack_claim_attach); then it's an ordinary stack under Your account → Your stacks.
+// Rendered in the browser: nothing here is cached or indexed.
+import Base from '../../layouts/Base.astro';
+Astro.locals.cache = 0;
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+const code = String(Astro.params.code || '').toLowerCase();
+---
+<Base title="Your stack" noindex>
+  <div class="claim" data-code={code}>
+    <h1 id="kTitle">Your stack</h1>
+    <p class="notice" id="kMsg" role="status" hidden></p>
+    <p class="muted" id="kLoading">Loading…</p>
+
+    <section id="kBody" hidden>
+      <p id="kIntro"></p>
+      <ul class="k-list" id="kList"></ul>
+      <div class="k-total"><span>Cards so far</span><b id="kTotal"></b></div>
+      <p class="muted small" id="kHow"></p>
+
+      <div id="kSignedOut" hidden>
+        <p>Sign in or create a free account to add these cards to your account. You'll pay the dealer when the sale ends.</p>
+        <a class="btn btn-primary" id="kSignIn" href="/account">Sign in to add them</a>
+      </div>
+
+      <form id="kForm" class="stack" novalidate hidden>
+        <label class="field">Your name<input name="buyername" maxlength="60" autocomplete="name" required /></label>
+        <label class="field">How the dealer can reach you<input name="contact" maxlength="120" placeholder="Phone, email or Instagram" required /></label>
+        <button class="btn btn-primary" type="submit" id="kSubmit">Add to my account</button>
+      </form>
+    </section>
+
+    <section id="kDone" hidden>
+      <a class="btn btn-primary" href="/account#stacks">See your stack</a>
+      <a class="btn" id="kSale" href="/search">See the sale</a>
+    </section>
+  </div>
+</Base>
+
+<style>
+  .claim { max-width: 640px; margin: 20px auto 0; }
+  .claim [hidden] { display: none !important; }
+  .k-list { list-style: none; padding: 0; margin: 12px 0 0; display: flex; flex-direction: column; gap: 8px; }
+  .k-list li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 12px;
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); }
+  .k-list a { color: var(--text); overflow-wrap: anywhere; font-weight: 600; }
+  .k-total { display: flex; justify-content: space-between; padding: 10px 12px; margin-top: 8px; border-top: 1px solid var(--border); }
+  .k-total b { font-size: 20px; }
+  #kForm, #kSignedOut { margin-top: 16px; }
+  #kDone { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .small { font-size: 13px; }
+</style>
+
+<script>
+  import { sb } from '../../lib/browser.js';
+  const $ = (id: string) => document.getElementById(id) as any;
+  const code = (document.querySelector('.claim') as HTMLElement).dataset.code || '';
+  const money = (c: number) => `$${(c / 100).toLocaleString('en-US', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
+  const esc = (s: any) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as any)[c]);
+  const say = (t: string) => { $('kMsg').hidden = !t; $('kMsg').textContent = t; };
+  const ERR: Record<string, string> = {
+    not_found: 'This link doesn’t work any more. It may have been used already, or the dealer let the cards go.',
+    closed: 'This stack is closed. The cards were let go or the sale is over.',
+    already_linked: 'These cards are already in someone’s CardShow account.',
+    own_stack: 'This is your own stack, from your seller account.',
+    missing_name: 'Add your name.', missing_contact: 'Add how the dealer can reach you.',
+  };
+
+  async function load() {
+    let r: any;
+    try {
+      const { data, error } = await sb().rpc('stack_claim_preview', { p_code: code });
+      if (error) throw error;
+      r = data;
+    } catch { $('kLoading').hidden = true; say('Couldn’t load this link. Check your connection and try again.'); return; }
+    $('kLoading').hidden = true;
+    if (!r || r.error) {
+      if (r?.error === 'already_linked' && r.yours) { say('These cards are already in your account.'); $('kDone').hidden = false; return; }
+      say(ERR[r?.error] || ERR.not_found); return;
+    }
+    const s = r.stack || {};
+    const dealer = s.dealer?.display_name || s.dealer?.handle || 'The dealer';
+    const tag = s.event?.hashtags?.[0] ? '#' + s.event.hashtags[0] : (s.event?.name || 'the stack sale');
+    $('kTitle').textContent = s.buyer_x_handle ? `Cards held for @${s.buyer_x_handle}` : 'Your stack';
+    $('kIntro').textContent = `${dealer} is holding these cards for you from ${tag} on X.`;
+    const items = (s.items || []).filter((i: any) => i.status === 'held');
+    $('kList').innerHTML = items.map((i: any) => `<li><span>${i.card?.url ? `<a href="${esc(i.card.url)}">${esc(i.card.title || 'Card')}</a>` : esc(i.card?.title || 'Card')}</span><b>${money(i.price_cents)}</b></li>`).join('');
+    $('kTotal').textContent = money(s.subtotal_cents || 0);
+    const ends = s.event?.ends_at ? new Date(new Date(s.event.ends_at).getTime() + (s.event.grace_hours || 0) * 3600e3) : null;
+    $('kHow').textContent = `When you're done, ask for your total from Your account. The dealer sends an invoice with shipping and you pay them directly.${ends ? ` The cards are held until ${ends.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.` : ''}`;
+    if (s.event?.url) $('kSale').href = s.event.url;
+    $('kBody').hidden = false;
+    const { data: sess } = await sb().auth.getSession();
+    const user = sess?.session?.user;
+    if (!user) { $('kSignIn').href = '/account?next=' + encodeURIComponent('/k/' + code); $('kSignedOut').hidden = false; return; }
+    if (r.own) { say(ERR.own_stack); return; }
+    let saved: any = {}; try { saved = JSON.parse(localStorage.getItem('cardshowTakeContact') || localStorage.getItem('cardshowHoldContact') || '{}'); } catch {}
+    const f = $('kForm');
+    f.buyername.value = saved.name || user.user_metadata?.name || '';
+    f.contact.value = saved.contact || user.email || '';
+    f.hidden = false;
+  }
+
+  $('kForm').addEventListener('submit', async (ev: Event) => {
+    ev.preventDefault();
+    const f = $('kForm'); const name = f.buyername.value.trim(), contact = f.contact.value.trim();
+    if (!name) { say(ERR.missing_name); f.buyername.focus(); return; }
+    if (!contact) { say(ERR.missing_contact); f.contact.focus(); return; }
+    $('kSubmit').disabled = true; say('');
+    try {
+      const { data, error } = await sb().rpc('stack_claim_attach', { p_code: code, p_name: name, p_contact: contact });
+      if (error) throw error;
+      if (data?.error) { say(ERR[data.error] || 'Couldn’t add the cards. Try again.'); $('kSubmit').disabled = false; return; }
+      try { localStorage.setItem('cardshowTakeContact', JSON.stringify({ name, contact, x: data.stack?.buyer_x_handle || '' })); } catch {}
+      $('kBody').hidden = true; $('kDone').hidden = false;
+      $('kTitle').textContent = 'Added to your account';
+      say(data.merged ? 'The cards joined the stack you already had from this dealer.' : 'The cards are in your account. Ask for your total when you’re done.');
+    } catch { say('Couldn’t add the cards. Check your connection and try again.'); $('kSubmit').disabled = false; }
+  });
+
+  load();
+</script>

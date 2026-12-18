@@ -707,6 +707,7 @@ function xeRenderHomeSale() {
       </div>
       <div class="xe-home-cta">
         <button type="button" class="btn btn-primary ss2-cta" onclick="xeOpenAddCards('${_xsEsc(e.slug)}')">Add cards</button>
+        <button type="button" class="btn btn-ghost ss2-cta" onclick="xkOpenClaim('${_xsEsc(e.slug)}')">Record a claim from X</button>
         <button type="button" class="btn btn-ghost ss2-cta" onclick="xeAddPost('${_xsEsc(e.slug)}')">Add a post by hand</button>
         <a class="btn btn-ghost ss2-cta" href="${_xeSite()}/e/${_xsEsc(e.slug)}" target="_blank" rel="noopener">Open the sale page</a>
       </div>

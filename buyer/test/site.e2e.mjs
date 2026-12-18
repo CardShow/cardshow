@@ -774,6 +774,34 @@ try {
     await page.goto(BASE + '/account'); await page.click('#signOut'); await wait(300);
   }
 
+  // ── Claimed on X: a claim link (/k/<code>) adds the seller's held cards to the buyer's account ──
+  {
+    const char = mock.all.find(x => x.id === CHAR);
+    mock.state.claim = { code: 'abcd1234efgh5678', x: 'Bo_Buys', ids: [CHAR] };
+    let res2 = await page.goto(BASE + '/k/abcd1234efgh5678'); await page.waitForSelector('#kBody:not([hidden])');
+    const kt = (await page.textContent('.claim')).replace(/\s+/g, ' ');
+    check('claim link: cards held for the X handle, dealer, sale, total; noindex, not cached', /Cards held for @Bo_Buys/.test(kt) && /Dealer A is holding these cards for you from #thfstack26 on X/.test(kt)
+      && /\$18,000/.test(kt) && /no-store/.test(res2.headers()['cache-control'] || '') && /noindex/.test(await page.getAttribute('meta[name=robots]', 'content') || ''), kt.slice(0, 300));
+    check('claim link: signed out → sign in to add them, coming back here', /\/account\?next=%2Fk%2Fabcd1234efgh5678/.test(await page.getAttribute('#kSignIn', 'href')));
+    await page.click('#kSignIn'); await page.waitForURL(/\/account\?next=/);
+    await page.fill('#authForm [name=email]', 'buyer@example.test'); await page.fill('#authForm [name=password]', 'password123');
+    await page.click('#authSubmit'); await page.waitForURL(/\/k\/abcd1234efgh5678/); await page.waitForSelector('#kForm:not([hidden])');
+    check('claim link: back from sign-in with the contact filled', (await page.inputValue('#kForm [name=contact]')).length > 0);
+    await page.fill('#kForm [name=buyername]', 'Bo'); await page.click('#kSubmit'); await page.waitForSelector('#kDone:not([hidden])');
+    check('claim link: added to the account', /Added to your account/.test(await page.textContent('#kTitle')) && mock.state.claimCalls?.at(-1)?.p_name === 'Bo'
+      && mock.state.takes.some(t => t.listing_id === CHAR && t.status === 'held'));
+    const kb = await page.locator('#kDone .btn-primary').boundingBox();
+    check('claim link: no sideways scroll; buttons 44px', await noSideScroll() && !!kb && kb.height >= 44);
+    await page.click('#kDone .btn-primary'); await page.waitForSelector('#stacks .ac-row, #stacks li, #stacks [data-stack]', { timeout: 5000 }).catch(() => {});
+    check('claim link: the stack shows under Your stacks', /THF Stack 26|#thfstack26/.test(await page.textContent('#stacks').catch(() => '')));
+    await page.goto(BASE + '/k/abcd1234efgh5678'); await page.waitForSelector('#kMsg:not([hidden])');
+    check('claim link: opened again, says it\'s already in your account', /already in your account/.test(await page.textContent('#kMsg')));
+    await page.goto(BASE + '/k/zzzzzzzzzzzzzzzz'); await page.waitForSelector('#kMsg:not([hidden])');
+    check('claim link: a wrong code explains the link doesn\'t work', /doesn’t work any more/.test(await page.textContent('#kMsg')));
+    mock.state.claim = null; mock.state.takes = []; mock.state.takeX = undefined; char.listing_status = 'active';
+    await page.goto(BASE + '/account'); await page.click('#signOut'); await wait(300);
+  }
+
   // ── search down ──
   mock.state.failSearch = true;
   res = await page.goto(BASE + '/search?q=down');
@@ -785,7 +813,7 @@ try {
   let rr = await page.request.get(BASE + '/robots.txt');
   const robots = await rr.text();
   check('robots.txt before launch: marketplace closed, no sitemap line, private pages closed', rr.status() === 200
-    && /text\/plain/.test(rr.headers()['content-type']) && /^Disallow: \/c\/$/m.test(robots) && /^Disallow: \/s\/$/m.test(robots) && /^Disallow: \/shows$/m.test(robots) && /^Disallow: \/e\/$/m.test(robots) && /^Disallow: \/account$/m.test(robots)
+    && /text\/plain/.test(rr.headers()['content-type']) && /^Disallow: \/c\/$/m.test(robots) && /^Disallow: \/s\/$/m.test(robots) && /^Disallow: \/shows$/m.test(robots) && /^Disallow: \/e\/$/m.test(robots) && /^Disallow: \/account$/m.test(robots) && /^Disallow: \/k\/$/m.test(robots)
     && !/Sitemap:/.test(robots), robots);
   rr = await page.request.get(BASE + '/sitemap.xml');
   const sm = await rr.text();

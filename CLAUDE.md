@@ -181,6 +181,8 @@ netlify/lib/x-post-reader.js      → X stack sales Phase 4: reading an X post's
 supabase/migrations/20270103120000_x_stacks_invoices.sql → X stack sales Phase 5: "I paid" (order_buyer_paid), overdue stack invoices kept for the seller to release, envelope photo (set_order_ship_photo), seller record (get_seller_stack_records), host view (stack_event_host_report), take confirmation emails — see "Phase 5" under "X stack sales"
 netlify/functions/order-ship-photo.js → POST {order_id} with a session: a 10-minute signed link to the seller's package photo, for that order's buyer (or seller) only
 supabase/migrations/20270104120000_x_stacks_sync.sql → X stack sales Phase 6: deleted-post check list (x_sync_due_service / x_sync_checked_service), sale end (stack_events_end_service: after-sale take-down, one end reminder per open stack), set_after_sale — see "Phase 6" under "X stack sales"
+supabase/migrations/20270105120000_x_stacks_claims.sql → "Claimed on X": stack_claim_on_x (seller holds cards for an X handle), claim links /k/<code> (stack_claim_preview / stack_claim_attach), stacks with no buyer yet — see "Claimed on X" under "X stack sales"
+buyer/src/pages/k/[code].astro    → Claim link page /k/<code> (proxied by _redirects): the held cards, sign in, add to my account
 netlify/functions/x-stack-source-check.js → Scheduled (daily 11:47 UTC, needs X_LISTINGS_ENABLED=true + X_BEARER_TOKEN): are sellers' X posts in live sales still up; deleted → untaken listings come down
 netlify/functions/x-stack-admin.js → Platform owner POST {action:'status'|'collect'}: Admin → Stack sales → "Reading posts from X" and Check X now
 buyer/src/lib/houseRules.js / buyer/src/components/HouseRules.astro → "House rules" card on /d/<handle> (and the event hub from Phase 2); same lines as xsRulesLines() in js/x-stacks.js
@@ -530,6 +532,7 @@ Then `supabase/migrations/20270103120000_x_stacks_invoices.sql` (Phase 5: paying
 package photo and the host view fail with a plain message, stack invoices still expire at their pay-by time, and pages show no shipping record. Check query returns 6.
 Then `supabase/migrations/20270104120000_x_stacks_sync.sql` (Phase 6: deleted posts, sale end; after the Instagram sync migration too). Until it runs, the daily
 X check and the 5-minute job's sale-end step log that their functions are missing, and the "When a sale ends" setting doesn't save. Check query returns 4.
+Then `supabase/migrations/20270105120000_x_stacks_claims.sql` (Claimed on X; after Phase 6). Until it runs, Record a claim from X says it's being set up and `/k/<code>` pages say they couldn't load. Check query returns 4.
 
 Required for Instagram listings (see "Instagram posts to listings"), after the marketplace migrations and the Show Mode
 sales migration: `supabase/migrations/20261219120000_ig_listings.sql`. Until it runs, Profile → Instagram listings says it's being
@@ -8504,6 +8507,41 @@ rules). Home → Needs you: "The sale ended: N stacks need an invoice" (open sta
 listing, ig-sync SQL / node / e2e.
 **Not checked live:** X's lookup answer for a deleted post (built from X's documented "resource-not-found" error), and the daily job on a real sale.
 **Not built:** the optional "Sold out, see what's left" reply on X (v1 never posts), Phase 7 (reply takes, invites, host self-serve).
+
+### Claimed on X (session 2026-12-18)
+Built before the pilot instead of Phase 7's reply reading (Stephen, 2026-12-18): a seller records by hand that someone claimed
+cards in an X reply, so the card can't also be taken on CardShow and the X claimer can be invoiced through CardShow.
+**Migration `20270105120000_x_stacks_claims.sql`** (after Phase 6; re-runnable; check query returns 4):
+- `listing_reservations.buyer_id` and `stacks.buyer_id` may be null (a claim for someone with no CardShow account yet); reason `x_claim`.
+  `stacks.claim_code` (16 characters, unique; **not readable from the table**: column grants leave it out) and `claimed_at`;
+  `stacks_one_open_unlinked` (one open stack per sale + seller + X handle with no buyer). `stack_items.source` 'take' | 'x_claim'.
+- `stack_claim_on_x(listing_ids, x_handle)` (seller, ≤20 cards): the handle is matched to a **verified, unrevoked** X account
+  (`dealer_social_accounts`); found → that account's stack (merged with their takes), else a stack with no buyer and a claim
+  code. Each card must be the seller's, in a live sale (one sale per call), active and priced; skipped with a reason otherwise
+  (`taken` + `by`). The hold lasts until the sale's end + grace hours (`x_claim` reservation, actor dealer); open offers on the
+  card close as `taken`. Refuses the seller's own X handle (`own_handle`), bad handles. Returns `claim_url` `/k/<code>` when unlinked.
+- `stack_claim_preview(code)` (anyone with the link): the stack as the buyer sees it, no buyer name. `stack_claim_attach(code,
+  name, contact)` (signed in): the reservations and cards move to the buyer; if they already have an open stack from that seller
+  in that sale the cards join it (`merged`), the code is cleared (works once). Refused: `own_stack`, `already_linked`, `closed`.
+- No buyer emails while a stack has no buyer (`_stack_notice` skips them); no take-confirmation email for claims. `send_stack_invoice`
+  → `buyer_not_linked` (+ claim_url) until the buyer adds it. The seller can still Let it go; at the end the seller gets the reminder.
+- **Null-safe fixes:** `release_stack_item` and `request_stack_invoice` compared ids with `NOT IN` / `<>`, which a null buyer id would
+  have skipped (a stranger could act on an unlinked stack). Now `is distinct from`.
+- `dealer_stacks()` adds `buyer_linked`, `claim_url`, `x_claims`. The host view counts unlinked buyers by X handle, leaves out empty
+  (merged) stacks, and adds `totals.x_claims`.
+
+**Seller app** (`js/x-stack-stacks.js`, `xkOpenClaim()`): **Record a claim from X** on Home's live-sale card and in the Stacks dialog
+(while a joined sale is live): the seller's cards in that sale (taken ones greyed out), search, their X handle, **Hold for them**. After:
+held count, what was skipped and why, and for an unlinked buyer the claim link with Copy link and **Reply on X** (a prefilled post with
+the link and the hashtag); a linked buyer is told it's already theirs. Stacks marks an unlinked stack "Claimed on X · waiting for @x to
+open their link" with Copy link / Reply on X; Send invoice explains why it can't yet. Ended-sale "needs an invoice" rows leave unlinked stacks out.
+**Buyer site:** `/k/<code>` (`buyer/src/pages/k/[code].astro`, proxied in `_redirects`, closed in robots.txt, not cached): the held
+cards, dealer, sale, total, when the hold ends; signed out → Sign in (back here); signed in → name + contact (prefilled) → **Add to my
+account** → Your stacks. Used / wrong links explain themselves.
+**Pilot plan:** section 7 now describes the button; the measuring SQL counts takes vs recorded X claims and claim links not opened.
+**Tests:** `x-stacks-claims.test.sh` (24 SQL checks), x-stacks-sync (28) and x-stacks-invoices (36) unchanged with it loaded,
+`x-stack-events.e2e.mjs` +15 claim checks, `buyer/test/site.e2e.mjs` +8 claim-link checks + robots (iPhone 13, Pixel 7, Desktop Chrome).
+**Not built:** reading claims from X replies (Phase 7); a claim made for the wrong handle can't be moved (Let it go and record again).
 
 ## Dealer storefront (session 2026-12-09)
 Every seller has a public page of their listed cards at **getcardshow.com/d/<handle>** (the buyer site's storefront,
