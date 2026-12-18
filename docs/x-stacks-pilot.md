@@ -23,8 +23,8 @@ The pilot is a success if, for one real THF stack sale:
 | Sellers who say they'd use it again | most of them |
 
 Below target on listing or edits → fix the reader before a second run. Below target on takes → the buyer side (X
-claims still winning: compare takes with recorded X claims below) matters more than the reader, and reply takes
-(Phase 7) move up.
+claims still winning: compare takes with the X claims sellers report in section 9) matters more than the reader, and
+reply takes (Phase 7) move up.
 
 ## 2. Shape of the pilot
 
@@ -115,7 +115,8 @@ Send each seller (short, plain words):
   list, and buyers can Take cards on the sale page. When the sale ends you send each buyer one invoice."
 - The link: `https://getcardshow.com/app.html?x_listings=1&join_event=<slug>`.
 - The three steps: Connect X, set your stack sale rules (shipping, claim word, pay-within), add how buyers pay you.
-- During the sale: someone claims a card in an X reply → **Record a claim from X**, so it is held for them and nobody can Take it.
+- During the sale: someone claims a card in an X reply and you want CardShow to invoice them → **Record a claim from X**.
+  Settling it yourself instead → take that card off sale, so nobody can Take it on CardShow too.
 - What doesn't change: replies on X still work; CardShow never posts for them; payment handles are never shown publicly.
 - Who to ask: Stephen (text or DM).
 
@@ -139,16 +140,19 @@ best onboarding feedback.
 **Known limits to tell sellers up front:**
 - New posts take up to 15 minutes to show (collector runs every 15 minutes), plus reading time.
 - A seller who changed their X username must reconnect X.
-- Claims made in X replies don't reach CardShow on their own (reading replies is Phase 7). When someone claims a card in
-  a reply, the seller taps **Record a claim from X** (Home's live-sale card, or Stacks), ticks the cards and types the
+- Claims made in X replies don't reach CardShow on their own (reading replies is Phase 7). Sellers record an X claim
+  **only when they want CardShow to invoice it** (decided 2026-12-18). To do that the seller taps **Record a claim from X** (Home's live-sale card, or Stacks), ticks the cards and types the
   buyer's X handle. The cards are held for that buyer so nobody can Take them, and they go into a stack.
   - A buyer whose CardShow account has that X account connected gets the stack straight away.
   - Anyone else gets a claim link (getcardshow.com/k/...). The seller replies on X with it (the dialog has Reply on X);
     the buyer opens it, signs in, and the stack is theirs. No invoice can go out until they do.
   - If the buyer never opens it, the cards come back on sale after the grace hours, like any take.
 
-Tell sellers about the button in onboarding (section 6) and in the pre-sale message. Double claims left are the ones a
-seller didn't record in time; settle those by hand (first reply on X wins).
+- An X claim the seller settles themselves (their own PayPal invoice, DMs) isn't recorded. The card is still for sale on
+  CardShow, so the seller takes it off sale (Edit Card → Take off, or Marketplace → Take off) as soon as it's claimed.
+
+Tell sellers this in onboarding (section 6) and in the pre-sale message. Double claims left (a card claimed on X and
+taken on CardShow before the seller recorded it or took it down) are settled by hand: first claim wins, by time.
 
 ## 8. Measuring
 
@@ -182,6 +186,7 @@ with ev as (select id from stack_events where slug = '<slug>')
 select
   (select count(*) from stack_items si join stacks s on s.id = si.stack_id join ev on s.event_id = ev.id
      where si.source = 'take')                                                                          as takes,
+  -- only X claims sellers chose to invoice through CardShow; the rest are asked in section 9
   (select count(*) from stack_items si join stacks s on s.id = si.stack_id join ev on s.event_id = ev.id
      where si.source = 'x_claim')                                                                       as x_claims_recorded,
   (select count(*) from stacks s join ev on s.event_id = ev.id
@@ -213,7 +218,8 @@ showed up, and anything a seller or buyer asked about.
 Five questions, by call or a short form:
 1. Would you use CardShow for your next stack sale? (yes / maybe / no, and why)
 2. How long did checking your cards in the review inbox take, compared with how you usually list?
-3. Did any buyer use Take? Did it save you replies or DMs?
+3. Did any buyer use Take? Did it save you replies or DMs? Roughly how many cards were claimed on X instead, and how
+   many of those did you invoice through CardShow?
 4. Was sending invoices and marking paid / shipped easier or harder than how you do it now?
 5. What would make you turn on automatic listing (no review)?
 
@@ -230,6 +236,6 @@ Ask Chuy separately: did the sale page and host view help him run the sale, and 
 
 1. The pilot weekend (section 2).
 2. App switch: pilot link only (recommended) or on for everyone (section 4).
-3. ~~Claims made on X during the sale~~: built as **Record a claim from X** (section 7). Still to decide: whether sellers
-   must record every X claim, or only when they want CardShow to invoice it.
+3. ~~Claims made on X during the sale~~: built as **Record a claim from X** (section 7). Decided 2026-12-18: sellers
+   record an X claim only when they want CardShow to invoice it; others they take off sale.
 4. Who runs the dry run with Stephen: two of Chuy's sellers, or test accounts only.

@@ -8539,6 +8539,8 @@ open their link" with Copy link / Reply on X; Send invoice explains why it can't
 cards, dealer, sale, total, when the hold ends; signed out → Sign in (back here); signed in → name + contact (prefilled) → **Add to my
 account** → Your stacks. Used / wrong links explain themselves.
 **Pilot plan:** section 7 now describes the button; the measuring SQL counts takes vs recorded X claims and claim links not opened.
+Decided 2026-12-18: sellers record an X claim only when they want CardShow to invoice it; a claim they settle themselves
+means taking the card off sale. So recorded claims undercount X claims; the seller questions ask for the rest.
 **Tests:** `x-stacks-claims.test.sh` (24 SQL checks), x-stacks-sync (28) and x-stacks-invoices (36) unchanged with it loaded,
 `x-stack-events.e2e.mjs` +15 claim checks, `buyer/test/site.e2e.mjs` +8 claim-link checks + robots (iPhone 13, Pixel 7, Desktop Chrome).
 **Not built:** reading claims from X replies (Phase 7); a claim made for the wrong handle can't be moved (Let it go and record again).
