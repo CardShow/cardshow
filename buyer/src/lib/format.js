@@ -116,12 +116,35 @@ export function payLinks(methods, totalCents) {
   }).filter(x => x.text);
 }
 
+// A stack invoice's two ways to pay: Friends & Family (the total) or Goods & Services (total + the seller's fee).
+export function stackPayAmounts(o) {
+  const ff = Number(o?.total_cents || 0);
+  const fee = Number(o?.payment_fee_cents || 0);
+  return { ff, gs: ff + fee, fee, pct: o?.payment_fee_pct ?? null, hasGs: fee > 0 };
+}
+// Where a stack is, in words for the buyer (stage from _stack_stage()).
+export function stackStageText(st) {
+  const d = st?.dealer?.display_name || st?.dealer?.handle || 'the seller';
+  const o = st?.order || {};
+  switch (st?.stage) {
+    case 'invoiced': return o.buyer_paid_at ? `You said you paid · waiting for ${d} to confirm` : `Total sent${o.total_cents != null ? ': ' + money(o.total_cents) : ''} · pay it under Your orders`;
+    case 'paid': return `Paid · ${d} is getting it ready to ship`;
+    case 'shipped': return `Shipped${o.carrier ? ' with ' + o.carrier : ''}${o.tracking_number ? ' · tracking ' + o.tracking_number : ''}`;
+    case 'delivered': return 'Delivered';
+    case 'cancelled': return o.end_reason === 'not_paid' ? 'Released: payment didn’t arrive' : 'Closed · nothing left in it';
+    default: return '';
+  }
+}
+
 // What an order's status means to the buyer.
 export function orderStatusText(o, fmtWhen = iso => new Date(iso).toLocaleString()) {
   const dealer = o?.dealer?.display_name || o?.dealer?.handle || 'The dealer';
   switch (o?.status) {
     case 'awaiting_confirmation': return `Waiting for ${dealer} to confirm they have it (by ${fmtWhen(o.confirm_by)}).`;
-    case 'awaiting_payment': return o.fulfillment === 'local_pickup'
+    case 'awaiting_payment': if (o.source === 'x_stack' && o.buyer_paid_at) return `You said you paid ${money(o.buyer_paid_cents ?? o.total_cents)}${o.buyer_paid_how === 'gs' ? ' (Goods & Services)' : o.buyer_paid_how === 'ff' ? ' (Friends & Family)' : ''}. Waiting for ${dealer} to confirm it arrived.`;
+      if (o.source === 'x_stack' && o.overdue) return `Past the pay-by time (${fmtWhen(o.pay_by)}). Pay ${dealer} now, or they can release the cards.`;
+      if (o.source === 'x_stack') return `Your stack total${o.event?.hashtags?.[0] ? ' from #' + o.event.hashtags[0] : ''}. Pay ${dealer} by ${fmtWhen(o.pay_by)}.${o.payment_fee_cents ? ` PayPal Goods & Services adds ${o.payment_fee_pct}%.` : ''}${o.ship_to ? '' : ' Add your shipping address under Your stacks.'}`;
+      return o.fulfillment === 'local_pickup'
       ? `Confirmed. Pay ${dealer} at pickup or now, by ${fmtWhen(o.pay_by)}.` : `Confirmed. Pay ${dealer} by ${fmtWhen(o.pay_by)}.`;
     case 'paid': return o.fulfillment === 'ship' ? `Paid. ${dealer} will ship it.` : `Paid. Pick it up from ${dealer}.`;
     case 'shipped': return `Shipped${o.carrier ? ' with ' + o.carrier : ''}${o.tracking_number ? ' · tracking ' + o.tracking_number : ''}.`;

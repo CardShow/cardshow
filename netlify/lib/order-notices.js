@@ -47,6 +47,13 @@ function compose(n) {
       headline: `New order: ${buyer} bought ${title}`,
       message: `${buyer} wants to buy ${title} for ${money(n.subtotal_cents)} (${shipText}). Confirm you still have it under Orders in the CardShow app by ${whenText(n.confirm_by)}, or it's cancelled and the card goes back on sale.`
         + (addr ? ` Ship to: ${addr}.` : '') } };
+    if (n.kind === 'buyer_paid') {
+      const how = n.buyer_paid_how === 'gs' ? 'Goods & Services' : 'Friends & Family';
+      const amt = money(n.buyer_paid_cents ?? n.total_cents);
+      return { templateEnv: 'LOOPS_HOLD_DEALER_ID', vars: { ...vars,
+        headline: `${buyer} says they paid ${amt}`,
+        message: `${buyer}${n.buyer_x_handle ? ' (@' + n.buyer_x_handle + ' on X)' : ''} says they paid ${amt}${n.buyer_paid_method ? ' with ' + n.buyer_paid_method : ''} (${how}) for ${title}. Check that it arrived, then tap Mark paid ${n.source === 'x_stack' ? 'in Stacks' : 'under Orders'} in the CardShow app. The cards aren't sold until you do.` } };
+    }
     if (n.kind === 'cancelled') return { templateEnv: 'LOOPS_HOLD_DEALER_ID', vars: { ...vars,
       headline: `${buyer} cancelled their order`, message: `${buyer} cancelled the order for ${title}. The card is back on sale.` } };
     if (n.kind === 'expired') return { templateEnv: 'LOOPS_HOLD_DEALER_ID', vars: { ...vars,
@@ -64,11 +71,31 @@ function compose(n) {
     const howToPay = n.fulfillment === 'local_pickup'
       ? `Pay ${dealer} ${total} at pickup${n.pickup_show?.name ? ' at ' + n.pickup_show.name : ''}${pay.length ? ', or now: ' + pay.join(' · ') : ''}.`
       : (pay.length ? `Pay ${total} to ${dealer}: ${pay.join(' · ')}.` : `Contact ${dealer} to pay ${total}.`);
+    if (n.source === 'x_stack') {
+      const tag = n.event?.hashtags?.[0] ? ` from #${n.event.hashtags[0]}` : '';
+      const fee = n.payment_fee_cents ? ` If you pay with PayPal Goods & Services, add ${money(n.payment_fee_cents)} (${n.payment_fee_pct}% fee).` : '';
+      const addr = n.ship_to ? '' : ' Add your shipping address on your order so it can ship.';
+      return { templateEnv: 'LOOPS_HOLD_BUYER_ID', vars: { ...vars,
+        headline: `Your stack total${tag}: ${total}`,
+        message: `${dealer} sent your invoice for ${count} ${count === 1 ? 'card' : 'cards'} (${money(n.subtotal_cents)} + ${n.shipping_cents ? money(n.shipping_cents) + ' shipping' : 'free shipping'}). ${howToPay}${n.payment?.note ? ' ' + n.payment.note : ''}${fee} Pay by ${whenText(n.pay_by)}.${addr} CardShow doesn't charge you anything.`,
+        actionLabel: 'Pay now' } };
+    }
     return { templateEnv: 'LOOPS_HOLD_BUYER_ID', vars: { ...vars,
       headline: `${dealer} confirmed your order`,
       message: `${title} is yours once you pay. ${howToPay}${n.payment?.note ? ' ' + n.payment.note : ''} Pay by ${whenText(n.pay_by)}. CardShow doesn't charge you anything.`,
       actionLabel: 'Pay now' } };
   }
+  const stackTag = n.event?.hashtags?.[0] ? ` from #${n.event.hashtags[0]}` : '';
+  if (n.source === 'x_stack' && n.kind === 'paid') return { templateEnv: 'LOOPS_HOLD_BUYER_ID', vars: { ...vars,
+    headline: `${dealer} got your payment`,
+    message: `${dealer} marked your stack${stackTag} paid (${count} ${count === 1 ? 'card' : 'cards'}, ${total}). They'll ship it with tracking, and you'll get the tracking number by email.` } };
+  if (n.source === 'x_stack' && n.kind === 'shipped') return { templateEnv: 'LOOPS_HOLD_BUYER_ID', vars: { ...vars,
+    headline: `Your stack${stackTag} has shipped`,
+    message: `${dealer} shipped your ${count} ${count === 1 ? 'card' : 'cards'}${n.carrier ? ' with ' + n.carrier : ''}. Tracking: ${n.tracking_number}.${n.has_ship_photo ? ' They added a photo of the package; see it on your order.' : ''} Tap "Got it" on your order when it arrives.` } };
+  if (n.source === 'x_stack' && (n.kind === 'cancelled' || n.kind === 'expired') && n.end_reason === 'not_paid') return { templateEnv: 'LOOPS_HOLD_BUYER_ID', vars: { ...vars,
+    headline: `Your stack${stackTag} was released`,
+    message: `${dealer} didn't receive payment for your stack, so the cards were released and are back on sale. If you did pay, contact ${dealer} right away.`,
+    actionUrl: `${SITE()}/search`, actionLabel: 'Find more cards' } };
   if (n.kind === 'paid') return { templateEnv: 'LOOPS_HOLD_BUYER_ID', vars: { ...vars,
     headline: `${dealer} got your payment`,
     message: n.fulfillment === 'ship' ? `${dealer} marked your order for ${title} paid and will ship it. You'll get the tracking number by email.`

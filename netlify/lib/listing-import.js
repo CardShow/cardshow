@@ -14,6 +14,10 @@ const CODE_RE = /\bCS-([A-HJKMNP-Z2-9]{5})\b/gi;
 function enabled() {
   return process.env.IG_LISTINGS_ENABLED === 'true';
 }
+// The import job reads Instagram posts and X stack sale posts alike: it runs when either is switched on.
+function readerEnabled() {
+  return enabled() || process.env.X_LISTINGS_ENABLED === 'true';
+}
 
 // Every distinct code in a raw caption, uppercased. At most 3 (nobody needs more).
 function extractVerifyCodes(caption) {
@@ -140,6 +144,6 @@ async function kickImportJob(base, importId = null, fetchImpl = fetch) {
   }
 }
 
-module.exports = { enabled, extractVerifyCodes, tryVerifyFromCaption, CODE_RE,
+module.exports = { enabled, readerEnabled, extractVerifyCodes, tryVerifyFromCaption, CODE_RE,
   classifyListingIntent, captionHasPrice, listingAccountFor, createTagImport, importImagePath, CAPTURE_BUCKET,
   jobToken, kickImportJob, JOB_FN };

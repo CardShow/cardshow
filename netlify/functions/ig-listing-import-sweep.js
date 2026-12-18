@@ -24,7 +24,7 @@ async function sweep(db, { base, fetchImpl = fetch } = {}) {
 }
 
 exports.handler = async () => {
-  if (!L.enabled()) return { statusCode: 200, body: JSON.stringify({ skipped: 'IG_LISTINGS_ENABLED is not true' }) };
+  if (!L.readerEnabled()) return { statusCode: 200, body: JSON.stringify({ skipped: 'IG_LISTINGS_ENABLED / X_LISTINGS_ENABLED are not true' }) };
   const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_KEY;
   if (!url || !key) return { statusCode: 200, body: JSON.stringify({ skipped: 'no service key' }) };
   const db = createClient(url, key, { auth: { persistSession: false } });

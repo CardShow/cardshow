@@ -186,6 +186,7 @@ function _ss2Build() {
     <div class="ss2-head"><h1 class="ss2-title">Home</h1><p class="ss2-lede" id="ss2HomeLede"></p></div>
     <div class="ss2-home" id="ss2HomeBody">
       <div class="ss2-card ss2-next" id="ss2NextShow"></div>
+      <div class="ss2-card xe-home-sales" id="xeHomeSale" style="display:none"></div>
       <div class="ss2-card ss2-rows" id="ss2HomeNeeds" style="display:none"></div>
       <div class="ss2-card ss2-flow" id="ss2Flow" style="display:none"></div>
       <div class="ss2-kpis" id="ss2Kpis">
@@ -483,7 +484,8 @@ function _ss2Last() {
 }
 function _ss2Valid(r) {
   return SS2_ROUTES.includes(r) && (r !== 'market' || _ss2Mk())
-    && (r !== 'import' || (typeof igEnabled === 'function' && igEnabled()));   // Instagram imports (js/ig-import.js)
+    && (r !== 'import' || (typeof igEnabled === 'function' && igEnabled())       // Instagram imports (js/ig-import.js)
+        || (typeof xsEnabled === 'function' && xsEnabled()));                   // and "From X" (X stack sales)
 }
 function _ss2Replace(path) {
   history.replaceState(null, '', location.pathname + location.search + '#/s/' + path);
@@ -504,6 +506,12 @@ function ss2Route() {
     const tab = new URLSearchParams(query).get('tab');
     if (tab && SS2_MK_TABS.some(t => t.id === tab)) _ss2MkTab = tab;
     _ss2Replace('market' + (sub ? '/' + sub : ''));
+    return;
+  }
+  if (route === 'import' && query) {        // #/s/import/x?event=<slug>: the "From X" form for that sale
+    const q = new URLSearchParams(query);
+    if (typeof igImportPreset === 'function') igImportPreset({ from: sub === 'x' ? 'x' : q.get('from'), event: q.get('event') });
+    _ss2Replace('import/' + (sub || 'instagram'));
     return;
   }
   if (route === 'inventory' && query) {
@@ -568,7 +576,7 @@ function _ss2Show(path) {
     if (a) a.style.display = review ? 'none' : '';
     if (b) b.style.display = review ? '' : 'none';
     if (review && typeof igReviewRender === 'function') igReviewRender();
-    else if (typeof igImportRender === 'function') igImportRender();
+    else if (typeof igImportRender === 'function') igImportRender(sub);
   }
   if (!(_ss2Route === 'import' && sub === 'review') && typeof igReviewLeave === 'function') igReviewLeave();
   if (_ss2Route === 'sales' && typeof shRenderBaseline === 'function') {
@@ -885,6 +893,7 @@ function _ss2AddWhereChips(c) {
     const day = r ? new Date(r.start + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
     chips.push(`<span class="ss2-chip-show" title="${_ss2Esc(s.name || '')}">${_ss2Esc([day, (s.name || 'Show').slice(0, 18)].filter(Boolean).join(' · '))}</span>`);
   }
+  if (typeof xeCardTagChips === 'function') chips.push(...xeCardTagChips(c));   // #tag of a joined stack sale
   if (_ss2Mk() && typeof mkImageOk === 'function' && !mkImageOk(c) && c.item_type !== 'sealed') chips.push('<span class="ss2-chip-warn">No photo</span>');
   if (!chips.length && !_ss2Listed(c)) chips.push('<span class="ss2-chip-muted">Not for sale yet</span>');
   const d = document.createElement('div');
@@ -1249,6 +1258,7 @@ function _ss2RenderNeeds(c, mk) {
   const igN = typeof igReviewCount === 'function' ? igReviewCount() : 0;
   if (igN) row(igN, `${igN} card${igN === 1 ? '' : 's'} from Instagram to review`, 'Check them, then add and list', "ss2Go('import/review')");
   if (typeof igSyncNeedsRows === 'function') igSyncNeedsRows().forEach(r => row(r.n, _ss2Esc(r.title), _ss2Esc(r.meta), r.js));
+  if (typeof xkNeedsRows === 'function') xkNeedsRows(mk).forEach(r => row(r.n, _ss2Esc(r.title), _ss2Esc(r.meta), r.js, r.urgent));
   const snap = typeof ssNeedsDetails === 'function' ? ssNeedsDetails().length : 0;
   if (snap) row(snap, plural(snap, 'Snap &amp; Log capture') + ' need card details', 'Add the cards', 'ss2OpenSnapNeeds()');
   const counts = {};
@@ -1345,6 +1355,7 @@ function ss2RenderHome(needCount) {
   }
   ss2RenderFlow();
   _ss2RenderKpis(inv);
+  if (typeof xeDashRefresh === 'function') xeDashRefresh();   // live stack sale card (js/x-stack-events.js)
 }
 
 // Your selling flow: 4 steps over the Getting started list's own state (gs).

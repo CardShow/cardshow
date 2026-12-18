@@ -116,13 +116,18 @@ try {
   await wait(500);
   check('listing: asks for a fresh market value', mock.state.refresh.includes(CHAR));
   check('listing: no sideways scroll', await noSideScroll());
+  const xDm = await page.getAttribute('.contact a[data-x-dm]', 'href');
+  check('listing: Message the dealer on X, prefilled with the card and its link', /Message @dealera_cards on X/.test(await page.textContent('.contact'))
+    && xDm.startsWith('https://x.com/messages/compose?recipient_id=1234567&text=') && decodeURIComponent(xDm).includes(CHAR_URL), xDm);
+  check('listing: "Dealer on X" row links the handle', /Dealer on X\s*@dealera_cards/.test(await page.textContent('.details'))
+    && (await page.getAttribute('.details a[data-x-handle]', 'href')) === 'https://x.com/dealera_cards');
 
   res = await page.goto(BASE + `/c/${CHAR}-wrong-slug?ref=x`);
   check('old slug → canonical URL (301), query kept', page.url() === BASE + CHAR_URL + '?ref=x');
   await page.goto(BASE + '/c/33333333-3333-4333-8333-333333333333-wemby-prizm-bgs-9-5');
   check('on hold: chip, few-sales note, over market, no WhatsApp, LimitedAvailability', /On hold/.test(await page.textContent('.chips'))
     && /less certain/.test(await page.textContent('.comp')) && /12% over market/.test(await page.textContent('.comp'))
-    && !(await page.isVisible('a:has-text("WhatsApp")'))
+    && !(await page.isVisible('a:has-text("WhatsApp")')) && (await page.locator('[data-x-handle], [data-x-dm]').count()) === 0
     && JSON.parse(await page.textContent('script[type="application/ld+json"]')).offers.availability.endsWith('LimitedAvailability'));
   mock.state.refresh.length = 0;
   await page.goto(BASE + '/c/22222222-2222-4222-8222-222222222222-2024-prizm-jayden-daniels-silver');
@@ -147,16 +152,27 @@ try {
   res = await page.goto(BASE + '/d/dealer_a');
   check('storefront: name, count, Instagram, their cards', res.status() === 200 && /Dealer A/.test(await page.textContent('h1'))
     && /1 card listed/.test(await page.textContent('.store-head')) && (await tiles()) === 1);
+  check('storefront: the seller\'s shipping record from their stacks', /Shipped with tracking: 24 of 24/.test(await page.textContent('.store-record'))
+    && /Usual time to ship: 2 days/.test(await page.textContent('.store-record')));
   check('storefront: logo, bio, contact buttons', (await page.getAttribute('.store-logo', 'src') || '').endsWith('/storage/v1/object/public/store-logos/aaaaaaaa-0000-4000-8000-000000000001/logo-1.png')
     && /Vintage baseball & Pokemon slabs/.test(await page.textContent('.store-bio'))
     && /^https:\/\/wa\.me\/15550102000\?text=/.test(await page.getAttribute('.store-contact a >> nth=0', 'href'))
     && decodeURIComponent(await page.getAttribute('.store-contact a >> nth=0', 'href')).includes('/d/dealer_a')
-    && (await page.getAttribute('.store-contact a >> nth=1', 'href')) === 'https://instagram.com/dealer_a');
+    && (await page.locator('.store-contact a[href="https://instagram.com/dealer_a"]').count()) === 1);
+  check('storefront: X handle and Message on X', (await page.getAttribute('.store-contact a[data-x-handle]', 'href')) === 'https://x.com/dealera_cards'
+    && /@dealera_cards on X/.test(await page.textContent('.store-contact'))
+    && (await page.getAttribute('.store-contact a[data-x-dm]', 'href')).startsWith('https://x.com/messages/compose?recipient_id=1234567&text='));
   check('storefront: Find me at shows with table and link', /Find me at/.test(await page.textContent('#storeShowsH'))
     && (await page.locator('.store-shows li').count()) === 1 && /Table 12/.test(await page.textContent('.store-shows li'))
     && (await page.getAttribute('.store-shows li a', 'href')) === '/s/monster-show-2026');
+  const rulesText = (await page.locator('.house-rules').count()) ? await page.textContent('.house-rules') : '';
+  check('storefront: House rules card from the seller\'s settings', /House rules/.test(rulesText)
+    && /Claim a card with "take"\. A take beats any offer\./.test(rulesText) && /PWE \$2 \(up to 3 cards\) · BMWT \$7/.test(rulesText)
+    && /Free shipping over \$50/.test(rulesText) && /Pay with PayPal or Venmo\. PayPal Goods & Services adds 3%/.test(rulesText)
+    && /Pay within 48 hours/.test(rulesText) && /Holders shown in the photos don't ship/.test(rulesText), rulesText);
   check('storefront: no sideways scroll', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await page.goto(BASE + '/d/dealer_b');
+  check('storefront: no House rules card when the seller has none', (await page.locator('.house-rules').count()) === 0);
   check('storefront: dealer without bio, logo or shows', (await page.locator('.store-logo').count()) === 0
     && (await page.locator('.store-bio').count()) === 0 && (await page.locator('.store-shows').count()) === 0
     && (await page.locator('.store-contact').count()) === 0);
@@ -164,6 +180,87 @@ try {
   check('storefront: handle case → canonical', page.url() === BASE + '/d/dealer_a');
   res = await page.goto(BASE + '/d/nobody');
   check('storefront: unknown dealer → 404', res.status() === 404);
+
+  // ── stack sale: storefront chip + toggle, hub /e/<slug> ──
+  await page.goto(BASE + '/d/dealer_a');
+  check('storefront: stack sale chip links to the hub', (await page.getAttribute('.ev-chip', 'href')) === '/e/thfstack26'
+    && /#thfstack26 · Live now · 1 card/.test(await page.textContent('.ev-chip')));
+  await page.click('.ev-toggle');
+  await page.waitForURL(/event=thfstack26/);
+  check('storefront: "Show only" toggle filters to the sale', /Showing only #thfstack26 cards/.test(await page.textContent('.ev-toggle'))
+    && (await tiles()) === 1 && mock.state.calls.filter(c => c.path.endsWith('/search_listings')).pop().body.p.event === 'thfstack26');
+  await page.click('.ev-toggle');
+  await page.waitForURL(u => !/event=/.test(String(u)));
+  check('storefront: toggle back shows every card', !/event=/.test(page.url()));
+  const ensure44 = async sel => page.$$eval(sel, els => els.filter(e => e.offsetParent).every(e => e.getBoundingClientRect().height >= 43.5));
+  check('storefront: chip and toggle are 44px', await ensure44('.ev-chip, .ev-toggle'));
+
+  await page.evaluate(() => localStorage.removeItem('cardshowEventVisit:thfstack26'));
+  res = await page.goto(BASE + '/e/thfstack26');
+  check('hub: 200, noindex before launch', res.status() === 200 && (await page.getAttribute('meta[name=robots]', 'content')).startsWith('noindex'));
+  const head = await page.textContent('.ev-head');
+  check('hub: name, phase, hashtags, countdown, host, counts', /THF Stack 26/.test(head) && /Live now/.test(head) && /#thfstack26/.test(head)
+    && /#thfstacks/.test(head) && /Ends in 1 day \d+ hour/.test(head) && /Hosted by Chuy/.test(head) && /2 cards from 2 dealers/.test(head), head);
+  check('hub: raffle note says CardShow doesn\'t run drawings', /From the host:/.test(head) && /CardShow doesn't run raffles or drawings/.test(head));
+  check('hub: seller strip with logo or initials and card counts', (await page.locator('.ev-seller').count()) === 3
+    && (await page.getAttribute('.ev-seller >> nth=1 >> img', 'src')).endsWith('store-logos/aaaaaaaa-0000-4000-8000-000000000001/logo-1.png')
+    && (await page.textContent('.ev-seller >> nth=2 >> .ev-av')).trim() === 'DB');
+  check('hub: dealer tiles show their X handle when linked', (await page.textContent('.ev-seller >> nth=1 >> .ev-sx')).trim() === '@dealera_cards'
+    && (await page.locator('.ev-seller >> nth=2 >> .ev-sx').count()) === 0);
+  check('hub: grid has the sale\'s cards', (await tiles()) === 2);
+  check('hub: sellers can join from the page', (await page.getAttribute('.ev-join a', 'href')) === '/app.html?join_event=thfstack26');
+  check('hub: no "new since" link on a first visit', await page.locator('#evNewLink').count() === 0);
+  await page.click('.ev-seller >> nth=1');
+  await page.waitForURL(/seller=dealer_a/);
+  const dealerBox = await page.textContent('.ev-dealer');
+  check('hub: the dealer\'s shipping record (tile and box)', /Shipped with tracking: 24 of 24/.test(dealerBox)
+    && /24 of 24 shipped with tracking/.test(await page.textContent('.ev-sellers')));
+  check('hub: picking a dealer filters and shows their house rules', (await tiles()) === 1 && /Claim a card with "take"/.test(dealerBox) && /Pay with PayPal/.test(dealerBox));
+  check('hub: dealer box links their X profile and Message on X', (await page.getAttribute('.ev-dealer a[data-x-handle]', 'href')) === 'https://x.com/dealera_cards'
+    && (await page.getAttribute('.ev-dealer a[data-x-dm]', 'href')).startsWith('https://x.com/messages/compose?recipient_id=1234567&text=')
+    && await ensure44('.ev-dx .btn'));
+  res = await page.goto(BASE + '/e/bst-gotdemcards-20261214');
+  const bstHead = await page.textContent('.ev-head');
+  check('thread page: B/S/T wording, link to the thread on X, no claim word, no seller join link',
+    res.status() === 200 && /buy \/ sell \/ trade thread/.test(bstHead) && !/claim word/.test(bstHead)
+    && (await page.getAttribute('.ev-join a', 'href')) === 'https://x.com/GotdemCards/status/2132088413994074562'
+    && (await page.locator('a[href*="join_event"]').count()) === 0);
+  res = await page.goto(BASE + '/e/thfstack25');
+  const endHead = await page.textContent('.ev-head');
+  check('ended sale: "Sale ended · see what\'s left" with the cards still for sale, claims closed, no join link',
+    res.status() === 200 && /Sale ended · see what's left/.test(endHead) && /2 cards still for sale/.test(endHead)
+    && /Claims are closed/.test(endHead) && !/claim word/.test(endHead) && /Ended /.test(endHead)
+    && (await page.getAttribute('.ev-ended a', 'href')) === '#evCards' && (await page.locator('#evCards').count()) === 1
+    && (await page.locator('a[href*="join_event"]').count()) === 0, endHead);
+  await page.goto(BASE + '/e/thfstack26?seller=dealer_b');
+  check('hub: a dealer with no rules says so', /hasn't posted house rules/.test(await page.textContent('.ev-dealer')));
+  await page.goto(BASE + '/e/thfstack26');
+  await page.selectOption('select[name=price]', '5-20');
+  await page.click('#evFilters button[type=submit]');
+  await page.waitForURL(/price=5-20/);
+  let sp = mock.state.calls.filter(c => c.path.endsWith('/search_listings')).pop().body.p;
+  check('hub: price band → min/max cents, empty fields left out of the URL', sp.price_min_cents === 500 && sp.price_max_cents === 2000 && sp.event === 'thfstack26'
+    && !new URL(page.url()).searchParams.has('q'));
+  await page.goto(BASE + '/e/thfstack26?numbered=1');
+  check('hub: numbered filter', (await tiles()) === 1 && (await page.locator('.tile[data-listing^="2222"]').count()) === 1 && (await page.isChecked('input[name=numbered]')));
+  await page.goto(BASE + '/e/thfstack26?auto=1&graded=graded');
+  sp = mock.state.calls.filter(c => c.path.endsWith('/search_listings')).pop().body.p;
+  check('hub: autos + graded filters', sp.auto === true && sp.raw === false && (await tiles()) === 1);
+  // second visit: the "new since" link appears and filters by listed time
+  await page.goto(BASE + '/e/thfstack26');
+  await page.waitForSelector('#evNewLink');
+  await page.evaluate(() => localStorage.setItem('cardshowEventVisit:thfstack26', new Date(Date.now() - 2 * 86400000).toISOString()));
+  await page.goto(BASE + '/e/thfstack26');
+  await page.click('#evNewLink');
+  await page.waitForURL(/since=/);
+  sp = mock.state.calls.filter(c => c.path.endsWith('/search_listings')).pop().body.p;
+  check('hub: "New since your last visit" filters by listed time', !!sp.listed_after && /New since your last visit/.test(await page.textContent('#evSince')) && (await tiles()) === 1);
+  check('hub: no sideways scroll', await noSideScroll());
+  check('hub: seller buttons and filters 44px', await ensure44('.ev-seller, .ev-filters .check, .ev-filters .btn'));
+  await page.goto(BASE + '/e/THFstacks');
+  check('hub: a hashtag redirects to the sale', page.url() === BASE + '/e/thfstack26');
+  res = await page.goto(BASE + '/e/nothing-here');
+  check('hub: unknown sale → 404', res.status() === 404);
 
   // ── show page ──
   res = await page.goto(BASE + '/s/monster-show-2026');
@@ -577,6 +674,134 @@ try {
     await page.goto(BASE + '/account'); await page.click('#signOut'); await wait(300);
   }
 
+  // ── stack sale: Take replaces Buy now and Hold while the card is in a live sale ──
+  {
+    const char = mock.all.find(x => x.id === CHAR);
+    mock.state.takeLive.add(CHAR);
+    const snotes = [];
+    await page.route('**/.netlify/functions/stack-notify-now', r => { snotes.push(JSON.parse(r.request().postData() || '{}')); r.fulfill({ body: '{}' }); });
+    await page.goto(BASE + CHAR_URL);
+    check('take: Take button with the price, live sale link; no Buy now or Hold', /Take · \$18,000/.test(await page.textContent('#takeBtn'))
+      && (await page.getAttribute('.take-live a', 'href')) === '/e/thfstack26' && /#thfstack26/.test(await page.textContent('.take-live'))
+      && (await page.locator('#buyBtn').count()) === 0 && (await page.locator('#holdBtn').count()) === 0
+      && /First to tap Take gets it/.test(await page.textContent('#takeStart')));
+    const tb = await page.locator('#takeBtn').boundingBox();
+    check('take: button is at least 44px tall', tb && tb.height >= 44, JSON.stringify(tb));
+    check('take: no sideways scroll', await noSideScroll());
+    await page.click('#takeBtn');
+    await page.waitForURL(/\/account\?next=/);
+    await page.fill('#authForm [name=email]', 'buyer@example.test'); await page.fill('#authForm [name=password]', 'password123');
+    await page.click('#authSubmit');
+    await page.waitForURL(/take=1/);
+    await page.waitForSelector('#takeForm:not([hidden])');
+    check('take: back on the card with the form open and contact filled', (await page.inputValue('#takeForm [name=contact]')) === 'buyer@example.test');
+    await page.fill('#takeForm [name=name]', 'Alex P'); await page.fill('#takeForm [name=x]', 'not ok!!');
+    await page.click('#takeSubmit'); await page.waitForSelector('#takeMsg:not([hidden])');
+    check('take: a bad X handle is explained', /doesn’t look like an X handle/.test(await page.textContent('#takeMsg')));
+    await page.fill('#takeForm [name=x]', '@alex_p');
+    await page.click('#takeSubmit'); await page.waitForSelector('#takeMine:not([hidden])');
+    const tellHref = await page.getAttribute('#takeTell', 'href');
+    const tellText = decodeURIComponent((tellHref || '').split('text=')[1] || '');
+    check('take: in your stack, with the stack total and a "Tell @seller on X" post', mock.state.stackCalls.some(c => c.name === 'take_listing' && c.p_x_handle === '@alex_p')
+      && /In your stack/.test(await page.textContent('#takeMine')) && /1 card, \$18,000/.test(await page.textContent('#takeMineSub'))
+      && /Tell @dealera_cards on X/.test(await page.textContent('#takeTell'))
+      && /^https:\/\/x\.com\/intent\/post\?text=/.test(tellHref || '') && /^take 1999 Pokemon Base Set Charizard/.test(tellText)
+      && /@dealera_cards #thfstack26/.test(tellText) && tellText.includes(CHAR_URL), tellText);
+    check('take: the seller is emailed at once', snotes.some(n => n.stack_id === 'ac000000-0000-4000-8000-000000000001'));
+    await page.reload(); await page.waitForSelector('#takeMine:not([hidden])');
+    check('take: after a reload it still shows as yours (live state, not the cached page)', await page.isHidden('#takeStart'));
+    await page.click('#takeRelease'); await page.waitForSelector('#takeStart:not([hidden])');
+    check('take: let it go puts it back on sale', char.listing_status === 'active' && /back on sale/.test(await page.textContent('#takeMsg')));
+    // Someone else took it first.
+    char.listing_status = 'reserved'; mock.state.takes = [];
+    await page.reload(); await page.waitForSelector('#takeTaken:not([hidden])');
+    check('take: taken by someone else says so, no Take button', /Taken/.test(await page.textContent('#takeTaken')) && await page.isHidden('#takeStart'));
+    char.listing_status = 'active';
+    await page.reload(); await page.waitForSelector('#takeBtn');
+    await page.click('#takeBtn'); await page.waitForSelector('#takeForm:not([hidden])');
+    check('take: the X handle is remembered on this device', (await page.inputValue('#takeForm [name=x]')) === '@alex_p');
+    await page.click('#takeSubmit'); await page.waitForSelector('#takeMine:not([hidden])');
+    // Your stacks on the account page.
+    await page.goto(BASE + '/account#stacks'); await page.waitForSelector('#stacksWrap:not([hidden]) .hold-row');
+    const st = await page.textContent('#stacks');
+    check('account: Your stacks shows the sale, seller, X handle, card, total + shipping, G&S note',
+      /#thfstack26 · Dealer A/.test(st) && /@dealera_cards/.test(st) && /Charizard/.test(st) && /1 card · \$18,000 \+ \$5 shipping/.test(st)
+      && /Goods & Services adds 3%/.test(st), st);
+    await page.fill('.stack-pay [name=name]', 'Alex P'); await page.fill('.stack-pay [name=line1]', '1 Main St');
+    await page.fill('.stack-pay [name=city]', 'Austin'); await page.fill('.stack-pay [name=state]', 'tx'); await page.fill('.stack-pay [name=postal]', '12');
+    await page.click('.stack-pay button'); await page.waitForSelector('#acctMsg:not([hidden])');
+    check('account: a bad address is explained', /Check the address/.test(await page.textContent('#acctMsg')));
+    await page.fill('.stack-pay [name=postal]', '78701');
+    await page.click('.stack-pay button');
+    await page.waitForFunction(() => /seller will send your total/.test(document.getElementById('acctMsg')?.textContent || ''));
+    check('account: Send me my total sends the address and asks the seller', mock.state.stackShipTo?.state === 'TX' && mock.state.stackShipTo?.postal === '78701'
+      && /You asked for your total/.test(await page.textContent('#stacks')) && snotes.length >= 2);
+    const sb = await page.locator('.stack-pay button').boundingBox();
+    check('account: no sideways scroll; button 44px', await noSideScroll() && sb && sb.height >= 44, JSON.stringify(sb));
+    // An invoice is an order: pay links and the stack wording.
+    mock.state.orders = [{ id: 'ae000000-0000-4000-8000-000000000001', status: 'awaiting_payment', source: 'x_stack', fulfillment: 'ship',
+      listing_ids: [CHAR], subtotal_cents: 1800000, shipping_cents: 500, payment_fee_cents: 54015, payment_fee_pct: 3,
+      event: { hashtags: ['thfstack26'] }, pay_by: new Date(Date.now() + 86400000).toISOString(), ship_to: { state: 'TX' },
+      payment: { methods: [{ kind: 'paypal', value: 'DealerA' }] }, created_at: new Date().toISOString() }];
+    await page.goto(BASE + '/account'); await page.waitForSelector('#orders .hold-row');
+    const ot = await page.textContent('#orders');
+    check('account: the invoice shows as "Your stack total from #thfstack26" with a pay link', /Your stack total from #thfstack26/.test(ot)
+      && /Goods & Services adds 3%/.test(ot) && (await page.locator('#orders a[href*="paypal.me/DealerA/18005.00"]').count()) === 1, ot);
+    check('invoice: cards, shipping, both ways to pay with totals, the handle with Copy', /Cards \$18,000 · Shipping \$5/.test(ot)
+      && /Friends & Family · \$18,005/.test(ot) && /Goods & Services · \$18,545\.15/.test(ot) && /paypal\.me\/DealerA/.test(ot)
+      && (await page.locator('#orders button[data-act="copy"]').count()) === 1, ot);
+    await page.check('#orders input[value="gs"]'); await page.waitForSelector('#orders a[href*="paypal.me/DealerA/18545.15"]');
+    check('invoice: Goods & Services puts the fee into the pay link and the total', /Total \$18,545\.15/.test(await page.textContent('#orders')));
+    const onotes = [];
+    await page.route('**/.netlify/functions/order-notify-now', r => { onotes.push(1); r.fulfill({ body: '{}' }); });
+    await page.click('#orders button[data-act="ipaid"]');
+    await page.waitForFunction(() => /seller has been told/.test(document.getElementById('acctMsg')?.textContent || ''));
+    const bpc = mock.state.orderCalls.filter(c => c.name === 'order_buyer_paid').pop();
+    check('invoice: I paid sends Goods & Services and the app; the seller is told', bpc?.p_how === 'gs' && bpc?.p_method === 'PayPal' && onotes.length === 1
+      && /You said you paid \$18,545\.15/.test(await page.textContent('#orders')), JSON.stringify(bpc));
+    const ib = await page.locator('#orders button[data-act="ipaid"]').boundingBox();
+    check('invoice: no sideways scroll; I paid 44px', await noSideScroll() && !!ib && ib.height >= 44);
+    mock.state.orders[0] = { ...mock.state.orders[0], status: 'shipped', tracking_number: '9400111', carrier: 'USPS', has_ship_photo: true };
+    await page.route('**/.netlify/functions/order-ship-photo', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ url: BASE + '/search' }) }));
+    await page.reload(); await page.waitForSelector('#orders button[data-act="photo"]');
+    const pop = page.waitForEvent('popup');
+    await page.click('#orders button[data-act="photo"]');
+    check('shipped stack: tracking shown; See the package photo opens a signed link', /tracking 9400111/.test(await page.textContent('#orders')) && !!(await pop.catch(() => null)));
+    mock.state.orders = []; mock.state.takes = []; mock.state.takeLive.clear(); mock.state.stackShipTo = undefined; mock.state.invoiceAsked = undefined;
+    char.listing_status = 'active';
+    await page.goto(BASE + CHAR_URL); await page.waitForSelector('#buyBtn');
+    check('take: once the sale is over, Buy now and Hold are back', (await page.locator('#takeBox').count()) === 0 && await page.isVisible('#holdBtn'));
+    await page.goto(BASE + '/account'); await page.click('#signOut'); await wait(300);
+  }
+
+  // ── Claimed on X: a claim link (/k/<code>) adds the seller's held cards to the buyer's account ──
+  {
+    const char = mock.all.find(x => x.id === CHAR);
+    mock.state.claim = { code: 'abcd1234efgh5678', x: 'Bo_Buys', ids: [CHAR] };
+    let res2 = await page.goto(BASE + '/k/abcd1234efgh5678'); await page.waitForSelector('#kBody:not([hidden])');
+    const kt = (await page.textContent('.claim')).replace(/\s+/g, ' ');
+    check('claim link: cards held for the X handle, dealer, sale, total; noindex, not cached', /Cards held for @Bo_Buys/.test(kt) && /Dealer A is holding these cards for you from #thfstack26 on X/.test(kt)
+      && /\$18,000/.test(kt) && /no-store/.test(res2.headers()['cache-control'] || '') && /noindex/.test(await page.getAttribute('meta[name=robots]', 'content') || ''), kt.slice(0, 300));
+    check('claim link: signed out → sign in to add them, coming back here', /\/account\?next=%2Fk%2Fabcd1234efgh5678/.test(await page.getAttribute('#kSignIn', 'href')));
+    await page.click('#kSignIn'); await page.waitForURL(/\/account\?next=/);
+    await page.fill('#authForm [name=email]', 'buyer@example.test'); await page.fill('#authForm [name=password]', 'password123');
+    await page.click('#authSubmit'); await page.waitForURL(/\/k\/abcd1234efgh5678/); await page.waitForSelector('#kForm:not([hidden])');
+    check('claim link: back from sign-in with the contact filled', (await page.inputValue('#kForm [name=contact]')).length > 0);
+    await page.fill('#kForm [name=buyername]', 'Bo'); await page.click('#kSubmit'); await page.waitForSelector('#kDone:not([hidden])');
+    check('claim link: added to the account', /Added to your account/.test(await page.textContent('#kTitle')) && mock.state.claimCalls?.at(-1)?.p_name === 'Bo'
+      && mock.state.takes.some(t => t.listing_id === CHAR && t.status === 'held'));
+    const kb = await page.locator('#kDone .btn-primary').boundingBox();
+    check('claim link: no sideways scroll; buttons 44px', await noSideScroll() && !!kb && kb.height >= 44);
+    await page.click('#kDone .btn-primary'); await page.waitForSelector('#stacks .ac-row, #stacks li, #stacks [data-stack]', { timeout: 5000 }).catch(() => {});
+    check('claim link: the stack shows under Your stacks', /THF Stack 26|#thfstack26/.test(await page.textContent('#stacks').catch(() => '')));
+    await page.goto(BASE + '/k/abcd1234efgh5678'); await page.waitForSelector('#kMsg:not([hidden])');
+    check('claim link: opened again, says it\'s already in your account', /already in your account/.test(await page.textContent('#kMsg')));
+    await page.goto(BASE + '/k/zzzzzzzzzzzzzzzz'); await page.waitForSelector('#kMsg:not([hidden])');
+    check('claim link: a wrong code explains the link doesn\'t work', /doesn’t work any more/.test(await page.textContent('#kMsg')));
+    mock.state.claim = null; mock.state.takes = []; mock.state.takeX = undefined; char.listing_status = 'active';
+    await page.goto(BASE + '/account'); await page.click('#signOut'); await wait(300);
+  }
+
   // ── search down ──
   mock.state.failSearch = true;
   res = await page.goto(BASE + '/search?q=down');
@@ -588,7 +813,7 @@ try {
   let rr = await page.request.get(BASE + '/robots.txt');
   const robots = await rr.text();
   check('robots.txt before launch: marketplace closed, no sitemap line, private pages closed', rr.status() === 200
-    && /text\/plain/.test(rr.headers()['content-type']) && /^Disallow: \/c\/$/m.test(robots) && /^Disallow: \/s\/$/m.test(robots) && /^Disallow: \/shows$/m.test(robots) && /^Disallow: \/account$/m.test(robots)
+    && /text\/plain/.test(rr.headers()['content-type']) && /^Disallow: \/c\/$/m.test(robots) && /^Disallow: \/s\/$/m.test(robots) && /^Disallow: \/shows$/m.test(robots) && /^Disallow: \/e\/$/m.test(robots) && /^Disallow: \/account$/m.test(robots) && /^Disallow: \/k\/$/m.test(robots)
     && !/Sitemap:/.test(robots), robots);
   rr = await page.request.get(BASE + '/sitemap.xml');
   const sm = await rr.text();

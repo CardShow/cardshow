@@ -169,8 +169,8 @@ r = await post({ jsonrpc: '2.0', method: 'notifications/initialized' });
 check('notification → 202, no body', r.statusCode === 202 && r.body === '');
 r = await post({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
 b = JSON.parse(r.body);
-check('tools/list: the four read-only tools, nothing that buys/holds/offers',
-  JSON.stringify(b.result.tools.map(t => t.name)) === JSON.stringify(['search_cards', 'get_listing', 'list_upcoming_shows', 'get_show_inventory'])
+check('tools/list: the five read-only tools, nothing that buys/holds/offers',
+  JSON.stringify(b.result.tools.map(t => t.name)) === JSON.stringify(['search_cards', 'get_listing', 'list_upcoming_shows', 'get_event', 'get_show_inventory'])
   && b.result.tools.every(t => t.annotations.readOnlyHint));
 r = await post({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'search_cards', arguments: { query: 'charizard psa 10', deals_only: true, limit: 500, foo: 'x' } } });
 b = JSON.parse(r.body);

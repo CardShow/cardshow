@@ -3,8 +3,8 @@
 import { money, gradeLabel, pctLabel, imageFor, dateRange, place } from '../lib/format.js';
 import { env } from '../lib/env.js';
 import CsfCredit from './CsfCredit.astro';
-interface Props { l: any }
-const { l } = Astro.props;
+interface Props { l: any; taken?: boolean }
+const { l, taken = false } = Astro.props;
 const img = imageFor(l, { supabaseUrl: env.supabaseUrl(), siteUrl: env.siteUrl(), thumb: 480, cdn: env.imageCdn() });
 const pct = l.comp ? pctLabel(l.pct_of_comp) : '';
 const show = l.show;
@@ -22,7 +22,7 @@ const bundleable = l.listing_status === 'active' && l.accepts_offers !== false &
       <span class="chip chip-grade">{gradeLabel(l)}</span>
       {l.deal && <span class="chip chip-deal">Deal</span>}
       {l.gtcr_clear && <span class="chip chip-gtcr">GTCR ✓</span>}
-      {l.listing_status === 'reserved' && <span class="chip chip-hold">On hold</span>}
+      {l.listing_status === 'reserved' && (taken ? <span class="chip chip-hold" data-taken>Taken</span> : <span class="chip chip-hold">On hold</span>)}
     </div>
     <div class="tile-title">{l.title}</div>
     <div class="tile-price">{money(l.price_cents)}</div>

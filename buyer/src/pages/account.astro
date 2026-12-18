@@ -33,6 +33,11 @@ Astro.response.headers.set('Cache-Control', 'private, no-store');
 
     <section id="signedIn" hidden>
       <p>Signed in as <b id="who"></b> · <button class="linkish" type="button" id="signOut">Sign out</button></p>
+      <div id="stacksWrap" hidden>
+        <h2 id="stacks-head">Your stacks</h2>
+        <p class="muted small">Cards you took in stack sales on X, one stack per seller. When you’re done, ask for your total. The seller sends it with shipping and you pay them directly.</p>
+        <div id="stacks" class="saved"></div>
+      </div>
       <h2 id="orders-head">Your orders</h2>
       <p class="muted small">Cards you bought with Buy now. You pay the dealer directly; CardShow charges you nothing.</p>
       <div id="orders" class="saved"><p class="muted">Loading…</p></div>
@@ -71,12 +76,29 @@ Astro.response.headers.set('Cache-Control', 'private, no-store');
   .hold-row .st.turn { color: var(--accent); font-weight: 600; }
   .hold-row .acts { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; font-size: 14px; }
   .hold-row .acts a { color: var(--accent); }
+  .stack-items { margin: 4px 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+  .stack-items a, .hold-row .muted a { color: var(--accent); }
+  .stack-pay { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+  .stack-pay input { font: inherit; min-height: 44px; }
+  .stack-pay .addr-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 8px; }
+  .stack-pay button { align-self: flex-start; }
+  .hold-row .linkish { min-height: 0; font-size: 13px; }
+  .hold-row .acts .linkish, .inv .linkish { min-height: 44px; }
+  .inv { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+  .inv-how { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
+  .inv-how label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+  .inv-total { font-size: 16px; }
+  .inv-pays { display: flex; flex-direction: column; gap: 4px; }
+  .inv-pay { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 14px; }
+  .inv-pay a { color: var(--accent); }
+  .inv-handle { overflow-wrap: anywhere; font-family: var(--mono, monospace); }
+  .inv-method { min-height: 44px; font: inherit; }
 </style>
 
 <script>
   import { sb, takePendingSave, saveSearch } from '../lib/browser.js';
   import { toQuery } from '../lib/search.js';
-  import { payLinks, orderStatusText } from '../lib/format.js';
+  import { payLinks, orderStatusText, stackPayAmounts, stackStageText } from '../lib/format.js';
 
   const $ = (id: string) => document.getElementById(id)!;
   const msg = (text: string, html = false) => { const m = $('acctMsg'); m.hidden = !text; if (html) m.innerHTML = text; else m.textContent = text; };
@@ -105,10 +127,12 @@ Astro.response.headers.set('Cache-Control', 'private, no-store');
       location.replace(next); return;
     }
     loadSaved();
+    loadStacks();
     loadOrders();
     loadHolds();
     loadOffers();
     if (location.hash === '#orders') document.getElementById('orders-head')?.scrollIntoView();
+    if (location.hash === '#stacks') document.getElementById('stacks-head')?.scrollIntoView();
   }
 
   const ENDED: Record<string, string> = {
@@ -119,19 +143,55 @@ Astro.response.headers.set('Cache-Control', 'private, no-store');
   const usd = (c: number) => '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 });
 
   const OPEN_ORDER = ['awaiting_confirmation', 'awaiting_payment', 'paid', 'shipped'];
+  const payHow: Record<string, 'ff' | 'gs'> = {};
+  const ordersById: Record<string, any> = {};
+  // A stack invoice (X stack sales): the cards, shipping, Friends & Family or Goods & Services, the seller's handles
+  // with Copy buttons, and "I paid".
+  function stackInvoiceHtml(o: any) {
+    const a = stackPayAmounts(o);
+    const how = payHow[o.id] || o.buyer_paid_how || 'ff';
+    const amt = how === 'gs' && a.hasGs ? a.gs : a.ff;
+    const cards = (o.cards || []).map((c: any) => `<li><a href="${esc(c.url || '#')}">${esc(c.title || 'Card')}</a> · ${usd(c.price_cents || 0)}</li>`).join('');
+    const methods = payLinks(o.payment?.methods, amt);
+    const handles = methods.map((p: any) => `<span class="inv-pay"><b>${esc(p.label)}</b> <span class="inv-handle">${esc(p.text)}</span>
+        <button class="linkish" type="button" data-act="copy" data-copy="${esc(p.text)}">Copy</button>${
+        p.href ? ` <a href="${esc(p.href)}" rel="nofollow noopener" target="_blank">Pay ${usd(amt)} with ${esc(p.label)}</a>` : ''}</span>`).join('');
+    const opts = (o.payment?.methods || []).map((m: any) => ({ venmo: 'Venmo', paypal: 'PayPal', cashapp: 'Cash App', zelle: 'Zelle', link: 'Payment link' } as any)[m.kind] || 'Other');
+    const choose = a.hasGs ? `<fieldset class="inv-how"><legend class="muted small">How are you paying?</legend>
+        <label><input type="radio" name="how_${esc(o.id)}" value="ff" ${how === 'ff' ? 'checked' : ''}/> Friends &amp; Family · <b>${usd(a.ff)}</b></label>
+        <label><input type="radio" name="how_${esc(o.id)}" value="gs" ${how === 'gs' ? 'checked' : ''}/> Goods &amp; Services · <b>${usd(a.gs)}</b> <span class="muted small">(+${esc(a.pct)}% fee)</span></label>
+      </fieldset>` : '';
+    const paidSaid = o.buyer_paid_at
+      ? `<span class="st on">You said you paid ${usd(o.buyer_paid_cents ?? amt)}. Waiting for the seller to confirm.</span>` : '';
+    return `<div class="inv" data-order="${esc(o.id)}">
+      <ul class="stack-items">${cards}</ul>
+      <span class="muted small">Cards ${usd(o.subtotal_cents)} · ${o.shipping_cents ? 'Shipping ' + usd(o.shipping_cents) : 'Free shipping'}</span>
+      ${choose}
+      <span class="inv-total">Total <b>${usd(amt)}</b></span>
+      ${handles ? `<span class="inv-pays">${handles}</span>` : '<span class="muted small">The seller hasn’t added how to pay them. Contact them on X.</span>'}
+      ${o.payment?.note ? `<span class="muted small">${esc(o.payment.note)}</span>` : ''}
+      ${o.ship_to ? '' : '<span class="muted small">Add your shipping address under Your stacks so it can ship.</span>'}
+      ${o.overdue && !o.buyer_paid_at ? '<span class="st turn">This is past the pay-by time. Pay now, or the seller can release the cards.</span>' : ''}
+      ${paidSaid}
+      <span class="acts">${opts.length ? `<select class="inv-method" aria-label="Paid with">${[...new Set(opts)].map(x => `<option>${esc(x)}</option>`).join('')}</select>` : ''}
+        <button class="btn btn-primary" type="button" data-act="ipaid">${o.buyer_paid_at ? 'Update what I paid' : 'I paid'}</button></span>
+    </div>`;
+  }
   async function loadOrders() {
     const box = $('orders');
     const { data, error } = await sb().rpc('my_orders');
     if (error) { box.innerHTML = '<p class="muted">No orders yet.</p>'; return; }
     const rows = Array.isArray(data) ? data : [];
     if (!rows.length) { box.innerHTML = '<p class="muted">No orders yet. Open a card and tap “Buy now”.</p>'; return; }
+    rows.forEach((o: any) => { ordersById[o.id] = o; });
     box.innerHTML = rows.map((o: any) => {
       const c = (o.cards || [])[0] || {};
+      const stackInv = o.source === 'x_stack' && o.status === 'awaiting_payment';
       const n = o.card_count || (o.cards || []).length || 1;
       const d = o.dealer || {};
       const open = OPEN_ORDER.includes(o.status);
       const total = o.fulfillment === 'ship' && o.shipping_cents == null ? `${usd(o.subtotal_cents)} + shipping` : usd(o.total_cents);
-      const pay = o.status === 'awaiting_payment' ? payLinks(o.payment?.methods, o.total_cents) : [];
+      const pay = o.status === 'awaiting_payment' && !stackInv ? payLinks(o.payment?.methods, o.total_cents) : [];
       const payHtml = pay.map(p => p.href
         ? `<a href="${esc(p.href)}" rel="nofollow noopener" target="_blank">Pay with ${esc(p.label)}</a>`
         : `<span>${esc(p.label)}: ${esc(p.text)}</span>`).join('');
@@ -142,16 +202,62 @@ Astro.response.headers.set('Cache-Control', 'private, no-store');
         <span class="muted small">${total} · ${o.fulfillment === 'ship' ? 'Shipping' : 'Pickup'} · ${esc(d.display_name || d.handle || '')}</span>
         <span class="st${o.status === 'awaiting_payment' ? ' turn' : open || o.status === 'completed' ? ' on' : ''}">${esc(orderStatusText(o, fmt))}</span>
         ${pickup ? `<span class="muted small">${pickup}</span>` : ''}
-        ${o.status === 'awaiting_payment' && o.payment?.note ? `<span class="muted small">${esc(o.payment.note)}</span>` : ''}
-        ${(payHtml || ['awaiting_confirmation', 'awaiting_payment', 'shipped'].includes(o.status)) ? `<span class="acts">${payHtml}${
+        ${o.status === 'awaiting_payment' && o.payment?.note && !stackInv ? `<span class="muted small">${esc(o.payment.note)}</span>` : ''}
+        ${stackInv ? stackInvoiceHtml(o) : ''}
+        ${(payHtml || o.has_ship_photo || ['awaiting_confirmation', 'awaiting_payment', 'shipped'].includes(o.status)) ? `<span class="acts">${payHtml}${
           o.status === 'shipped' ? '<button class="linkish" type="button" data-act="got">Got it</button>' : ''}${
+          o.has_ship_photo ? '<button class="linkish" type="button" data-act="photo">See the package photo</button>' : ''}${
           ['awaiting_confirmation', 'awaiting_payment'].includes(o.status) ? '<button class="linkish" type="button" data-act="cancel">Cancel order</button>' : ''}</span>` : ''}
       </div>`;
     }).join('');
   }
+  $('orders').addEventListener('change', e => {
+    const t = e.target as HTMLInputElement;
+    if (t.type !== 'radio' || !t.name.startsWith('how_')) return;
+    const box = t.closest<HTMLElement>('.inv')!; const id = box.dataset.order!;
+    payHow[id] = t.value as 'ff' | 'gs';
+    box.outerHTML = stackInvoiceHtml(ordersById[id]);
+  });
   $('orders').addEventListener('click', async e => {
     const t = e.target as HTMLElement;
-    const act = t.dataset.act; if (act !== 'cancel' && act !== 'got') return;
+    const act = t.dataset.act;
+    if (act === 'copy') {
+      try { await navigator.clipboard.writeText(t.dataset.copy || ''); msg('Copied.'); } catch { msg(t.dataset.copy || ''); }
+      return;
+    }
+    if (act === 'ipaid') {
+      const box = t.closest<HTMLElement>('.inv')!; const id = box.dataset.order!;
+      const o = ordersById[id]; const a = stackPayAmounts(o);
+      const how = payHow[id] || o.buyer_paid_how || 'ff';
+      const method = (box.querySelector('.inv-method') as HTMLSelectElement | null)?.value || null;
+      const amt = how === 'gs' && a.hasGs ? a.gs : a.ff;
+      if (!confirm(`Tell the seller you paid ${usd(amt)}${method ? ' with ' + method : ''}?`)) return;
+      (t as HTMLButtonElement).disabled = true;
+      const { data, error } = await sb().rpc('order_buyer_paid', { p_order_id: id, p_how: a.hasGs ? how : 'ff', p_method: method });
+      if (error || data?.error) { msg(data?.error === 'not_open' ? 'This invoice isn’t open any more.' : 'Couldn’t save that. Try again.'); (t as HTMLButtonElement).disabled = false; return; }
+      msg('Thanks. The seller has been told and will mark it paid once it arrives.');
+      const { data: sess } = await sb().auth.getSession();
+      if (sess?.session) fetch('/.netlify/functions/order-notify-now', { method: 'POST', keepalive: true,
+        headers: { Authorization: `Bearer ${sess.session.access_token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ order_id: id }) }).catch(() => {});
+      loadOrders(); loadStacks();
+      return;
+    }
+    if (act === 'photo') {
+      const row = t.closest<HTMLElement>('.hold-row')!;
+      const { data: sess } = await sb().auth.getSession();
+      if (!sess?.session) return;
+      try {
+        const r = await fetch('/.netlify/functions/order-ship-photo', { method: 'POST',
+          headers: { Authorization: `Bearer ${sess.session.access_token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ order_id: row.dataset.id }) });
+        const j = await r.json();
+        if (!r.ok || !j.url) throw new Error();
+        window.open(j.url, '_blank', 'noopener');
+      } catch { msg('Couldn’t open the photo. Try again.'); }
+      return;
+    }
+    if (act !== 'cancel' && act !== 'got') return;
     const row = t.closest<HTMLElement>('.hold-row')!;
     if (act === 'cancel' && !confirm('Cancel this order? The card goes back on sale.')) return;
     const { data, error } = await sb().rpc(act === 'cancel' ? 'cancel_order' : 'order_received', { p_order_id: row.dataset.id });
@@ -164,6 +270,81 @@ Astro.response.headers.set('Cache-Control', 'private, no-store');
         body: JSON.stringify({ order_id: row.dataset.id }) }).catch(() => {});
     }
     loadOrders();
+  });
+
+  // ── Stacks (stack sales on X) ──
+  const notifyStack = async (id: string) => {
+    const { data: sess } = await sb().auth.getSession();
+    if (sess?.session && id) fetch('/.netlify/functions/stack-notify-now', { method: 'POST', keepalive: true,
+      headers: { Authorization: `Bearer ${sess.session.access_token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ stack_id: id }) }).catch(() => {});
+  };
+  async function loadStacks() {
+    const box = $('stacks');
+    const { data, error } = await sb().rpc('my_stacks');
+    const rows = !error && Array.isArray(data) ? data : [];
+    $('stacksWrap').hidden = !rows.length;
+    if (!rows.length) return;
+    let addr: any = {}; try { addr = JSON.parse(localStorage.getItem('cardshowShipTo') || '{}'); } catch {}
+    box.innerHTML = rows.map((st: any) => {
+      const d = st.dealer || {}, ev = st.event || {};
+      const tag = ev.hashtags?.[0] ? '#' + ev.hashtags[0] : 'stack sale';
+      const held = (st.items || []).filter((i: any) => i.status === 'held' || i.status === 'invoiced');
+      const open = st.status === 'open';
+      const ship = st.shipping_estimate_cents;
+      const items = held.map((i: any) => `<li><a href="${esc(i.card?.url || '#')}">${esc(i.card?.title || 'Card')}</a> · ${usd(i.price_cents)}${
+        open ? ` <button class="linkish" type="button" data-act="let-go" data-item="${esc(i.id)}">Let it go</button>` : ''}</li>`).join('');
+      const status = st.stage && st.stage !== 'open' ? esc(stackStageText(st))
+        : st.invoice_requested_at ? `You asked for your total · waiting for ${esc(d.display_name || d.handle || 'the seller')}`
+        : `${held.length} ${held.length === 1 ? 'card' : 'cards'} · ${usd(st.subtotal_cents || 0)}${ship != null ? ` + ${ship ? usd(ship) + ' shipping' : 'free shipping'}` : ''}`;
+      const xh = d.x?.handle ? ` · <a href="https://x.com/${encodeURIComponent(d.x.handle)}" rel="nofollow noopener" target="_blank">@${esc(d.x.handle)}</a>` : '';
+      const fee = st.rules?.gs_fee_pct ? `<span class="muted small">PayPal Goods &amp; Services adds ${esc(st.rules.gs_fee_pct)}%.</span>` : '';
+      const form = open ? `<form class="stack-pay" data-stack="${esc(st.id)}">
+          <span class="muted small">Ship to (US)</span>
+          <input name="name" placeholder="Name" autocomplete="shipping name" value="${esc(st.ship_to?.name || addr.name || '')}" />
+          <input name="line1" placeholder="Street address" autocomplete="shipping address-line1" value="${esc(st.ship_to?.line1 || addr.line1 || '')}" />
+          <input name="line2" placeholder="Apt, suite (optional)" autocomplete="shipping address-line2" value="${esc(st.ship_to?.line2 || addr.line2 || '')}" />
+          <span class="addr-row">
+            <input name="city" placeholder="City" autocomplete="shipping address-level2" value="${esc(st.ship_to?.city || addr.city || '')}" />
+            <input name="state" placeholder="CA" maxlength="2" autocomplete="shipping address-level1" value="${esc(st.ship_to?.state || addr.state || '')}" />
+            <input name="postal" placeholder="ZIP" maxlength="10" inputmode="numeric" autocomplete="shipping postal-code" value="${esc(st.ship_to?.postal || addr.postal || '')}" />
+          </span>
+          <button class="btn btn-primary" type="submit">${st.invoice_requested_at ? 'Update address' : 'Send me my total'}</button>
+        </form>` : '';
+      return `<div class="hold-row${open || ['invoiced', 'paid', 'shipped', 'delivered'].includes(st.stage || st.status) ? '' : ' ended'}" data-id="${esc(st.id)}">
+        <a class="name" href="${esc(ev.url || '#')}">${esc(tag)} · ${esc(d.display_name || d.handle || '')}</a>
+        <span class="muted small">${esc(ev.name || '')}${xh}</span>
+        <span class="st${open ? ' turn' : st.status === 'invoiced' ? ' on' : ''}">${status}</span>
+        ${items ? `<ul class="stack-items">${items}</ul>` : ''}
+        ${fee}${form}
+      </div>`;
+    }).join('');
+  }
+  $('stacks').addEventListener('click', async e => {
+    const t = e.target as HTMLElement;
+    if (t.dataset.act !== 'let-go') return;
+    if (!confirm('Let this card go? It goes back on sale for everyone.')) return;
+    const row = t.closest<HTMLElement>('.hold-row')!;
+    const { data, error } = await sb().rpc('release_stack_item', { p_item_id: t.dataset.item });
+    if (error || data?.error) { msg('Couldn’t let it go. Try again.'); return; }
+    msg('Done. The card is back on sale.'); notifyStack(row.dataset.id!); loadStacks();
+  });
+  $('stacks').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = e.target as HTMLFormElement;
+    const v = (n: string) => (f.elements.namedItem(n) as HTMLInputElement).value.trim();
+    const ship_to = { name: v('name'), line1: v('line1'), line2: v('line2') || undefined, city: v('city'), state: v('state').toUpperCase(), postal: v('postal') };
+    const btn = f.querySelector('button') as HTMLButtonElement; btn.disabled = true;
+    try {
+      const { data, error } = await sb().rpc('request_stack_invoice', { p_stack_id: f.dataset.stack, p_ship_to: ship_to });
+      if (error) throw error;
+      if (data?.error === 'bad_address') { msg('Check the address: street, city, a 2-letter state and a 5-digit ZIP.'); return; }
+      if (data?.error) { msg('Couldn’t send that. Try again.'); return; }
+      try { localStorage.setItem('cardshowShipTo', JSON.stringify(ship_to)); } catch {}
+      msg(data.already_invoiced ? 'Address added to your order.' : 'Sent. The seller will send your total with shipping, usually after the sale ends.');
+      notifyStack(f.dataset.stack!); loadStacks(); loadOrders();
+    } catch { msg('Couldn’t send that. Check your connection and try again.'); }
+    finally { btn.disabled = false; }
   });
 
   async function loadHolds() {

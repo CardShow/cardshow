@@ -160,6 +160,32 @@ supabase/migrations/20261221120000_ig_listings_reader.sql → Instagram listings
 supabase/migrations/20261220120000_ig_listings_intake.sql → Instagram listings Phase 2: daily limits, ig_import_create_service / ig_listing_account_service (collector), ig_import_upload / ig_my_imports (app), mcp_import_cards_from_photos / mcp_import_submit / mcp_my_imports
 supabase/migrations/20261219120000_ig_listings.sql → dealer_social_accounts, dealer_listing_defaults, listing_imports / _images / _items, card_captures entry_point 'instagram', ig_* functions, set_listing_defaults()
 docs/ig-listings-phase0.md        → Instagram listings Phase 0 discovery report (answers to the spec's 11 questions)
+docs/x-stacks-pilot.md            → X stack sales pilot plan: one THF sale, setup checklist, smoke test + dry run, kill switches, measuring queries, seller questions, open decisions
+docs/x-stacks-phase0.md           → X instant listing for stack sales: Phase 0 discovery report (reuse map, X API cost, proposed spec changes; all approved 2026-12-11); section 12 = B/S/T threads amendment (approved 2026-12-14, folded into Phase 4)
+supabase/migrations/20261228120000_x_stacks.sql → X stack sales Phase 1: dealer_social_accounts platform 'x' + x_user_id, x_oauth_states, x_api_usage, seller_house_rules + set_house_rules()/my_house_rules()/get_seller_house_rules(), stack_events / _sellers / _listings, listing_imports X sources — see "X stack sales"
+netlify/lib/x-oauth.js            → Sign in with X (OAuth 2.0 PKCE): authorize URL, code → token, GET /2/users/me, revoke; no token is stored
+netlify/functions/x-connect.js / x-callback.js → POST with a seller session → X sign-in URL; /x/callback (_redirects) links the account and sends the seller to /app.html?x_link=<result>
+js/x-stacks.js                    → Profile → "X stack sales": Connect / Disconnect X, Stack sale rules dialog (switch X_LISTINGS_UI_LAUNCHED, on for every seller since 2026-12-18; ?x_listings=0 hides it on one browser) — loaded after js/storefront.js
+supabase/migrations/20261229120000_x_stacks_events.sql → X stack sales Phase 2: stack_event_save/join/leave/add_listings, get_stack_event, my_/dealer_/list_stack_events, search_listings event/numbered/auto filters
+js/x-stack-events.js              → Admin "🧵 Stack sales" tab (platform owner) and the seller's Stack sales list + join dialog in Profile (same switch as js/x-stacks.js) — loaded after js/x-stacks.js
+buyer/src/pages/e/[slug].astro / buyer/src/lib/events.js → Stack sale hub /e/<slug> on the buyer site (proxied by _redirects)
+supabase/migrations/20261230120000_x_stacks_handles.sql → sellers' linked X handle + Message on X link: _xs_seller_x(), get_seller_x_accounts(handles), hub sellers carry x
+supabase/migrations/20261231120000_x_stacks_take.sql → X stack sales step 2: Take (take_listing, first take wins), stacks / stack_items / stack_notices, send_stack_invoice (stack → order, source 'x_stack'), my_stacks / dealer_stacks, listing_take_state, expire_stacks; Hold and Buy now refused on cards in a live sale — see "Take and Stacks"
+js/x-stack-stacks.js              → Seller side of Take: Home "Stacks" card, Stacks dialog (Let it go, shipping, Send invoice, Reply on X) — loaded after js/x-stack-events.js
+netlify/lib/stack-notices.js / netlify/functions/stack-notify-now.js → Stack emails through Loops (take / ready to pay / let go / stack empty), reusing the two hold emails
+supabase/migrations/20270101120000_x_stacks_collector.sql → X stack sales Phase 3: listing_imports.x_post_id, cursors (stack_event_sellers.x_since_id, x_threads), x_collector_runs, x_import_create_service, x_import_upload ("From X") — see "Phase 3" under "X stack sales"
+netlify/lib/x-search.js           → X recent search (app bearer token): hashtag / thread queries ≤512 chars, photo links, post ids
+netlify/functions/x-stack-collector.js → Scheduled (every 15 min, needs X_LISTINGS_ENABLED=true + X_BEARER_TOKEN): joined sellers' stack sale posts and their thread replies → listing_imports, within X_DAILY_BUDGET_USD
+supabase/migrations/20270102120000_x_stacks_listing.sql → X stack sales Phase 4: B/S/T threads (stack_events.kind 'bst_thread', root_post_id, x_bst_cursors, x_bst_thread_save / x_bst_thread_add, x_set_bst_opt_in), inventory.open_to_trade, X listing rules in ig_import_list_items, per-sale auto-list (stack_event_set_auto_list) — see "Phase 4" under "X stack sales"
+netlify/lib/x-post-reader.js      → X stack sales Phase 4: reading an X post's text (prices in order, grid labels, sale / trade / looking for, SOLD/SPF, promos, shipping text), CardSight only for slabs and $50+ posts
+supabase/migrations/20270103120000_x_stacks_invoices.sql → X stack sales Phase 5: "I paid" (order_buyer_paid), overdue stack invoices kept for the seller to release, envelope photo (set_order_ship_photo), seller record (get_seller_stack_records), host view (stack_event_host_report), take confirmation emails — see "Phase 5" under "X stack sales"
+netlify/functions/order-ship-photo.js → POST {order_id} with a session: a 10-minute signed link to the seller's package photo, for that order's buyer (or seller) only
+supabase/migrations/20270104120000_x_stacks_sync.sql → X stack sales Phase 6: deleted-post check list (x_sync_due_service / x_sync_checked_service), sale end (stack_events_end_service: after-sale take-down, one end reminder per open stack), set_after_sale — see "Phase 6" under "X stack sales"
+supabase/migrations/20270105120000_x_stacks_claims.sql → "Claimed on X": stack_claim_on_x (seller holds cards for an X handle), claim links /k/<code> (stack_claim_preview / stack_claim_attach), stacks with no buyer yet — see "Claimed on X" under "X stack sales"
+buyer/src/pages/k/[code].astro    → Claim link page /k/<code> (proxied by _redirects): the held cards, sign in, add to my account
+netlify/functions/x-stack-source-check.js → Scheduled (daily 11:47 UTC, needs X_LISTINGS_ENABLED=true + X_BEARER_TOKEN): are sellers' X posts in live sales still up; deleted → untaken listings come down
+netlify/functions/x-stack-admin.js → Platform owner POST {action:'status'|'collect'}: Admin → Stack sales → "Reading posts from X" and Check X now
+buyer/src/lib/houseRules.js / buyer/src/components/HouseRules.astro → "House rules" card on /d/<handle> (and the event hub from Phase 2); same lines as xsRulesLines() in js/x-stacks.js
 docs/ebay-integration-plan.md     → eBay backlog plan: comps, cross-listing, two-way delisting (not started)
 supabase/migrations/20261216120000_mcp_seller_phase3b.sql → Seller MCP Phase 3b: mcp_add_cards (details an assistant read from a chat photo), mcp_photo_links + mcp_photo_upload_link, photo batches 'collecting'
 supabase/migrations/20261218120000_mcp_seller_phase4.sql → Seller MCP Phase 4: trades:write scope, mcp_log_trade, mcp_list_captures / mcp_get_capture, snap_resolve_sale + mcp_resolve_sale_capture, mcp_set_capture_type, mcp_show_report — see "Phase 4" under "Seller MCP server"
@@ -489,6 +515,24 @@ Then `20261211120000_marketplace_offer_rules.sql` (dealer offer rules, see "Deal
 and offers behave as before.
 Then `20261212120000_marketplace_orders.sql` (Buy Now and orders, see "Buy Now and orders"). Until it runs, Buy now says it couldn't place
 the order, the dealer app shows no orders, and the 5-minute job logs that `expire_orders` is missing and carries on.
+
+Required for X stack sales (see "X stack sales"), after the Instagram listings migrations: `supabase/migrations/20261228120000_x_stacks.sql`.
+Until it runs, Profile → X stack sales says it's being set up, the X callback can't link accounts, and
+storefronts show no House rules card. Its check query returns 6.
+Then `supabase/migrations/20261229120000_x_stacks_events.sql` (Phase 2: events, joining, the hub, event search filters; after the
+dealer storefront migration too). Until it runs, the Stack sales tab and list say they're being set up and `/e/<slug>` pages 404. Check query returns 9.
+Then `supabase/migrations/20261230120000_x_stacks_handles.sql` (sellers' X handles on buyer pages). Until it runs, pages simply show no X links. Check query returns 2.
+Then `supabase/migrations/20261231120000_x_stacks_take.sql` (Take, Stacks, invoices; after the orders migration too). Until it runs, card pages show
+Buy now / Hold as before (the take-state lookup fails quietly), the Stacks card never appears and the 5-minute job logs that `expire_stacks` is missing. Check query returns 9.
+Then `supabase/migrations/20270101120000_x_stacks_collector.sql` (Phase 3: reading posts from X; after the Instagram review migration too, or run it again
+after it). Until it runs the collector fails with a run error and "From X" says it's being set up. Check query returns 8.
+Then `supabase/migrations/20270102120000_x_stacks_listing.sql` (Phase 4: B/S/T threads, listing cards from X posts). Until it runs the collector's
+targets call still works (no threads), X imports list with the Instagram defaults, and the thread controls say they couldn't save. Check query returns 7.
+Then `supabase/migrations/20270103120000_x_stacks_invoices.sql` (Phase 5: paying, shipping, seller record, host view). Until it runs, "I paid", the
+package photo and the host view fail with a plain message, stack invoices still expire at their pay-by time, and pages show no shipping record. Check query returns 6.
+Then `supabase/migrations/20270104120000_x_stacks_sync.sql` (Phase 6: deleted posts, sale end; after the Instagram sync migration too). Until it runs, the daily
+X check and the 5-minute job's sale-end step log that their functions are missing, and the "When a sale ends" setting doesn't save. Check query returns 4.
+Then `supabase/migrations/20270105120000_x_stacks_claims.sql` (Claimed on X; after Phase 6). Until it runs, Record a claim from X says it's being set up and `/k/<code>` pages say they couldn't load. Check query returns 4.
 
 Required for Instagram listings (see "Instagram posts to listings"), after the marketplace migrations and the Show Mode
 sales migration: `supabase/migrations/20261219120000_ig_listings.sql`. Until it runs, Profile → Instagram listings says it's being
@@ -1080,6 +1124,12 @@ Called from `fillFormFromVision` (vision) and several other card-creation paths 
 | `META_APP_ID` / `META_APP_SECRET` | Meta app. The pair is the app token for the oEmbed fallback in `social-source-check.js`; the secret will also verify webhook signatures (Phase 3) |
 | `META_GRAPH_VERSION` | Graph API version, `v23.0` |
 | `IG_LISTINGS_ENABLED` | Exactly `true` lets the tag collector verify dealers' Instagram accounts (Instagram listings; later phases also import their posts). Off by default |
+| `X_LISTINGS_ENABLED` | Exactly `true` lets sellers connect X (`x-connect` / `x-callback`); later phases also import stack sale posts. Off by default |
+| `X_CLIENT_ID` / `X_CLIENT_SECRET` | The X app's OAuth 2.0 client (Web App, confidential). Read only in `netlify/lib/x-oauth.js` |
+| `X_BEARER_TOKEN` | The X app's bearer token (app-only), for recent search. Read only in `netlify/lib/x-search.js`. Without it the collector reads nothing |
+| `X_DAILY_BUDGET_USD` | Daily cap on X reads (default 5). The collector stops at it and emails the platform owner once a day (`LOOPS_PRICING_ALERT_ID` / `PRICING_ALERT_EMAIL`) |
+| `X_AUTO_LIST_ENABLED` | Exactly `true` (plus `MARKETPLACE_ENABLED=true`, `marketplace_settings.x_auto_list_enabled = true` and the seller's toggle for that sale or thread) lets the import job list cards from X posts with no review. Off by default |
+| `X_CALLBACK_URL` | Optional. The exact callback URL registered with X (default `<MARKETPLACE_SITE_URL>/x/callback`); set it on a test deploy, e.g. `https://deploy-preview-<PR>--card-show.netlify.app/x/callback` |
 | `IG_AUTO_LIST_ENABLED` | Exactly `true` lets the Instagram import job list cards automatically (pilot; also needs `marketplace_settings.ig_auto_list_enabled = true` and the dealer's toggle). Off by default; see "Phase 5" under "Instagram posts to listings" |
 | `MARKETPLACE_ENABLED` | Must be exactly `true` for the marketplace's scheduled jobs to run (`expire-listing-reservations`, `refresh-card-values`, `recalc-pricing-priorities`, `saved-search-alerts`). Off by default |
 | `MARKETPLACE_MCP_ENABLED` | Must be exactly `true` for the read-only MCP server at `/mcp` to answer. Off by default |
@@ -8043,6 +8093,459 @@ then allowed, wrong cert closes it, off clears dealers, day range), `ig-pilot-ad
 
 **Not built:** marking a wrong-cert listing that the dealer never corrected (only cert changes are caught); per-dealer gate or per-dealer
 auto-list control from the admin (dealers tick their own box); a CSV export of the metrics.
+
+## X stack sales (Phases 1–2 built, session 2026-12-11)
+
+Spec: "CardShow: X Instant Listing for Stack Sales — Build Spec v1" (Stephen, 2026-12-10, given in chat). Phase 0 report:
+`docs/x-stacks-phase0.md`; Stephen approved every proposed change and recommendation on 2026-12-11. Mirrors Instagram
+listings and adds stack events (hub per hashtag), house rules, Take, Stacks (invoices, shipping) and shipped proof.
+**Built: Phase 1** (data model, X account linking, house rules). Phases 2–7 are not started. One PR per phase, stop for review.
+
+**Approved changes to the spec** (section 10 of the report), the ones that shape the code:
+- **No stored X tokens**, no `offline.access`, no `social_oauth_tokens`. Linking reads `GET /2/users/me` once, then the
+  token is revoked. All later reads are public search with the app's bearer token (Phase 3).
+- **Payment methods stay in `dealer_payment_methods`** ("How buyers pay you"); house rules never copy them. Public views
+  show only which kinds a seller takes (PayPal, Venmo), never handles.
+- **A Stack becomes an `orders` row at invoice time** (raise the 20-card cap; `orders.source = 'x_stack'`, `sold_channel` stays `cardshow`).
+- **Take replaces Buy now and Hold on event cards while the event is live**; per-event take cap.
+- **An event is hashtags + a date window** (one hashtag ran two events); grace after the end (default 24h); pay within 48h.
+- Reply takes (Phase 7) apply on their own only when they match exactly one card and nobody made an offer in the thread.
+- Pilot answers: untaken cards stay listed after the event; hub shows joined sellers only; $5/day X budget; US shipping only;
+  300 photos/day for joined sellers during an event; Stephen creates the pilot event with Chuy as host.
+
+**X API** (pay-per-use, Stephen's console 2026-12-11): $0.005 per post read, $0.010 per user read, per resource fetched;
+$45 credit. v1 never posts. `x_api_usage` + `x_api_bump_service()` count reads per Pacific day (the callback counts its one user read).
+
+**Migration `20261228120000_x_stacks.sql`** (after the Instagram listings migrations; re-runnable; check query returns 6):
+- `dealer_social_accounts`: platform `'x'`, `x_user_id` (unique among active X rows); X rows must be OAuth-verified.
+  Instagram functions all filter `platform = 'instagram'`, so they're unaffected.
+- `x_oauth_states` (service only): sha256 of the state, seller, PKCE verifier, 10 minutes, single use.
+- `seller_house_rules` (read own; written only by `set_house_rules(jsonb)`): claim_word (one word), accepts_offers,
+  takes_beat_offers, gs_fee_pct (0–10, 2 decimals), shipping_rules `[{name, max_cards or null, cents}]` (≤6, stored
+  smallest first, unlimited last), free_over_cents, max_cards_per_stack, ships_with, holder_not_included, pay_within_hours
+  (1–336). Missing keys keep their value; errors `{error:'bad_field', field}`. `my_house_rules()` (+ payment kinds);
+  public `get_seller_house_rules(handle)` (anon; rules null when unset; kinds only).
+- `stack_events` (public read when live/ended; platform owner writes; the host may edit but not change host/slug), hashtags
+  stored lowercase without `#`. `stack_event_sellers` (own rows; public sees joined sellers of public events),
+  `stack_event_listings` (public for public events). No client writes on either: Phase 2 adds the join functions.
+- `listing_imports`: sources `x_hashtag` / `x_thread`, `event_id`, `external_author_id`, `conversation_id`, `post_label` ("Stack #16").
+- `x_link_account_service(seller, x_user_id, username)` (service role): `x_account_taken` (another seller has it),
+  `username_taken`, `bad_account`; a different X account replaces the seller's old one. `x_my_account()`, `x_disconnect()`
+  (cards already listed stay listed).
+
+**Connecting X:** Profile → X stack sales → **Connect X** (`js/x-stacks.js`) → `x-connect` (seller session, max 10 starts an hour,
+refuses assistant tokens) returns X's authorize URL (`tweet.read users.read`, PKCE S256) → X → `/x/callback` (`x-callback.js`):
+state checked and deleted, code exchanged (Basic auth with the client secret), users/me, token revoked, account linked →
+`/app.html?x_link=ok|cancelled|expired|taken|username_taken|not_enabled|failed`, which reopens Profile with a toast.
+X needs the exact callback URL registered: `https://getcardshow.com/x/callback`, plus `X_CALLBACK_URL` and that URL for a test deploy.
+
+**Stack sale rules** (Profile → Set/Edit stack sale rules, dialog `#xsRulesOverlay`): the fields above, shipping rows (add up to 6),
+"Edit payment methods" opens the existing "How buyers pay you" on top and the dialog then shows the new kinds, and a live
+"What buyers see" preview. The buyer site's storefront `/d/<handle>` shows a **House rules** card from the same settings
+(`houseRulesLines()`; the app's `xsRulesLines()` must stay word for word the same, checked in the e2e test). A failed rules
+lookup never breaks the storefront.
+
+**Tests:** `x-stacks.test.sh` (60 SQL checks: schema, no token columns, RLS, link rules, house-rule validation, public view without
+handles, event read/write rules, X import row, disconnect), `x-oauth.test.mjs` (28: connect + callback with X and the database
+faked; token never stored or logged), `x-stacks.e2e.mjs` (35 checks on iPhone 13, Pixel 7, Desktop Chrome), `buyer/test/houseRules.test.mjs`,
+2 storefront checks in `buyer/test/site.e2e.mjs`. The Instagram pilot SQL suite still passes with this migration on top of the full Instagram chain.
+
+**To try it:** run the migration; create the X app (Web App, callback URLs above); set `X_CLIENT_ID`, `X_CLIENT_SECRET`,
+`X_LISTINGS_ENABLED=true` (and `X_CALLBACK_URL` on a test deploy). The app screens are on for every seller since 2026-12-18
+(`X_LISTINGS_UI_LAUNCHED = true`; `?x_listings=0` hides them on one browser; rollback: set it to `false` and bump `x-stacks.js?v=`).
+So the migrations and Netlify variables must be in production before this deploys.
+
+### Phase 2 — stack sale events, joining, the hub (session 2026-12-11)
+**Migration `20261229120000_x_stacks_events.sql`** (after Phase 1; re-runnable; check query returns 9):
+- `stack_event_save(p jsonb)`: the platform owner creates and edits; the host edits their own event (not the host or link).
+  - Fields: name, hashtags (array or "#a, #b"; stored lowercase without #), host_handle / host_name, starts_at / ends_at
+    (at most 31 days apart), grace_hours, default_rules (only seller_house_rules keys), raffle_note, status draft / live / ended.
+  - The link (slug) is made from the first hashtag when not given, numbered if taken.
+  - A hashtag can't be on two events whose windows (plus grace) overlap (`hashtag_overlap`).
+  - Status `live` means published: sellers can join and buyers see the hub. The phase (upcoming / live / ended) comes from the times.
+- `list_stack_events()`: the platform owner sees all events, a host sees theirs.
+- `stack_event_join(slug, use_event_rules)`: the seller needs a connected X account (`x_not_connected`) and saved house rules
+  (`rules_needed`, which returns the event's suggested rules). With `use_event_rules` true, the suggested rules are saved
+  through `set_house_rules()` first. Refused when the event isn't published or has ended.
+  `stack_event_leave(slug)`: takes the seller's cards out of the sale; they stay listed.
+- `stack_event_add_listings(slug, ids)` / `_remove_listings`: a joined seller puts their own on-sale cards (active or held, not
+  flagged) into the sale before it ends. This is for cards already listed; Phase 4 adds cards from X posts automatically.
+- `get_stack_event(key)` (public; key = slug or hashtag) returns:
+  - the event and its phase, with the host's handle, name and logo;
+  - card count (only listings buyers can see);
+  - joined sellers, each with card count, public house rules and payment kinds (never handles).
+  Drafts are visible only to the platform owner and the host.
+- `my_stack_events()`: the seller's events plus published events still open to join.
+- `dealer_stack_events(handle)` (public): events the dealer joined that haven't ended, plus grace hours. Used for the storefront chip.
+- `search_listings()`: same as 20261205120000 plus three filters:
+  - `event` (slug: only cards added to that public event; unknown → 0 results);
+  - `numbered` (has a serial number or print run);
+  - `auto` (Features contains Auto).
+
+**App (`js/x-stack-events.js`, xe*, behind `xsEnabled()`):**
+- **Admin → 🧵 Stack sales** (platform owner, `#adminTabStacks` / `#stackEventsPanel`), with + New stack sale / Edit:
+  - Form: name, hashtags, link, start and end (`datetime-local`, sent as ISO), grace hours, host handle or name, suggested
+    rules (claim word, take offers, pay within hours), raffle note.
+  - Saves as a draft. Row actions: Publish, End now, Copy join link (`/app.html?join_event=<slug>`), Open page.
+- **Profile → X stack sales → Stack sales** (`#xeProfileEvents`, added after `xsRenderProfile`): each sale shows its phase and
+  times, "You're in · N cards", Join, Add cards (a list of the seller's listed cards with search; ticked = in the sale), Open
+  the sale page, Leave.
+- **Join dialog** (`#xeJoinOverlay`), two steps:
+  1. Connect X: stores the sale in `xsJoinPending`, goes to X, and the dialog reopens after `x_link`.
+  2. House rules: the seller's own rules ("Join the sale"), or the host's suggested ones ("Use these rules and join"), or Set my own rules.
+  A join link (`?join_event=`) is kept through sign-in (up to 2 minutes of waiting) and cleared from the URL.
+
+**Buyer site:**
+- **`/e/<slug>`** (`src/pages/e/[slug].astro`, `/e/*` proxied in `_redirects`, closed in robots.txt before launch):
+  - Header: phase chip, hashtags, name, countdown (updated every 30s), "N cards from M dealers · Hosted by …".
+  - How claims work today: reply on X with the dealer's claim word. Take buttons are Phase 5.
+  - The host's raffle note, with "CardShow doesn't run raffles or drawings".
+  - "Selling in this sale? Join as a seller" (→ the join link).
+  - Seller strip: logo or initials, card count. Picking a dealer filters the cards and shows their House rules.
+  - Filters: search, category, price band (`PRICE_BANDS` in `src/lib/events.js`), graded / raw, sort, Numbered, Autos.
+  - Grid and pages as on storefronts.
+  - **New since your last visit**: the last visit per sale is kept on this device (`cardshowEventVisit:<slug>`). On the next
+    visit a link adds `?since=` (→ `listed_after`). Kept for everyone on the device, not only signed-in buyers.
+  - A hashtag URL (`/e/THFstacks`) redirects to the slug; drafts are noindex.
+- **Storefront `/d/<handle>`:** a chip per joined sale (`#tag · Live now · N cards` → the hub) and "Show only #tag cards"
+  (`?event=<slug>`, kept by the filter form).
+
+**MCP (`/mcp`):** new tool `get_event` (slug or hashtag): event, phase, host, dealers with house rules and payment kinds; links
+get `?ref=agent-…`; no ids or logo paths. `search_cards` / `get_show_inventory` take `event`, `numbered`, `auto` (a hashtag is
+turned into the slug). Instructions mention stack sales. 5 tools now.
+
+**Tests:**
+- `x-stacks-events.test.sh` (42 SQL checks): create, validation, overlap, slug, drafts, host edit limits, join without X / without
+  rules / with the event's rules, add / skip cards, public hub with no payment handles, hashtag lookup, search filters, storefront
+  chip, leave, end, permissions.
+- `x-stacks-mcp.test.mjs` (10); `marketplace-pricing.test.mjs` now expects 5 tools.
+- `x-stack-events.e2e.mjs` (33 checks; iPhone 13, Pixel 7, Desktop Chrome): admin create / overlap error / publish / join link /
+  switch off; seller join link → Connect X → back → join with the host's rules → add cards → leave; own rules; switch off.
+- Buyer: `test/events.test.mjs`, about 30 new checks in `site.e2e.mjs` (all three devices).
+
+**Seller dashboard (added 2026-12-11, after Stephen tried joining):**
+- **Home:** a card right under the next-show card (`#xeHomeSale`, `xeRenderHomeSale()`) for each joined sale that is live now: "Live now ·
+  Ends in 23h 12m" (updated every 30s; the card goes when the sale ends), name, hashtags, host, "N cards of yours in the sale" (hint to add
+  cards when 0), **Add cards** (the same dialog as Profile) and **Open the sale page**. Upcoming and ended sales get no card.
+- **Inventory:** a `#tag` chip (`.xe-chip-tag`, `xeCardTagChips()`) next to the show chips on each card in a joined sale that hasn't ended.
+- Data: `xeLoadMine()` (`my_stack_events`) plus `stack_event_listings` for the joined sales (`_xeLoadCardTags()`); reloaded from
+  `ss2RenderHome()` (`xeDashRefresh()`) when older than 2 minutes, and after Join / Leave / Add cards. Same switch (`xsEnabled()`), v2 shell only.
+- Tests: 13 checks added to `x-stack-events.e2e.mjs` (all three devices).
+
+**Not built here:**
+- The hub grid fills only from cards sellers add (Phase 4 adds cards from X posts).
+- Host editing from the app: the database allows it, but there's no UI yet.
+- Events in sitemap.xml.
+- Hosts inviting sellers (status `invited` is unused).
+
+### X handles on buyer pages (session 2026-12-11)
+Stephen asked for the seller's X handle in card details for outreach, and a buying flow in the marketplace alongside X. Plan agreed
+(decisions 2026-12-11): (1) X handles on public pages, (2) Take + Stacks + checkout through orders (buyers don't need to link X; the
+X handle is asked at checkout, prefilled when linked; first claim wins, no seller confirm window), (3) read sellers' X posts into
+cards, (4) read "take" replies on X every ~5 minutes during live sales within the daily budget. **Step 1 is built:**
+- **Migration `20261230120000_x_stacks_handles.sql`** (after Phase 2; re-runnable; check query returns 2): `_xs_seller_x(seller)`
+  (not public): the verified, unrevoked X account as `{handle, user_id, url, dm_url}` (`dm_url` =
+  `https://x.com/messages/compose?recipient_id=<x_user_id>`). `_xs_seller_brief()` adds `x`, so `get_stack_event()` sellers carry it.
+  `get_seller_x_accounts(handles[])` (anon; max 50): `{handle: x}` for linked sellers only. Only what the seller made public by
+  linking; nothing about payments.
+- **Buyer site:** card page: "Message @handle on X" (prefilled with the card and its link) in How to buy and a "Dealer on X" row in
+  the details; storefront: "Message on X" + "@handle on X" next to WhatsApp / Instagram; hub: @handle under each dealer tile, and
+  the dealer box has "@handle on X" / "Message on X". A failed lookup never breaks a page. X's DM link only opens a chat when the
+  dealer accepts messages from people they don't follow.
+- **MCP:** `get_event` dealers include `x` (described in the tool).
+- **Tests:** `x-stacks-events.test.sh` 43–47 (47 now), `buyer/test/site.e2e.mjs` +5 (iPhone 13, Pixel 7, Desktop Chrome), `x-stacks-mcp.test.mjs` 11.
+- **Preview gotcha:** the main site's `_redirects` proxies `/e/*` to buyer **production**, so on a main-site deploy preview the sale page
+  404s until the buyer site is deployed from main; test on `deploy-preview-<PR>--cardshow-buyer.netlify.app/e/<slug>`.
+
+### Take and Stacks (step 2, session 2026-12-14)
+Decisions (Stephen, 2026-12-11): buyers don't need to link X (the X handle is asked at Take, optional, prefilled when known); first
+take wins, no seller confirm window; reply takes on X come later (Phase 7).
+- **Migration `20261231120000_x_stacks_take.sql`** (after the handles and orders migrations; re-runnable; check query returns 9):
+  - `listing_reservations.reason` gains `take` and `stack`. Trigger `listing_reservations_stack_guard`: a `hold` / `buy_now` reservation on a
+    card in a live sale raises `in_live_sale` (Take replaces them; the buyer UI hides those buttons anyway). Offers still work.
+  - `stack_events.max_takes_per_buyer` (50). `orders`: cards cap 1–100 (was 20), `source` (`buy_now` / `x_stack`), `stack_id`,
+    `buyer_x_handle`, `payment_fee_cents` / `payment_fee_pct` (the seller's PayPal G&S fee, shown to the buyer, not in `total_cents`).
+    `_order_json` adds those plus `event`.
+  - `stacks` (one open per sale + seller + buyer; buyer name/contact/X handle, ship_to, status open / invoiced / cancelled, order_id,
+    invoice_requested_at), `stack_items` (listing, reservation, price at take, held / released / invoiced), `stack_notices` (service only).
+    Parties read their own rows.
+  - `take_listing(listing, name, contact, x_handle)`: card must be in a live sale (`_stack_live_event`: published, started, not ended,
+    seller joined), active, unflagged, priced, not own. The card row is locked, so the second buyer gets `taken`. Caps: per-sale takes,
+    the seller's `max_cards_per_stack`. A seller with `takes_beat_offers` off refuses while an offer is open (`offer_pending`); otherwise
+    the take closes the card's open offers (`_offer_close_cards`, reason `taken`, offerers emailed). The reservation lasts until the sale
+    ends plus `grace_hours`. X handle cleaned (`@`, x.com/ links), bad → `bad_x_handle`.
+  - `release_stack_item(item)` (buyer or seller, open stacks only), `request_stack_invoice(stack, ship_to)` (buyer: "Send me my total",
+    optional US address; once invoiced it adds the address to the order), `send_stack_invoice(stack, shipping_cents?)` (seller):
+    takes whose card sold at the table drop off; shipping from the house rules (`_stack_shipping_cents`: free over `free_over_cents`,
+    else the first tier that fits the card count) unless typed, else `shipping_required`; the takes become one `stack` reservation and
+    an order already `awaiting_payment` (pay within `pay_within_hours`, default 48), so the buyer's order email ('confirmed') carries
+    the payment links at once. From there it's a normal order: mark paid (sold, `sold_channel 'cardshow'`), shipped.
+  - `my_stacks()`, `dealer_stacks()` (with buyer contact), public `listing_take_state(ids)` (sale, claim word, taken, `mine` for the
+    taker), `expire_stacks()` (service role, 5-minute job after the hold sweep: takes whose reservation ended come off, empty stacks close),
+    `stack_notices_due` / `stack_notice_sent` / `stack_party`.
+- **Emails** (`netlify/lib/stack-notices.js`, Hold templates): seller: a buyer took a card (with their X handle), ready to pay, let go.
+  Buyer: a card came off your stack, stack empty. The invoice is the order's `confirmed` email, worded as "Your stack total from #tag"
+  with the G&S fee and an address reminder (`order-notices.js`). Sent at once by `stack-notify-now` and by the 5-minute job.
+- **Buyer site:** card page (`/c/…`): while the card is in a live sale, **Take · $X** replaces Buy now and Hold (server reads
+  `listing_take_state`; the browser re-reads it, since pages are cached a minute). Form: name, contact, X handle (remembered on the
+  device, or the seller's own linked X). After: "✓ In your stack" with the stack total, **Tell @seller on X** (an X post with the claim
+  word, card, link, @seller, #tag), See your stack, Let it go. Taken by someone else: "Taken". `/account` → **Your stacks** (hidden when
+  empty): sale, seller + X, cards with Let it go, total + shipping estimate, G&S note, US address + **Send me my total**. The invoice
+  shows under Your orders as "Your stack total from #tag" with pay links.
+- **Seller app** (`js/x-stack-stacks.js`, behind `xsEnabled()`): Home **Stacks** card under the live-sale card (buyers, cards, total, who
+  asked for their total) → **Stacks** dialog: per buyer the X handle, contact, address, cards (Let it go), shipping (from the rules,
+  editable), **Send invoice**, **Reply on X** (a post to the buyer). Invoiced stacks show the order status and Open in Orders.
+- **Tests:** `x-stacks-take.test.sh` (47 SQL checks), `stack-notices.test.mjs` (14), `x-stack-events.e2e.mjs` +11 Stacks checks,
+  `buyer/test/site.e2e.mjs` +20 Take/Stacks checks (iPhone 13, Pixel 7, Desktop Chrome). A two-session race wasn't run; first take wins
+  rests on the row lock (`for update`), checked one after the other.
+- **Not built:** reply takes on X (Phase 7), Take on hub tiles (tap the card), combining stacks across sales, a seller confirm step.
+
+### Phase 3 — getting posts in from X (session 2026-12-14)
+**Migration `20270101120000_x_stacks_collector.sql`** (after the take migration and the Instagram review migration; re-runnable; check query returns 8):
+- `listing_imports.x_post_id` (unique): one import per X post, whether the collector or the seller brought it in.
+- Cursors: `stack_event_sellers.x_since_id` / `x_checked_at` (hashtag search per seller), `x_threads` (event, conversation, seller,
+  root import, since_id; a seller reads their own rows, the platform owner all). `x_collector_runs` (one row per run with reads, cost,
+  imports, skipped counts, why it stopped; platform owner reads; kept 30 days).
+- Photo caps for X imports: 300 a day per seller, 3,000 for the platform (`x_import_dealer_daily_images`, `x_import_platform_daily_images`;
+  counted over every import that day). Over the cap an import waits for the next day, like Instagram.
+- Service role: `x_collector_targets_service()` (published sales from a day before the start to an hour after the end, with joined sellers
+  that have a connected X account and their cursors, and the followed threads), `x_imported_ids_service(ids)`,
+  `x_import_create_service(p)` (author must be the seller's connected X account and the seller in the sale; a thread reply needs a followed
+  thread of that seller; a hashtag post that starts its own thread starts following it; post label "Stack #16" from the text; link cleaned to
+  `https://x.com/<user>/status/<id>`; text up to 10,000 characters), `x_cursor_update_service(p)` (only forward, ids compared as numbers),
+  `x_collector_log_service(p)`, `x_budget_alert_claim_service()` (true once a day).
+- Dealer: `x_import_upload(import_id, caption, permalink, images, event_slug)`: source `upload`, link optional (an X post link, refused if that
+  post is already imported), sale optional (must be joined, published, not over). Same photo-folder checks as `ig_import_upload`.
+- `ig_import_auto_list_ok_service()` now returns false for X imports and "From X" uploads (Phase 4 adds X's own rules).
+
+**Collector** (`x-stack-collector.js`, every 15 minutes): per sale, `(#tag OR #tag2) (from:a OR from:b …) has:media -is:retweet`, split to stay
+within 512 characters. Sellers with a cursor share queries using the oldest cursor (`since_id`); sellers without one get their own query from
+the start of the window (`start_time`), so a new seller doesn't make everyone's posts come back and cost again. Then each seller's followed
+threads: `(conversation_id:1 OR …) from:seller has:media -is:retweet`. Up to 5 pages a query. Posts are checked again in code (author is a joined
+seller, inside the window, has the hashtag, not a repost, has a photo); posts already imported are skipped before downloading. Photos: large size
+for photos, the preview for videos, only from `*.twimg.com`, at most 4, through `photo-fetch.js`, into `card-captures/<seller>/imports/<import>/`.
+Long posts use `note_tweet`. A cursor moves only when its query was read to the end and every new post was stored, so a failed download is retried
+next run. The import job (`ig-listing-import-background`) is started once when anything was imported; the job, the sweep and `ig-import-now` now run
+when either `IG_LISTINGS_ENABLED` or `X_LISTINGS_ENABLED` is true (`L.readerEnabled()`). Cards are read the Instagram way until Phase 4.
+**Budget:** every request is counted in `x_api_usage`; before each one the remaining budget is checked (fewer results asked for near the end);
+at the budget the run stops (`stopped 'budget'`) and one alert email goes out that day. X refusing the token → `stopped 'x_auth'`; rate limit →
+`'rate_limited'`; out of time → `'time'` (the rest next run). No user tokens, no posting, nothing written to sales.
+**Not checked live:** X's search answers (512-character limit, `conversation_id:` on pay-per-use, whether expanded media count as reads). The
+first run against the real API should be done by hand with Check X now and the X console open.
+
+**App:**
+- Admin → 🧵 Stack sales → **Reading posts from X** (`#xcAdminBox`, `xcAdminLoad()` in `js/x-stack-events.js`): switch warnings, today's cost vs
+  budget, the last run, per live sale how many sellers are read and threads followed and posts imported, **Check X now** (`x-stack-admin`
+  action `collect`, ~7s budget; scheduled functions don't run on previews).
+- Import screen gains **Instagram / X** (`#/s/import/x?event=<slug>`; `igImportPreset()`): title "Add cards from an X post", Post text (10,000),
+  an x.com / twitter.com status link, the stack sale picker (joined sales not over; the only one is picked), no "List when ready". Saved through
+  the same outbox op with `x: true` → `x_import_upload`. The recent list says "Stack sale post · Stack #16", "Stack sale thread" or "From X",
+  with View on X. The import route is valid when either switch is on.
+- Home's live-sale card and Profile → Stack sales: "Your posts with #tag on X, and your replies in their threads, come in for you to review" and
+  **Add a post by hand** (`xeAddPost()`).
+
+**Tests:** `x-stacks-collector.test.sh` (28 SQL checks), `x-stack-collector.test.mjs` (28: query building and the 512 limit, photo links,
+first run / cursors / thread replies / nothing twice / retweets / non-joined / outside the window, failed download retried, budget stop + one
+alert, fewer results near the budget, token refused, switches, admin), `x-stack-events.e2e.mjs` +17 (admin box, Check X now, Add a post by hand,
+X form, link check, save, recent list, switch back; iPhone 13, Pixel 7, Desktop Chrome). Instagram suites (reader, intake, review, verify, sync,
+add, import and review e2e) and `seller-v2.e2e.mjs` unchanged.
+
+**To try it:** run the migration; set `X_BEARER_TOKEN` (X developer console → the app → Keys and tokens → Bearer token) and `X_LISTINGS_ENABLED=true`
+(and optionally `X_DAILY_BUDGET_USD`) for the deploy; publish a sale that's live now, join it from a seller account with X connected, post a photo
+with the hashtag on X, then Admin → Stack sales → Check X now. The post appears in the seller's import list and then the review inbox.
+
+**Not built here:** reading cards and captions the X way (numbered lists, "L to R", PWE/BMWT, sold markers, house rules: Phase 4); a post with no
+cards is still marked failed (Phase 4 ignores it quietly); a seller who changed their X username isn't found by `from:` until they reconnect X.
+
+### Phase 4 — X posts into listings, and B/S/T threads (session 2026-12-14)
+Built from the spec's Phase 4 plus section 12 of `docs/x-stacks-phase0.md` (B/S/T threads, approved 2026-12-14). Decisions (Stephen,
+2026-12-14): cards offered only for trade stay off the marketplace; "looking for" posts are ignored; the thread page doesn't show a sponsor;
+the list of hosts whose weekly threads are followed automatically is still being researched (not built).
+
+**Migration `20270102120000_x_stacks_listing.sql`** (after Phase 3; re-runnable; check query returns 7):
+- `stack_events`: `kind` ('stack' | 'bst_thread'), `root_post_id` (unique; threads only), `host_x_username`, `host_x_user_id` (never in public
+  JSON), `series_key`, `last_activity_at`. Threads need no hashtag (a stack sale still needs 1–5). The event guard keeps an empty list empty and
+  stops a host changing kind or root. `_xs_event_json` adds `kind`, `thread_url`, `series_key`, the host's X link.
+- `_stack_live_event()` only returns stack sales, so **Take never applies in threads** (`listing_take_state` and the hold guard follow).
+- Threads: `x_bst_thread_save(p)` (platform owner: link or id, name, series, hashtags; starts when the root was posted (from the X id,
+  `_xs_post_time()`), ends at most 7 days later; `thread_exists` / `bad_field`). `x_bst_thread_add(link)` (seller with X connected: joins the
+  thread, creating it live, named "@host B/S/T thread", when CardShow doesn't follow it yet; `bad_link`, `thread_too_old`).
+- Opt-in: `dealer_social_accounts.x_bst_opt_in` + `x_set_bst_opt_in(on)` ("Read my posts in the B/S/T threads CardShow follows").
+- Collector: `x_collector_targets_service()` also returns live threads before their end and posted in within `x_bst_quiet_days` (3), with
+  sellers = everyone opted in plus those who joined, each with `quote_since_id` / `reply_since_id` (`x_bst_cursors`, service only;
+  `x_cursor_update_service` takes `bst: [{event_id, seller_id, kind, since_id}]`). `x_import_create_service` takes sources `x_bst_quote`
+  (must quote the root: `quoted_id`) and `x_bst_reply` (conversation = root), never the root itself; the seller's first post joins them to the
+  thread and moves `last_activity_at`.
+- `inventory.open_to_trade`; trigger `listing_import_items_trade_flag` sets it for cards whose `caption_notes.intent` is trade / sale_or_trade
+  once added, and sets `inventory.source = 'x'` on cards added from X posts where the column allows it (silently skipped otherwise).
+- `ig_import_list_items` for X imports (`source x_*`, `event_id` or `x_post_id`): offers = the post's OBO / firm, else the seller's stack sale
+  rules, else the dealer's default; shipping = free when the post says shipped, else the rules' first tier, else the dealer's flat price; a
+  card only for trade → not listed (`trade_only`); listed cards go into the sale or thread (`stack_event_listings`) while it's on and the seller
+  is in it. Instagram imports unchanged.
+- Auto-list for X (`ig_import_auto_list_ok_service`): read from X (not an upload), `marketplace_settings.x_auto_list_enabled`, the seller's
+  `stack_event_sellers.auto_list` for that live sale or thread (`stack_event_set_auto_list(slug, on)`, refused `not_available` while the switch
+  is off), and the post not marked `caption_read.no_auto_list`. `my_stack_events()` adds `auto_list_available`, `kind`, `my_auto_list`;
+  threads show only when the seller is in them and `can_join` is false for them.
+- `ig_review_imports` adds `post_label` and `event {slug, name, kind, url}`. `x_house_rules_service(seller)` for the job.
+
+**Reader** (`netlify/lib/x-post-reader.js`, used by `ig-listing-import-background.js` when `isXImport(imp)`):
+- Same photo read; for X, Claude first, then CardSight only when a card is graded or the post prices something at $50+
+  (`captionMaxCents()`: "$12", "12 shipped"; print runs and grades don't count).
+- `readXCaption()` (prompt `X_CAPTION_PROMPT`, JSON schema): intent listing / sale / want / other, `default_card_intent`, per card price,
+  `position_label` ("1", "B2"), intent sale / trade / sale_or_trade / want, sold (SOLD, taken, claimed, SPF, ❌); each price, lots, offers,
+  shipping + `shipping_text`, `promo`, `take_rule_text`, `holder_note`, pickup. Post text up to 4,000 characters; treated as data.
+- `applyXCaption()` (on top of `applyCaption`): `caption_notes.intent` / `position`; "looking for" cards dropped; photo price ≠ post price →
+  post price kept, card `needs_look` ("The photo and the post give different prices", `caption_notes.price_conflict`); a promo or a conflict
+  sets `caption_read.no_auto_list`. `caption_read` also keeps `shipping_text`, `rules_shipping` (the seller's tiers, for review), `promo`,
+  `holder_note`, `trade_only`, `wants_dropped`.
+- Job: an X post with no cards, a "looking for" post, or only "looking for" cards ends **ignored** (not failed). SOLD posts as before.
+- `netlify/lib/ig-auto-list.js`: X posts use `X_AUTO_LIST_ENABLED` (+ `MARKETPLACE_ENABLED`); trade-only cards never auto-list; the summary
+  email says "from your X post".
+
+**Collector** (`x-stack-collector.js`, `x-search.js` `bstQueries()` / `quotedId()`): per thread, `quotes_of_tweet_id:<root> (from:a OR …)
+has:media -is:retweet` and `conversation_id:<root> (from:a OR …) has:media -is:retweet`, sellers with a cursor sharing queries (oldest
+cursor), others from the thread's start (at most 7 days back). Kept only when the author is one of the sellers, a quote really quotes the root,
+a reply is in its conversation, not the root, and posted between the thread's start and end. Summary counts `bst_imports`.
+**Not checked live:** whether pay-per-use search accepts `quotes_of_tweet_id:` (the docs list it for the standard tier); the first live run
+should be done with Check X now and the X console open.
+
+**App:**
+- Review inbox (`js/ig-review.js`): title "Cards from your posts"; X posts get an X badge and "Stack sale post · Stack #16 · THF Stack 26" (or
+  "B/S/T thread quote / reply"), View on X, Open the sale / thread page, "Post says shipping: … Your stack sale rules are used: …", the summary
+  counts trade-only cards, left-out "looking for" cards, price mismatches and a deal in the post; card lines show "card A1 · for trade only",
+  "photo says $9, post says $12", "price from the post"; a trade-only card says "For trade only: added to your inventory, not listed".
+- Profile → X stack sales (`js/x-stack-events.js`): sales and threads in one list (threads tagged "B/S/T thread", View the thread on X, Add a
+  post by hand, Leave; no Join / Add cards); "List my cards from this sale automatically" per joined live sale or thread when the switch is on;
+  **B/S/T threads**: the opt-in box and "Paste a thread link" + Add thread.
+- Admin → Stack sales: **+ New B/S/T thread** (link, name, series, hashtags); thread rows tagged, Edit / End now through `x_bst_thread_save`,
+  "Thread on X" instead of Copy join link.
+- Buyer `/e/<slug>` for a thread: "Cards dealers posted in this buy / sell / trade thread on X…", See the thread on X; no claim word, no
+  seller join link. Search, storefront chips and the hub grid work as for stack sales (cards are in `stack_event_listings`).
+
+**Tests:** `x-stacks-listing.test.sh` (35 SQL checks), `x-stacks-listing.test.mjs` (25: reader rules, the job's X path, auto-list rules,
+thread reading), `x-stack-events.e2e.mjs` +12 Phase 4 checks, `ig-review.e2e.mjs` +6 X post checks (iPhone 13, Pixel 7, Desktop Chrome),
+`buyer/test/site.e2e.mjs` +1 thread page check (all three devices). Unchanged: x-stacks-collector/take/events SQL, ig-reader, ig-review,
+ig-add, ig-intake, ig-sync, x-stack-collector, x-stacks / ig-import e2e. Not run: the Instagram SQL suites with this migration loaded
+(their `ig_import_list_items` path is covered by check 21).
+
+**Not built here:** weekly thread finding for trusted hosts (waiting on Stephen's list), house rules suggested from an X bio, the sponsor on
+the thread page (decided off), a "wants" feature, trade-only cards on the marketplace (decided off), Take in threads (by design).
+
+### Phase 5 — paying, shipping, the seller's record, the host view (session 2026-12-15)
+Most of the spec's Phase 5 (Take, Stacks, invoice → order, mark paid, ship) was built in step 2 ("Take and Stacks" above). This closes the rest.
+**Migration `20270103120000_x_stacks_invoices.sql`** (after Phase 4; re-runnable; check query returns 6):
+- `orders`: `buyer_paid_at`, `buyer_paid_how` ('ff' | 'gs'), `buyer_paid_method`, `buyer_paid_cents`, `ship_photo_path`. `order_events` kind `buyer_paid`;
+  `stack_notices` kind `take_confirmed`. Settings `stack_overdue_days` (7), `stack_record_min` (5).
+- **"I paid"** `order_buyer_paid(order, how, method)` (buyer, invoice still open): amount = total, plus the seller's G&S fee for 'gs'; can be changed;
+  the seller is emailed once. Nothing is sold until the seller taps Mark paid (`mark_order_paid`, unchanged).
+- **Overdue:** a stack invoice (`source 'x_stack'`) no longer expires at `pay_by`. It reads `overdue: true` and the seller can **Release the cards**
+  (`dealer_cancel_order(order, 'not_paid')`: back on sale, buyer emailed). After `pay_by` + 7 days it expires on its own (`_order_status`,
+  `expire_orders`). Trigger `listing_reservations_stack_extend` adds those days to every 'stack' reservation so the 5-minute sweep doesn't free
+  the cards first (invoices already out were extended by the migration). Buy now orders are unchanged.
+- **Package photo** `set_order_ship_photo(order, path)` (seller, paid/shipped): path must be `<seller>/ship/<order>/<file>` in `card-captures` and
+  uploaded already. `order_ship_photo_service(order, user)` (service role) gives the path to that order's buyer or seller only; the buyer gets a
+  10-minute signed link from `netlify/functions/order-ship-photo.js` (assistant tokens refused). `_order_json` says only `has_ship_photo`.
+  Tracking was already required by `ship_order`.
+- **Stage** `_stack_stage()`: open → invoiced → paid → shipped → delivered (or cancelled), in `_stack_json` (`stage`) with the order's payment,
+  overdue, tracking and photo fields.
+- **Seller record** `get_seller_stack_records(handles[])` (anon): per seller with 5+ shipped stack orders, `{shipped, tracked, usual_days}` (median
+  paid → shipped, rounded). Shown on the hub (dealer tile "24 of 24 shipped with tracking", dealer box) and the storefront ("Shipped with tracking:
+  24 of 24 · Usual time to ship: 2 days"); `recordLines()` in `buyer/src/lib/events.js`.
+- **Host view** `stack_event_host_report(slug)` (platform owner or `host_seller_id`): buyers by name and X handle (never contact or email) with paid
+  total, cards and paid stacks; sellers with takes, paid stacks, paid total, shipped; totals. "Paid" = marked paid by the seller.
+- **Take confirmation:** trigger `stack_items_take_notice` queues `take_confirmed` to the buyer. `stack_notices_due` adds `notice_at`.
+
+**Emails:** `netlify/lib/stack-notices.js` batches takes: one email per stack and side once no take has come in for 10 minutes (`DIGEST_MS`):
+seller "Bo took 3 cards" with the list, buyer "You took 3 cards from Dealer A" (held until the sale ends, how to get the total). Takes let go
+before then are left out. `order-notices.js`: seller "Bo says they paid $61.80 with PayPal (Goods & Services)"; for stacks, buyer emails for paid,
+shipped (tracking, photo note) and released for no payment.
+
+**Buyer site:** `/account` → Your orders: a stack invoice shows the cards, shipping, **Friends & Family / Goods & Services** with both totals, each
+payment handle with **Copy** and a pay link carrying the chosen amount, the seller's note, an overdue warning, and **I paid** (which app, from the
+seller's methods). Shipped orders with a photo get **See the package photo**. Your stacks says the stage (`stackStageText()`). Tiles on the hub, and
+on storefronts for cards held in a live sale (`listing_take_state`), say **Taken** instead of On hold (`ListingTile` prop `taken`).
+
+**Seller app** (`js/x-stack-stacks.js`): after the invoice the Stacks row shows the stage chip; invoiced: total (and with G&S), what the buyer says
+they paid, Paid with (prefilled) + **Mark paid**, **Release the cards** when overdue; paid: carrier, tracking (required), optional package photo
+(resized, uploaded to the seller's folder) + **Mark shipped**; shipped / delivered / released lines. Home's Stacks card also shows "N waiting for
+payment · N to ship" when nothing is open. Home "Needs you" (`xkNeedsRows()`, hooked into `_ss2RenderNeeds`): buyers who say they paid, buyers
+asking for their total, new takes since the seller last opened Stacks (`xkSeen:<handle>`), invoices past pay-by, and stacks to ship (only with the
+marketplace switch off; otherwise the Orders row counts them). **Host view** (`xeHostView()` in `js/x-stack-events.js`): Admin → Stack sales
+rows, and Profile → Stack sales for the sale's host.
+
+**Tests:** `x-stacks-invoices.test.sh` (35 SQL checks + a two-session race: two Takes at once, the first wins), `x-stacks-invoices.test.mjs` (19:
+batching, emails, the photo link), `x-stack-events.e2e.mjs` +18 P5 checks, `buyer/test/site.e2e.mjs` +7 (invoice, I paid, photo, records), all on
+iPhone 13, Pixel 7, Desktop Chrome. `x-stacks-take.test.sh` passes 47/47 with this migration loaded too; `stack-notices.test.mjs` updated (the
+take email lists the new takes).
+
+**Not built:** "I paid" for Buy now orders in the UI (the function accepts any open order), reminders to pay before the deadline, a buyer-facing
+copy of the host view, and Phase 6 (event end, deleted posts).
+
+### Phase 6 — keeping it in sync (session 2026-12-16)
+**Migration `20270104120000_x_stacks_sync.sql`** (after Phase 5 and `20261225120000_ig_listings_sync.sql`; re-runnable; check query returns 4):
+- **Deleted posts:** `x_sync_due_service(limit)` (service role): X imports with cards on CardShow (`_ig_sync_cards`), in a sale that has started and isn't past
+  its end + grace hours, not known deleted, not checked in 20 hours. `x_sync_checked_service(ids)` marks them checked. A deleted post goes through the
+  Instagram Phase 6 function `ig_sync_post_deleted_service()`: active (untaken) listings delisted (reason `source_deleted`), cards kept, a `post_deleted`
+  notice with Re-list; taken (reserved) cards stay with their buyer. `ig_sync_notices()` now returns the import's `source`.
+- **Sold elsewhere:** nothing new; a sold card isn't a public listing, so it leaves the hub, its count and the sale's search at once (tested).
+- **After-sale setting:** `seller_house_rules.after_sale` ('keep' default | 'take_down'), set by `set_after_sale(value)` (`rules_needed` without stack sale
+  rules); `my_house_rules()` returns it. Not part of the public rules.
+- **Sale end:** `stack_events_end_service()` (service role), once per stack sale (`stack_events.end_processed_at`) after `ends_at` or End now, for sales that
+  ended in the last 30 days: sellers with 'take_down' get their untaken sale listings delisted (reason `event_ended`); every open stack with held cards gets
+  one `end_reminder` stack notice to each side (unique index per stack and side). Takes stay held through the grace hours as before. Threads are skipped.
+
+**Jobs:** `netlify/functions/x-stack-source-check.js` (daily 11:47 UTC; needs `X_LISTINGS_ENABLED=true`, `X_BEARER_TOKEN`): `GET /2/tweets?ids=` 100 at a time
+(`lookupPosts()` in `x-search.js`); X's "Not Found" error = deleted, other errors (protected, suspended) = unknown, left for the next day. Each post X returns
+counts in `x_api_usage` ($0.005); stops at the daily budget, on a refused token (`x_auth`) or rate limit. `expire-listing-reservations.js` runs
+`stack_events_end_service()` before `expire_stacks()`.
+**Emails** (`stack-notices.js`): `end_reminder` to the buyer ("#tag has ended: your stack from Dealer A", how to get the total, held until end + grace); to the
+seller one email per sale listing every buyer still waiting ("#tag ended: send 2 invoices"). Skipped (marked sent) when the stack was invoiced since.
+**App:** Stack sale rules dialog → "When a sale ends · Cards nobody took: Stay for sale on my storefront / Come off sale" (saved with `set_after_sale` after the
+rules). Home → Needs you: "The sale ended: N stacks need an invoice" (open stacks of ended sales nobody asked about). X post notices say "Your X post was deleted…",
+"View on X", "Updates from your X posts" (`js/ig-sync.js`, platform from `source`).
+**Buyer site:** `/e/<slug>` of an ended stack sale: "Sale ended · see what's left (N cards still for sale)" linking to the grid (`#evCards`), "Claims are closed…".
+**Tests:** `x-stacks-sync.test.sh` (28 SQL checks), `x-stacks-sync.test.mjs` (19: lookup, daily check, budget, token, 5-minute job order, reminder emails),
+`x-stack-events.e2e.mjs` +9 P6 checks, `buyer/test/site.e2e.mjs` +1 (all on iPhone 13, Pixel 7, Desktop Chrome). Unchanged: Phase 5 SQL (36) and node, collector,
+listing, ig-sync SQL / node / e2e.
+**Not checked live:** X's lookup answer for a deleted post (built from X's documented "resource-not-found" error), and the daily job on a real sale.
+**Not built:** the optional "Sold out, see what's left" reply on X (v1 never posts), Phase 7 (reply takes, invites, host self-serve).
+
+### Claimed on X (session 2026-12-18)
+Built before the pilot instead of Phase 7's reply reading (Stephen, 2026-12-18): a seller records by hand that someone claimed
+cards in an X reply, so the card can't also be taken on CardShow and the X claimer can be invoiced through CardShow.
+**Migration `20270105120000_x_stacks_claims.sql`** (after Phase 6; re-runnable; check query returns 4):
+- `listing_reservations.buyer_id` and `stacks.buyer_id` may be null (a claim for someone with no CardShow account yet); reason `x_claim`.
+  `stacks.claim_code` (16 characters, unique; **not readable from the table**: column grants leave it out) and `claimed_at`;
+  `stacks_one_open_unlinked` (one open stack per sale + seller + X handle with no buyer). `stack_items.source` 'take' | 'x_claim'.
+- `stack_claim_on_x(listing_ids, x_handle)` (seller, ≤20 cards): the handle is matched to a **verified, unrevoked** X account
+  (`dealer_social_accounts`); found → that account's stack (merged with their takes), else a stack with no buyer and a claim
+  code. Each card must be the seller's, in a live sale (one sale per call), active and priced; skipped with a reason otherwise
+  (`taken` + `by`). The hold lasts until the sale's end + grace hours (`x_claim` reservation, actor dealer); open offers on the
+  card close as `taken`. Refuses the seller's own X handle (`own_handle`), bad handles. Returns `claim_url` `/k/<code>` when unlinked.
+- `stack_claim_preview(code)` (anyone with the link): the stack as the buyer sees it, no buyer name. `stack_claim_attach(code,
+  name, contact)` (signed in): the reservations and cards move to the buyer; if they already have an open stack from that seller
+  in that sale the cards join it (`merged`), the code is cleared (works once). Refused: `own_stack`, `already_linked`, `closed`.
+- No buyer emails while a stack has no buyer (`_stack_notice` skips them); no take-confirmation email for claims. `send_stack_invoice`
+  → `buyer_not_linked` (+ claim_url) until the buyer adds it. The seller can still Let it go; at the end the seller gets the reminder.
+- **Null-safe fixes:** `release_stack_item` and `request_stack_invoice` compared ids with `NOT IN` / `<>`, which a null buyer id would
+  have skipped (a stranger could act on an unlinked stack). Now `is distinct from`.
+- `dealer_stacks()` adds `buyer_linked`, `claim_url`, `x_claims`. The host view counts unlinked buyers by X handle, leaves out empty
+  (merged) stacks, and adds `totals.x_claims`.
+
+**Seller app** (`js/x-stack-stacks.js`, `xkOpenClaim()`): **Record a claim from X** on Home's live-sale card and in the Stacks dialog
+(while a joined sale is live): the seller's cards in that sale (taken ones greyed out), search, their X handle, **Hold for them**. After:
+held count, what was skipped and why, and for an unlinked buyer the claim link with Copy link and **Reply on X** (a prefilled post with
+the link and the hashtag); a linked buyer is told it's already theirs. Stacks marks an unlinked stack "Claimed on X · waiting for @x to
+open their link" with Copy link / Reply on X; Send invoice explains why it can't yet. Ended-sale "needs an invoice" rows leave unlinked stacks out.
+**Buyer site:** `/k/<code>` (`buyer/src/pages/k/[code].astro`, proxied in `_redirects`, closed in robots.txt, not cached): the held
+cards, dealer, sale, total, when the hold ends; signed out → Sign in (back here); signed in → name + contact (prefilled) → **Add to my
+account** → Your stacks. Used / wrong links explain themselves.
+**Pilot plan:** section 7 now describes the button; the measuring SQL counts takes vs recorded X claims and claim links not opened.
+Decided 2026-12-18: sellers record an X claim only when they want CardShow to invoice it; a claim they settle themselves
+means taking the card off sale. So recorded claims undercount X claims; the seller questions ask for the rest.
+**Tests:** `x-stacks-claims.test.sh` (24 SQL checks), x-stacks-sync (28) and x-stacks-invoices (36) unchanged with it loaded,
+`x-stack-events.e2e.mjs` +15 claim checks, `buyer/test/site.e2e.mjs` +8 claim-link checks + robots (iPhone 13, Pixel 7, Desktop Chrome).
+**Not built:** reading claims from X replies (Phase 7); a claim made for the wrong handle can't be moved (Let it go and record again).
 
 ## Dealer storefront (session 2026-12-09)
 Every seller has a public page of their listed cards at **getcardshow.com/d/<handle>** (the buyer site's storefront,
