@@ -45,9 +45,9 @@ reply takes (Phase 7) move up.
 |---|---|---|
 | Week −3 | Review and merge PR #114. Run the migrations (section 4). Set the env vars. Register the X callback. | Stephen |
 | Week −3 | Production smoke test (section 5) with a test seller and a test buyer account. | Stephen + Claude |
-| Week −2 | Ask Chuy for the date, the hashtag and 5–10 sellers. Send each seller the onboarding note (section 6). | Stephen, Chuy |
+| Week −2 | Ask Chuy for the date, the hashtag and 5–10 sellers, and which 2 of them will do the dry run. Send each seller the onboarding note (section 6). | Stephen, Chuy |
 | Week −2 | Create the sale in Admin → Stack sales as a draft (hashtag, start/end, grace 24h, Chuy as host, suggested rules). | Stephen |
-| Week −1 | Dry run: a small private test sale with 2 sellers posting real cards for one evening (section 5). Fix anything found. | Stephen, 2 sellers |
+| Week −1 | Dry run: a small test sale with 2 of Chuy's sellers posting real cards for one evening (section 5). Fix anything found. | Stephen, 2 of Chuy's sellers |
 | Week −1 | Sellers connect X, set rules, join from the join link. Check every seller shows on the sale page. | Sellers |
 | Day −1 | Publish the sale. Chuy posts the sale page link with the hashtag. | Stephen, Chuy |
 | Sale | Run as in section 7. | Everyone |
@@ -104,11 +104,23 @@ Keep sales as drafts until the pilot weekend: only published sales can be joined
 8. Delete the X post. Run the daily check (or wait for 11:47 UTC). The untaken card comes off sale with a notice.
 9. Check `x_api_usage` and `x_collector_runs`: cost of the evening.
 
-**Dry run** (2 real sellers, real cards, one evening): the same flow at real volume. Things to watch: cards the reader
-gets wrong, captions it misreads ("L to R", lot prices, SOLD markers), time from post to inbox, and whether sellers find
-the review inbox without help.
+**Dry run** (2 of Chuy's sellers who are also in the real sale, real cards, one evening; decided 2026-12-18): the same
+flow at real volume. Things to watch: cards the reader gets wrong, captions it misreads ("L to R", lot prices, SOLD
+markers), time from post to inbox, and whether sellers find the review inbox without help.
 
-Fix anything found before the real sale. Nothing from the dry run is sold for real unless the seller wants it.
+Setup:
+- Its own sale in Admin → Stack sales with a hashtag nobody else uses (e.g. `#csdryrun`), a 3-hour window, Chuy as
+  host. It has to be published to be joined, and the X screens are on for every seller, so any seller could see it in
+  Profile → Stack sales while it runs. Keep the window short and End now when done.
+- Send the two sellers the join link and the onboarding note the week before, so connecting X and setting rules is
+  part of what's tested.
+- Stephen (or a test buyer account) takes a few cards, records one X claim, and walks one stack through invoice → paid
+  → shipped with each seller.
+- Tell the sellers up front: the sale page is public, so a real buyer could Take a card. Takes and invoices are real;
+  nothing is sold unless the seller marks it paid. Let go of test takes afterwards.
+
+Fix anything found before the real sale. Their cards can stay listed or be taken down after (their "When a sale ends"
+setting).
 
 ## 6. Seller onboarding
 
@@ -240,4 +252,4 @@ Ask Chuy separately: did the sale page and host view help him run the sale, and 
 2. ~~App switch~~: decided 2026-12-18, on for every seller (section 4).
 3. ~~Claims made on X during the sale~~: built as **Record a claim from X** (section 7). Decided 2026-12-18: sellers
    record an X claim only when they want CardShow to invoice it; others they take off sale.
-4. Who runs the dry run with Stephen: two of Chuy's sellers, or test accounts only.
+4. ~~Who runs the dry run~~: decided 2026-12-18, two of Chuy's sellers who are also in the real sale (section 5).
