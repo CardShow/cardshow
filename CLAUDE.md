@@ -165,7 +165,7 @@ docs/x-stacks-phase0.md           → X instant listing for stack sales: Phase 0
 supabase/migrations/20261228120000_x_stacks.sql → X stack sales Phase 1: dealer_social_accounts platform 'x' + x_user_id, x_oauth_states, x_api_usage, seller_house_rules + set_house_rules()/my_house_rules()/get_seller_house_rules(), stack_events / _sellers / _listings, listing_imports X sources — see "X stack sales"
 netlify/lib/x-oauth.js            → Sign in with X (OAuth 2.0 PKCE): authorize URL, code → token, GET /2/users/me, revoke; no token is stored
 netlify/functions/x-connect.js / x-callback.js → POST with a seller session → X sign-in URL; /x/callback (_redirects) links the account and sends the seller to /app.html?x_link=<result>
-js/x-stacks.js                    → Profile → "X stack sales": Connect / Disconnect X, Stack sale rules dialog (switch X_LISTINGS_UI_LAUNCHED, off; test with ?x_listings=1) — loaded after js/storefront.js
+js/x-stacks.js                    → Profile → "X stack sales": Connect / Disconnect X, Stack sale rules dialog (switch X_LISTINGS_UI_LAUNCHED, on for every seller since 2026-12-18; ?x_listings=0 hides it on one browser) — loaded after js/storefront.js
 supabase/migrations/20261229120000_x_stacks_events.sql → X stack sales Phase 2: stack_event_save/join/leave/add_listings, get_stack_event, my_/dealer_/list_stack_events, search_listings event/numbered/auto filters
 js/x-stack-events.js              → Admin "🧵 Stack sales" tab (platform owner) and the seller's Stack sales list + join dialog in Profile (same switch as js/x-stacks.js) — loaded after js/x-stacks.js
 buyer/src/pages/e/[slug].astro / buyer/src/lib/events.js → Stack sale hub /e/<slug> on the buyer site (proxied by _redirects)
@@ -517,7 +517,7 @@ Then `20261212120000_marketplace_orders.sql` (Buy Now and orders, see "Buy Now a
 the order, the dealer app shows no orders, and the 5-minute job logs that `expire_orders` is missing and carries on.
 
 Required for X stack sales (see "X stack sales"), after the Instagram listings migrations: `supabase/migrations/20261228120000_x_stacks.sql`.
-Until it runs, Profile → X stack sales (test switch only) says it's being set up, the X callback can't link accounts, and
+Until it runs, Profile → X stack sales says it's being set up, the X callback can't link accounts, and
 storefronts show no House rules card. Its check query returns 6.
 Then `supabase/migrations/20261229120000_x_stacks_events.sql` (Phase 2: events, joining, the hub, event search filters; after the
 dealer storefront migration too). Until it runs, the Stack sales tab and list say they're being set up and `/e/<slug>` pages 404. Check query returns 9.
@@ -8151,7 +8151,9 @@ faked; token never stored or logged), `x-stacks.e2e.mjs` (35 checks on iPhone 13
 2 storefront checks in `buyer/test/site.e2e.mjs`. The Instagram pilot SQL suite still passes with this migration on top of the full Instagram chain.
 
 **To try it:** run the migration; create the X app (Web App, callback URLs above); set `X_CLIENT_ID`, `X_CLIENT_SECRET`,
-`X_LISTINGS_ENABLED=true` (and `X_CALLBACK_URL` on a test deploy); open the app with `?x_listings=1`.
+`X_LISTINGS_ENABLED=true` (and `X_CALLBACK_URL` on a test deploy). The app screens are on for every seller since 2026-12-18
+(`X_LISTINGS_UI_LAUNCHED = true`; `?x_listings=0` hides them on one browser; rollback: set it to `false` and bump `x-stacks.js?v=`).
+So the migrations and Netlify variables must be in production before this deploys.
 
 ### Phase 2 — stack sale events, joining, the hub (session 2026-12-11)
 **Migration `20261229120000_x_stacks_events.sql`** (after Phase 1; re-runnable; check query returns 9):

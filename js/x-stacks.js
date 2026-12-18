@@ -3,9 +3,9 @@
 // x-callback.js) and set their Stack sale rules (set_house_rules). The rules show as a "House rules" card on the
 // storefront (buyer site); payment handles never do. Imports from X are Phase 3+. Loaded after js/storefront.js.
 
-// Off until launch. One browser can be switched: ?x_listings=1 shows it, ?x_listings=0 hides it,
+// On for every seller since 2026-12-18. One browser can be switched: ?x_listings=1 shows it, ?x_listings=0 hides it,
 // ?x_listings=default follows the constant again (localStorage xListingsTest).
-const X_LISTINGS_UI_LAUNCHED = false;
+const X_LISTINGS_UI_LAUNCHED = true;
 
 function xsEnabled() {
   try {

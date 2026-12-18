@@ -74,10 +74,14 @@ const reopen = async () => { await page.evaluate(() => { closeProfile(); openPro
 const small = (sel) => page.$$eval(sel, els => els.filter(e => e.offsetParent && getComputedStyle(e).visibility !== 'hidden')
   .filter(e => e.getBoundingClientRect().height < 44).map(e => (e.getAttribute('aria-label') || e.textContent || e.name || '').trim().slice(0, 30)));
 
-// ── switch off (the default) ──
-await signIn('/app.html');
+// ── on by default (2026-12-18); ?x_listings=0 hides it on one browser ──
+await signIn('/app.html?x_listings=default');
 await page.evaluate(() => openProfile()); await page.waitForTimeout(400);
-check('switched off by default: no X stack sales section', !(await page.isVisible('#xsProfileSection')));
+check('on by default: X stack sales section shown', await page.isVisible('#xsProfileSection'));
+await page.evaluate(() => { closeProfile(); signOut(); }); await page.waitForTimeout(500);
+await signIn('/app.html?x_listings=0');
+await page.evaluate(() => openProfile()); await page.waitForTimeout(400);
+check('?x_listings=0: no X stack sales section', !(await page.isVisible('#xsProfileSection')));
 await page.evaluate(() => { closeProfile(); signOut(); }); await page.waitForTimeout(500);
 
 // ── not connected ──

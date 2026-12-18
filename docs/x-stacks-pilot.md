@@ -66,6 +66,7 @@ reply takes (Phase 7) move up.
 6. `20270102120000_x_stacks_listing.sql` (7)
 7. `20270103120000_x_stacks_invoices.sql` (6)
 8. `20270104120000_x_stacks_sync.sql` (4)
+9. `20270105120000_x_stacks_claims.sql` (4)
 
 The Instagram listings migrations and the orders migration must already be in (they are).
 
@@ -83,10 +84,11 @@ The Instagram listings migrations and the orders migration must already be in (t
 
 **Buyer site:** redeploy `cardshow-buyer` from main so `/e/<slug>` and Take exist in production.
 
-**App switch:** the seller screens are behind `X_LISTINGS_UI_LAUNCHED` (off). For the pilot, send sellers a link with
-`?x_listings=1` (remembered on their browser). Turn the switch on for everyone only after the pilot.
-
-**Decide:** keep the switch off and use the link (recommended), or turn it on for everyone now.
+**App switch:** `X_LISTINGS_UI_LAUNCHED` is **on for every seller** (decided 2026-12-18). Every seller sees Profile → X
+stack sales and can join a published sale. So, before PR #114 reaches production: run the migrations above and set the
+Netlify variables. Otherwise sellers see "being set up" and Connect X fails with "not enabled". `?x_listings=0` hides it
+on one browser; rollback for everyone: set the constant to `false` in `js/x-stacks.js` and bump its `?v=`.
+Keep sales as drafts until the pilot weekend: only published sales can be joined.
 
 ## 5. Smoke test and dry run
 
@@ -113,7 +115,7 @@ Fix anything found before the real sale. Nothing from the dry run is sold for re
 Send each seller (short, plain words):
 - What it is: "Post your stack like you always do with #tag. CardShow reads your post, you check the cards and tap Add &
   list, and buyers can Take cards on the sale page. When the sale ends you send each buyer one invoice."
-- The link: `https://getcardshow.com/app.html?x_listings=1&join_event=<slug>`.
+- The link: `https://getcardshow.com/app.html?join_event=<slug>` (opens the join dialog; sellers can also join from Profile).
 - The three steps: Connect X, set your stack sale rules (shipping, claim word, pay-within), add how buyers pay you.
 - During the sale: someone claims a card in an X reply and you want CardShow to invoice them → **Record a claim from X**.
   Settling it yourself instead → take that card off sale, so nobody can Take it on CardShow too.
@@ -228,14 +230,14 @@ Ask Chuy separately: did the sale page and host view help him run the sale, and 
 ## 10. After the pilot
 
 - Write up the numbers against section 1, with the reader's mistakes grouped by kind.
-- Decide on: turning the app switch on for everyone, a second pilot with B/S/T threads, automatic listing for sellers
+- Decide on: a second pilot with B/S/T threads, automatic listing for sellers
   whose cards needed no edits, and whether reply takes (Phase 7) come next.
 - Thread hosts to follow automatically: still waiting on Stephen's list.
 
 ## Open decisions
 
 1. The pilot weekend (section 2).
-2. App switch: pilot link only (recommended) or on for everyone (section 4).
+2. ~~App switch~~: decided 2026-12-18, on for every seller (section 4).
 3. ~~Claims made on X during the sale~~: built as **Record a claim from X** (section 7). Decided 2026-12-18: sellers
    record an X claim only when they want CardShow to invoice it; others they take off sale.
 4. Who runs the dry run with Stephen: two of Chuy's sellers, or test accounts only.
