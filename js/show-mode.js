@@ -1223,11 +1223,29 @@ function smMatchInventory(fields) {
 function _smAuthorizedShows() {
   return Object.values(shows).filter(s => s.sellers instanceof Set && s.sellers.has(currentSeller));
 }
+// A joined show that runs today (the active show first, if it's today).
+function _smTodayShowId() {
+  const today = _smAuthorizedShows().filter(s => _showIsToday(s));
+  if (!today.length) return null;
+  const active = activeShowId && today.find(s => s.id === activeShowId);
+  return (active || today[0]).id;
+}
+
+// The show Show Mode opens on when the seller asks for it: today's show,
+// else the active show they picked with Add My Cards (even if it's over).
+// Never used to open Show Mode on its own: see smAfterShowsLoaded.
 function _smDefaultShowId() {
-  const mine = _smAuthorizedShows();
-  if (activeShowId && mine.some(s => s.id === activeShowId)) return activeShowId;
-  const today = mine.find(s => _showIsToday(s));
-  return today ? today.id : null;
+  const today = _smTodayShowId();
+  if (today) return today;
+  if (activeShowId && _smAuthorizedShows().some(s => s.id === activeShowId)) return activeShowId;
+  return null;
+}
+
+// Set while Show Mode is open in this tab, so a refresh comes back to it
+// even on a day the show isn't running. Cleared when Show Mode closes.
+const SM_TAB_KEY = 'smOpenInTab';
+function _smOpenInThisTab(id) {
+  try { return sessionStorage.getItem(SM_TAB_KEY) === id; } catch (_) { return false; }
 }
 
 // Shown to every seller: one who hasn't joined a show yet is taken to
@@ -1264,11 +1282,17 @@ function smAfterShowsLoaded() {
   const m = location.hash.match(SM_HASH_RE);
   if (m) {
     const id = decodeURIComponent(m[1]);
-    if (_smAuthorizedShows().some(s => s.id === id)) { openShowMode(id, m[2] || ''); return; }
+    const joined = _smAuthorizedShows().find(s => s.id === id);
+    // A #/sm/ link reopens Show Mode only for a show running today, or after a
+    // refresh of a tab that had it open. A link left over from an earlier show
+    // (old tab, home-screen app) goes to the dashboard instead.
+    if (joined && (_showIsToday(joined) || _smOpenInThisTab(id))) { openShowMode(id, m[2] || ''); return; }
     _smClearHash();
-    if (shows[id]) { openShowMode(id); return; }   // not joined: asks them to join first
+    if (!joined && shows[id] && _showIsToday(shows[id])) { openShowMode(id); return; }   // not joined: asks them to join first
   }
-  const id = _smDefaultShowId();
+  // On its own, Show Mode opens only on a show day. The active show (Add My
+  // Cards) is remembered across visits, so it can't decide this alone.
+  const id = _smTodayShowId();
   if (id && _smExitedToday() !== id) openShowMode(id);
 }
 
@@ -1314,6 +1338,7 @@ function openShowMode(showId, path) {
   _smShowId = showId;
   if (typeof shEnsureShowStart === 'function') shEnsureShowStart(showId);   // show day: inventory snapshot, once per show
   try { localStorage.removeItem(_smExitKey()); } catch (_) {}
+  try { sessionStorage.setItem(SM_TAB_KEY, showId); } catch (_) {}
   history.replaceState(null, '', location.pathname + location.search + '#/sm/' + encodeURIComponent(showId) + (path || ''));
   document.getElementById('showModeRoot').classList.add('open');
   document.body.classList.add('sm-open');
@@ -1342,6 +1367,7 @@ function closeShowMode(opts) {
   root.classList.remove('open');
   document.body.classList.remove('sm-open');
   _smShowId = null;
+  try { sessionStorage.removeItem(SM_TAB_KEY); } catch (_) {}
   _smClearHash();
 }
 

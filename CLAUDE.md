@@ -5609,6 +5609,21 @@ call (removed on main) is gone. The classic fallback path already goes through `
 - Catalog search in manual mode is "Type it in" (no catalog autocomplete yet).
 - The classic "first sale" tip is not shown from Show Mode (its text describes the classic UI).
 
+### Show Mode opened at sign-in after the show ended (session 2026-12-19)
+Seller report: signing in went straight into Show Mode for "Test Show 2" (Oct 23-31) in December ("NOT LIVE TODAY").
+- **Cause:** `smAfterShowsLoaded()` opened Show Mode on its own for `_smDefaultShowId()`, which returned the saved
+  active show (`activeShowId_<handle>` in localStorage, set by Add My Cards and kept across visits) without checking the
+  date. A leftover `#/sm/<show>` link (old tab, home-screen app) also reopened Show Mode for any joined show.
+- **Fix (js/show-mode.js):** on its own, Show Mode opens only for a joined show running today (`_smTodayShowId()`, the
+  active show first if it's today). A `#/sm/` link reopens only for a show running today, or after a refresh of a tab
+  that had Show Mode open (`sessionStorage.smOpenInTab`, set in `openShowMode()`, cleared in `closeShowMode()`); else
+  the link is cleared and the seller lands on the dashboard. `_smDefaultShowId()` (Show Mode button, Quick bar, Snap &
+  Log, trade screen) now prefers today's show, then the active show, so the button still opens an ended show on purpose.
+- **Tests:** `tests/show-mode/show-mode-autoopen.e2e.mjs` (11 checks × classic and v2, iPhone 13 / Pixel 7 / Desktop
+  Chrome; 11 fail on the old code). show-mode, join-show, show-status, snap-log, trade-log, quick-bar, show-home,
+  seller-v2, seller-v2-phone, x-stack-events unchanged. `double-sale-offline.e2e.mjs` times out on its offline reload
+  with or without this change (not looked into).
+
 **Decisions from the user (2026-10-23):** sellers stay signed in across refresh; seller card
 photos may be stored in a private bucket; table number from `show_sellers.table_number`; trade
 sales out of scope; social assets show the seller's handle only by opt-in; use both Claude vision
